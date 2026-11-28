@@ -808,6 +808,16 @@ struct TakesApp: App {
                     Toggle("Show Component Names", isOn: $settings.showsComponentDebugLabels)
                     ResetMainWindowSizeButton()
                     OpenAppearanceTunerButton(panel: appearanceTunerPanel, settings: settings)
+                    #if DEBUG
+                    Menu("Artwork Transition") {
+                        ForEach(ArtworkTransitionStyle.allCases, id: \.self) { style in
+                            Toggle(style.rawValue, isOn: Binding(
+                                get: { settings.artworkTransition == style },
+                                set: { if $0 { settings.artworkTransition = style } }
+                            ))
+                        }
+                    }
+                    #endif
                     OpenAnalysisWindowButton(controller: analysisWindowController)
                     OpenComparisonWindowButton(
                         controller: comparisonWindowController,

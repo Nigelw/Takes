@@ -90,6 +90,9 @@ Key ownership:
   cover-square sizing, and the cover's live ground,
   `RecordPlaceholderCoverView`), and the titlebar toggle style and custom
   artwork sleeve glyph.
+- `ArtworkTransitions.swift`: Debug-only playlist cover effects, artwork
+  fingerprints, prepared backgrounds, and the interruptible preview driven
+  by Help ▸ Debug ▸ Artwork Transition.
 - `PlaylistView.swift`: the playlist list's SwiftUI host (empty state, no
   header bar), selection/expansion presentation state, the Playlist menu, and
   the selection-aware organization commands (`PlaylistCommandContext`,
@@ -567,7 +570,9 @@ These are here to prevent parallel implementations and subtle regressions:
   `CoverVersionRule`: in compare it follows the audible version, and Blind
   Listening Mode immediately shows the record placeholder. When switching
   between versions with Blind Listening off, the previous cover stays up
-  until the next one has loaded (`shownCoverVersionID`).
+  until the next one has loaded (`shownCover`). The Debug artwork previews
+  animate successful manual playlist track changes after that load. Playback
+  proceeds independently. Motion runs inside the cover and stops at rest.
 - Without artwork, the cover and the item rows' thumbnails show a record
   ([docs/a2-record-placeholder-spec.md](docs/a2-record-placeholder-spec.md)):
   bundled bitmaps, a light and a dark variant each, in

@@ -201,6 +201,10 @@ final class AppSettings: ObservableObject {
     /// not persisted so it never leaks into a normal launch.
     @Published var showsComponentDebugLabels = false
 
+    #if DEBUG
+    @Published var artworkTransition: ArtworkTransitionStyle = .sleevePull
+    #endif
+
     /// Live-tunable transport button surface treatment (separate primary and
     /// secondary values), adjusted from the Appearance Tuner. Session-only.
     @Published var transportAppearance = TransportAppearance()

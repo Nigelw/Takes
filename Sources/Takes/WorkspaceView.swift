@@ -36,7 +36,7 @@ struct WorkspaceView: View {
     /// The version whose cover is on screen: `coverVersion` once its artwork
     /// has loaded or is known to be missing. Until then the previous cover
     /// stays up, so switching versions never flashes the placeholder.
-    @State private var shownCoverVersionID: PlaylistVersion.ID?
+    @State private var shownCover = ArtworkCoverSelection()
     @State private var isFileDialogPresented = false
     /// Track count before the first of a run of adds or removes, while the
     /// resize that fits them is pending (`fitWindowToContent`).
@@ -157,8 +157,8 @@ struct WorkspaceView: View {
             .task(id: coverVersion?.id) {
                 if let coverVersion { artworkStore.load(for: coverVersion) }
             }
-            .onChange(of: coverState, initial: true) { _, state in
-                if state.versionID == nil || state.isResolved { shownCoverVersionID = state.versionID }
+            .onChange(of: resolvedCover, initial: true) { _, cover in
+                if let cover { shownCover = cover }
             }
             .task(id: artworkResize) {
                 guard let resize = artworkResize, let mainWindow else { return }
@@ -425,8 +425,7 @@ struct WorkspaceView: View {
     }
 
     private var artworkCover: some View {
-        ArtworkCoverView(image: artworkStore.artwork(for: shownCoverVersionID),
-                         showsTitlebarControls: showsVisibilityToggles)
+        artworkCoverView
             .overlay { FileDropShade() }
             .overlay(alignment: .bottom) {
                 if !visibility.showsPlayer && artworkIsHovered {
@@ -448,6 +447,17 @@ struct WorkspaceView: View {
                     .disabled(!persistence.restorationComplete)
                 }
             }
+    }
+
+    private var artworkCoverView: ArtworkCoverView {
+        var view = ArtworkCoverView(cover: shownCover, showsTitlebarControls: showsVisibilityToggles)
+        #if DEBUG
+        if visibility.showsArtwork, !isComparison, !reduceMotion {
+            view.transitionStyle = settings.artworkTransition
+            view.navigation = coordinator.artworkNavigation
+        }
+        #endif
+        return view
     }
 
     @ViewBuilder
@@ -930,14 +940,8 @@ struct WorkspaceView: View {
         storePlaylistHeight()
     }
 
-    private struct CoverState: Equatable {
-        var versionID: PlaylistVersion.ID?
-        var isResolved: Bool
-    }
-
-    private var coverState: CoverState {
-        let id = coverVersion?.id
-        return CoverState(versionID: id, isResolved: artworkStore.hasResolvedArtwork(for: id))
+    private var resolvedCover: ArtworkCoverSelection? {
+        ArtworkCoverSelection.resolved(versionID: coverVersion?.id, in: artworkStore)
     }
 
     private func setupKeyboard() {

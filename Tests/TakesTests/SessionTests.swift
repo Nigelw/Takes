@@ -3464,6 +3464,66 @@ struct SessionTests {
     }
 
     @MainActor
+    @Test
+    func resolvedCoverWaitsForTheCurrentVersionWhenAnOlderLoadFinishes() async throws {
+        let gate = ThumbnailLoadGate()
+        let store = PlaylistArtworkStore { url, size in await gate.load(url, size: size) }
+        let urls = try ["older.wav", "current.wav"].map { try makeTemporaryAudioFile(name: $0) }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        let versions = urls.map {
+            PlaylistVersion(file: PlaylistWorkspaceStore.makeFileReference(for: $0),
+                            metadata: PlaylistMetadata(fileFormatDescription: "WAV", displayName: $0.lastPathComponent))
+        }
+        store.load(for: versions[0])
+        try await waitUntil { await gate.callCount == 1 }
+        store.load(for: versions[1])
+        try await waitUntil { await gate.callCount == 2 }
+
+        await gate.releaseFirst()
+        try await waitUntil { store.hasResolvedArtwork(for: versions[0].id) }
+        #expect(ArtworkCoverSelection.resolved(versionID: versions[1].id, in: store) == nil)
+        await gate.releaseAll()
+        try await waitUntil { store.hasResolvedArtwork(for: versions[1].id) }
+        #expect(ArtworkCoverSelection.resolved(versionID: versions[1].id, in: store)?.versionID == versions[1].id)
+        #expect(ArtworkCoverSelection.resolved(versionID: nil, in: store) == ArtworkCoverSelection())
+    }
+
+    #if DEBUG
+    @MainActor
+    @Test
+    func coverTransitionsRecognizeMatchingArtworkAcrossVersions() throws {
+        let covers = try [64, 128].map { size in
+            let image = try #require(Self.makeImage(side: size))
+            return ArtworkCoverSelection(versionID: UUID(), content: ArtworkCoverContent(
+                image: NSImage(cgImage: image, size: CGSize(width: size, height: size)),
+                preview: ArtworkPreviewImage(image)
+            ))
+        }
+        let placeholder = ArtworkCoverSelection(versionID: UUID())
+        let anotherPlaceholder = ArtworkCoverSelection(versionID: UUID())
+        for style in ArtworkTransitionStyle.allCases {
+            #expect(style.animates(from: covers[0], to: covers[1]) == (style == .lightCatch))
+            #expect(style.animates(from: covers[0], to: placeholder) == (style != .off))
+            #expect(!style.animates(from: placeholder, to: anotherPlaceholder))
+            #expect(!style.animates(from: covers[0], to: covers[0]))
+        }
+    }
+
+    @Test
+    func coverTransitionReversesFromTheCurrentFrameAtTheSameRate() {
+        let start = ArtworkTransitionTiming(startTime: 1, fullDuration: 0.2)
+        let reverse = start.reversed(at: 1.08)
+        #expect(reverse.startProgress == start.progress(at: 1.08))
+        #expect(abs(reverse.duration - 0.08) < 0.0001)
+        #expect(reverse.progress(at: 1.17) == 0)
+
+        let forward = reverse.reversed(at: 1.10)
+        #expect(forward.startProgress == reverse.progress(at: 1.10))
+        #expect(forward.progress(at: 1.25) == 1)
+    }
+    #endif
+
+    @MainActor
     private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
         for _ in 0..<400 {
             if await condition() { return }
