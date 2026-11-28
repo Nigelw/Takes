@@ -3020,8 +3020,13 @@ struct SessionTests {
             #expect(rect.maxX == width - 10)
             #expect(M.trailingX(rowWidth: width) == width - 18)
         }
-        // The far stacked card's strip reaches 4 pt above and right of the tile.
+        // The far stacked card, 2 pt smaller each side, reaches 4 pt below
+        // and left of the tile.
         #expect(PlaylistThumbnailView.stackExtent == 4)
+        let tile = NSRect(x: 0, y: 0, width: M.thumbnailSide, height: M.thumbnailSide)
+        let stack = M.thumbnailStack.rects(behind: tile, depth: M.thumbnailStackDepth)
+        #expect(stack.last == NSRect(x: -4, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
+        #expect(PlaylistThumbnailView.tileRect.minX == 4)
     }
 
     @Test
@@ -3164,12 +3169,12 @@ struct SessionTests {
 
         typealias M = PlaylistRowMetrics
         typealias T = PlaylistThumbnailView
-        let thumbnailTop = (M.itemHeight - M.thumbnailSide) / 2 - T.stackExtent
+        let thumbnailTop = (M.itemHeight - M.thumbnailSide) / 2
         // The ring is the heart's own outline, cut out of the tile.
         let ringBottom = thumbnailTop + T.badgeCutout.boundingBox.maxY
         #expect(T.badgeFrame.width == 16)
         #expect(ringBottom <= M.itemHeight)
-        #expect(ringBottom > thumbnailTop + T.stackExtent + M.thumbnailSide)
+        #expect(ringBottom > thumbnailTop + M.thumbnailSide)
     }
 
     @Test

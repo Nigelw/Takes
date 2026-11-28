@@ -312,7 +312,23 @@ These are here to prevent parallel implementations and subtle regressions:
   version whose file is there: `PlaylistNSOutlineView.beginDraggingSession`
   adds the other versions as image-less, file-URL-only dragging items
   (`extraDraggingItems`); in-app drops read `draggedNodes`, never those.
-  During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
+  The drag image is one card (`PlaylistDragCard`, set in
+  `applyDragCards`): the grabbed row's (`PlaylistNSOutlineView`'s
+  `mouseDownPoint`), with up to two cards stacked below and left of it
+  when more rows are dragged (`CardStack`, the grouped thumbnail's stack
+  rule); the other
+  dragged rows carry no image. Each file is carried once
+  (`removingDuplicateFiles`): an item row dragged with its key version's
+  row would otherwise make AppKit's count badge count that file twice. Track and version
+  rows make the same card, the item row's height and look without the
+  chevron or duration (thumbnail, title over metadata), drawn in Core
+  Graphics since a view snapshot misses the thumbnail's layer content, at
+  most 240 pt wide. A version's own artwork may not be decoded (rows load
+  key versions only), so the drag requests it ahead of the visible rows
+  and redraws the card when it arrives (`refreshDragCard`). The dragged rows stay in
+  place at 30% (`PlaylistRowView.isDragSource`) with no selection or hover
+  background and unselected text, so a drop back on them reads as no
+  change. During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
@@ -361,7 +377,9 @@ These are here to prevent parallel implementations and subtle regressions:
   background. Item and version
   titles truncate in the middle; item metadata truncates at the tail.
   Item rows use their key version's title tag or filename stem, duration,
-  thumbnail, and metadata. The Metadata tab in Settings controls which fields
+  thumbnail, and metadata. A multi-version item's thumbnail shows two
+  card edges below and left of the tile (`PlaylistRowMetrics.thumbnailStack`:
+  each 1 pt smaller per side and 3 pt further down and left, a 2 pt strip). The Metadata tab in Settings controls which fields
   appear on the second line (`TrackMetadataField`, Artist by default).
   `PlaylistRowText.metadataLine` joins enabled, available values with ` • `.
 - The key version is derived, never stored ([docs/culling-spec.md](docs/culling-spec.md)

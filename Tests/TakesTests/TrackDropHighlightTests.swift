@@ -640,6 +640,28 @@ struct TrackDropHighlightTests {
         #expect(TakesWindowPolicy.mainWindowID == "main")
         #expect(TakesWindowPolicy.replacesDefaultNewItemCommands)
     }
+
+    /// An item row dragged with its key version's row carries that file
+    /// once, so the drag's count badge counts each file once. The grabbed
+    /// row's item stays even when it comes second.
+    @Test @MainActor
+    func playlistRowDragCarriesEachFileOnce() {
+        func row(_ file: String?) -> NSDraggingItem {
+            let item = NSPasteboardItem()
+            item.setString(UUID().uuidString, forType: PlaylistItemDrag.pasteboardType)
+            if let file { item.setString(URL(fileURLWithPath: file).absoluteString, forType: .fileURL) }
+            return NSDraggingItem(pasteboardWriter: item)
+        }
+        let itemRow = row("/a.wav"), versionA = row("/a.wav"), versionB = row("/b.wav")
+        let missing = row(nil), otherMissing = row(nil)
+        let rows = [itemRow, versionA, versionB, missing, otherMissing]
+
+        let kept = PlaylistOutlineController.removingDuplicateFiles(rows, keeping: nil)
+        #expect(kept.map(ObjectIdentifier.init) == [itemRow, versionB, missing, otherMissing].map(ObjectIdentifier.init))
+
+        let grabbedVersion = PlaylistOutlineController.removingDuplicateFiles(rows, keeping: versionA)
+        #expect(grabbedVersion.map(ObjectIdentifier.init) == [versionA, versionB, missing, otherMissing].map(ObjectIdentifier.init))
+    }
 }
 
 private actor StreamingURLCancellationRecorder {

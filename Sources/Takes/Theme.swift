@@ -304,6 +304,13 @@ enum PlaylistRowPalette {
     static let rejectionBadge = dynamic(light: (0.557, 0.557, 0.576, 1), dark: (0.780, 0.780, 0.800, 1))
     /// Behind the hovered row.
     static let hoverFill = dynamic(light: (0, 0, 0, 0.04), dark: (1, 1, 1, 0.05))
+    /// A dragged row's card (`PlaylistDragCard`).
+    static let dragCardFill = dynamic(light: (1, 1, 1, 0.97), dark: (0.196, 0.196, 0.208, 0.97))
+    /// The cards stacked behind it in a multi-row drag, nearest first.
+    static let dragCardStackNear = dynamic(light: (0.949, 0.949, 0.957, 0.97), dark: (0.169, 0.169, 0.180, 0.97))
+    static let dragCardStackFar = dynamic(light: (0.906, 0.906, 0.918, 0.97), dark: (0.145, 0.145, 0.153, 0.97))
+    static let dragCardBorder = dynamic(light: (0, 0, 0, 0.1), dark: (1, 1, 1, 0.12))
+    static let dragCardShadow = NSColor.black.withAlphaComponent(0.25)
     /// Drop-on-item target: a tinted fill inside a 2 pt primary ring.
     static let dropTargetFill = primary(lightAlpha: 0.14, darkAlpha: 0.18)
     static let dropTargetRing = primary(lightAlpha: 1, darkAlpha: 1)
