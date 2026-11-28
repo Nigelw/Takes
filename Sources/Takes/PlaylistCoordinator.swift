@@ -274,7 +274,6 @@ final class PlaylistCoordinator {
     private(set) var runtimeContext: PlaylistRuntimeContext?
     private(set) var rowMoveRevision = 0
 
-    #if DEBUG
     private var committedArtworkNavigation: ArtworkNavigation?
 
     var artworkNavigation: ArtworkNavigation? {
@@ -282,7 +281,6 @@ final class PlaylistCoordinator {
               navigation.context == runtimeContext, navigation.versionID == currentVersionID else { return nil }
         return navigation
     }
-    #endif
 
     /// The current runtime's stable item identity. The controller owns the
     /// callback and only invokes it for a natural end, never for a seek or a
@@ -1474,7 +1472,6 @@ final class PlaylistCoordinator {
             mode = .playlist
             workspace.activeView = .playlist
             currentItemID = itemID
-            #if DEBUG
             committedArtworkNavigation = nil
             if let previousVersionID = currentVersionID, previousVersionID != versionID {
                 switch advance {
@@ -1486,7 +1483,6 @@ final class PlaylistCoordinator {
                     break
                 }
             }
-            #endif
             currentVersionID = versionID
             fileIssues[versionID] = nil
             if snapshot.isPlaying { controller.play() }

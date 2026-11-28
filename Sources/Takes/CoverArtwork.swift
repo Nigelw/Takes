@@ -104,20 +104,14 @@ final class PlaylistArtworkStore {
         let loadArtwork = loadArtwork
         Task { [weak self] in
             let image = await loadArtwork(url, .cover)
-            #if DEBUG
             let preview = await Task.detached(priority: .utility) {
                 image.map(ArtworkPreviewImage.init)
             }.value
-            #endif
             guard let self else { return }
             self.inFlight.remove(id)
             self.images[id] = .some(image.map { image in
                 let artwork = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-                #if DEBUG
                 return ArtworkCoverContent(image: artwork, preview: preview)
-                #else
-                return ArtworkCoverContent(image: artwork)
-                #endif
             })
             if image != nil { self.markRecent(id) }
             self.pumpThumbnails()
@@ -391,9 +385,7 @@ private struct RecordPlaceholderCoverView: View {
 
 struct ArtworkCoverContent {
     let image: NSImage
-    #if DEBUG
     let preview: ArtworkPreviewImage?
-    #endif
 }
 
 /// Hold the displayed cover independently of the cache's eviction order.
@@ -422,21 +414,15 @@ struct ArtworkCoverSelection: Equatable {
 struct ArtworkCoverView: View {
     let cover: ArtworkCoverSelection
     let showsTitlebarControls: Bool
-    #if DEBUG
     var transitionStyle: ArtworkTransitionStyle = .off
     var navigation: ArtworkNavigation?
-    #endif
 
     private static let topShadeHeight: CGFloat = 40
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                #if DEBUG
                 ArtworkTransitionPreview(cover: cover, style: transitionStyle, navigation: navigation, size: proxy.size)
-                #else
-                ArtworkCoverSurface(image: cover.content?.image, size: proxy.size)
-                #endif
                 if showsTitlebarControls, cover.content != nil {
                     LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: Self.topShadeHeight)

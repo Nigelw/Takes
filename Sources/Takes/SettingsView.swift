@@ -38,6 +38,13 @@ private struct GeneralSettingsView: View {
                     Text(AppearanceTheme.light.title).tag(AppearanceTheme.light)
                     Text(AppearanceTheme.dark.title).tag(AppearanceTheme.dark)
                 }
+                Picker("Artwork animation", selection: $settings.trackChangeAnimation) {
+                    Text(ArtworkTransitionStyle.off.title).tag(ArtworkTransitionStyle.off)
+                    Divider()
+                    ForEach(ArtworkTransitionStyle.allCases.filter { $0 != .off }, id: \.self) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
             } header: {
                 Text("Appearance")
             }

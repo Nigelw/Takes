@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import CoreImage
 import CryptoKit
@@ -8,6 +7,7 @@ enum ArtworkNavigationDirection {
     case next, previous
 
     var sign: CGFloat { self == .next ? 1 : -1 }
+    var step: Int { self == .next ? 1 : -1 }
 }
 
 struct ArtworkNavigation: Equatable {
@@ -22,6 +22,9 @@ enum ArtworkTransitionStyle: String, CaseIterable {
     case hinge = "Hinge"
     case lightCatch = "Light Catch"
     case coverStack = "Cover Stack"
+    case carousel = "Carousel"
+
+    var title: String { rawValue }
 
     var duration: TimeInterval {
         switch self {
@@ -29,6 +32,7 @@ enum ArtworkTransitionStyle: String, CaseIterable {
         case .sleevePull, .hinge: 0.190
         case .lightCatch: 0.160
         case .coverStack: 0.210
+        case .carousel: 0.250
         }
     }
 
@@ -120,6 +124,7 @@ struct ArtworkTransitionPreview: View {
     @Environment(\.displayScale) private var displayScale
     @State private var restingCover: ArtworkCoverSelection
     @State private var motion: ArtworkTransition?
+    @State private var carousel: ArtworkCarousel?
 
     init(cover: ArtworkCoverSelection, style: ArtworkTransitionStyle, navigation: ArtworkNavigation?, size: CGSize) {
         self.cover = cover
@@ -133,6 +138,10 @@ struct ArtworkTransitionPreview: View {
         Group {
             if style == .off {
                 ArtworkCoverSurface(image: cover.content?.image, size: size)
+            } else if let carousel {
+                TimelineView(.animation) { _ in
+                    ArtworkCarouselFrame(carousel: carousel, time: CACurrentMediaTime(), size: size)
+                }
             } else if let motion {
                 TimelineView(.animation) { _ in
                     ArtworkTransitionFrame(motion: motion, progress: motion.timing.progress(at: CACurrentMediaTime()), size: size)
@@ -146,12 +155,19 @@ struct ArtworkTransitionPreview: View {
         .onChange(of: Selection(cover: cover, style: style)) { old, new in
             update(from: old, to: new)
         }
-        .task(id: motion?.timing) {
-            guard let timing = motion?.timing else { return }
-            let remaining = max(0, timing.startTime + timing.duration - CACurrentMediaTime())
-            try? await Task.sleep(for: .seconds(remaining))
-            if !Task.isCancelled, motion?.timing == timing { motion = nil }
+        .task(id: motionEndTime) {
+            guard let end = motionEndTime else { return }
+            try? await Task.sleep(for: .seconds(max(0, end - CACurrentMediaTime())))
+            if !Task.isCancelled, motionEndTime == end {
+                motion = nil
+                carousel = nil
+            }
         }
+    }
+
+    private var motionEndTime: TimeInterval? {
+        if let carousel { return carousel.endTime }
+        return motion.map { $0.timing.startTime + $0.timing.duration }
     }
 
     private struct Selection: Equatable {
@@ -165,12 +181,24 @@ struct ArtworkTransitionPreview: View {
         guard old.style == new.style, let navigation, navigation.versionID == new.cover.versionID,
               min(size.width, size.height) > 1 else {
             motion = nil
+            carousel = nil
             return
         }
         // Identical covers that arrive during motion can finish the existing
         // handoff to the same pixels without cutting it short.
         guard new.style.animates(from: outgoing, to: new.cover) else { return }
         let now = CACurrentMediaTime()
+        if new.style == .carousel {
+            // A change mid-scroll adds the next cover to the strip and
+            // retargets the scroll from where it is, keeping its momentum.
+            if var current = carousel, now < current.endTime {
+                current.advance(to: new.cover, direction: navigation.direction, at: now)
+                carousel = current
+            } else {
+                carousel = ArtworkCarousel(from: outgoing, to: new.cover, direction: navigation.direction, at: now)
+            }
+            return
+        }
         var source = ArtworkTransitionSurface.cover(outgoing)
         var sameArtwork = outgoing.matchesArtwork(in: new.cover)
         if var current = motion, now < current.timing.startTime + current.timing.duration {
@@ -256,6 +284,7 @@ private struct ArtworkTransitionFrame: View {
             case .hinge: hinge
             case .lightCatch: lightCatch
             case .coverStack: coverStack
+            case .carousel: incoming // Drawn by ArtworkCarouselFrame.
             }
         }
         .frame(width: size.width, height: size.height)
@@ -326,4 +355,130 @@ private struct ArtworkTransitionFrame: View {
             .offset(x: (size.width * 1.18 + 12) * travel, y: -size.height * 0.56 * travel)
     }
 }
-#endif
+/// One scroll of the carousel toward `targetScroll` (in cover slots):
+/// zoom out from `startZoom`, slide, and zoom back in. A retarget starts a
+/// new segment from the current state, carrying the scroll velocity when it
+/// heads the same way so a run of quick changes keeps moving.
+struct ArtworkCarouselSegment: Equatable {
+    static let zoomDuration: TimeInterval = 0.075
+    static let slideDuration: TimeInterval = 0.175
+    static let overlap: TimeInterval = 0.0375
+
+    struct State: Equatable {
+        var scroll: Double
+        var zoom: Double
+        var velocity: Double
+    }
+
+    let startTime: TimeInterval
+    let startScroll: Double
+    let startZoom: Double
+    let targetScroll: Double
+    let startVelocity: Double
+    let slideLength: TimeInterval
+
+    init(startTime: TimeInterval, from state: State, to targetScroll: Double) {
+        self.startTime = startTime
+        startScroll = state.scroll
+        startZoom = min(1, max(0, state.zoom))
+        self.targetScroll = targetScroll
+        let distance = targetScroll - state.scroll
+        slideLength = Self.slideDuration * max(0.5, abs(distance).squareRoot())
+        // Drop momentum that points away from the target, and cap the rest
+        // so the slide never overshoots it.
+        let velocity = state.velocity * distance > 0 ? state.velocity : 0
+        let limit = 2 * abs(distance) / slideLength
+        startVelocity = min(limit, max(-limit, velocity))
+    }
+
+    private var zoomOutEnd: TimeInterval { Self.zoomDuration * (1 - startZoom) }
+    private var slideStart: TimeInterval { Self.overlap * (1 - startZoom) }
+    private var zoomInStart: TimeInterval { slideStart + slideLength - Self.overlap }
+    var duration: TimeInterval { zoomInStart + Self.zoomDuration }
+
+    func state(at time: TimeInterval) -> State {
+        let t = max(0, time - startTime)
+        let zoomOut = startZoom + (1 - startZoom) * smoothstep(t, from: 0, to: zoomOutEnd)
+        let zoom = max(0, zoomOut - smoothstep(t, from: zoomInStart, to: duration))
+        // Cubic Hermite from the start position and velocity to rest at the target.
+        let u = min(1, max(0, (t - slideStart) / slideLength))
+        let u2 = u * u, u3 = u2 * u
+        let tangent = startVelocity * slideLength
+        let scroll = startScroll * (2 * u3 - 3 * u2 + 1) + tangent * (u3 - 2 * u2 + u) + targetScroll * (3 * u2 - 2 * u3)
+        let sliding = t >= slideStart && u < 1
+        let velocity = sliding
+            ? ((startScroll - targetScroll) * (6 * u2 - 6 * u) + tangent * (3 * u2 - 4 * u + 1)) / slideLength
+            : 0
+        return State(scroll: scroll, zoom: zoom, velocity: velocity)
+    }
+}
+
+private func smoothstep(_ value: Double, from lower: Double, to upper: Double) -> Double {
+    guard upper > lower else { return value >= upper ? 1 : 0 }
+    let t = min(1, max(0, (value - lower) / (upper - lower)))
+    return t * t * (3 - 2 * t)
+}
+
+/// A strip of covers at integer slots. Next adds to the right of the target,
+/// Previous to the left, so going back lands on the cover already there.
+private struct ArtworkCarousel {
+    struct Card: Identifiable {
+        let slot: Int
+        let cover: ArtworkCoverSelection
+        var id: Int { slot }
+    }
+
+    private(set) var cards: [Card]
+    private(set) var targetSlot: Int
+    private(set) var segment: ArtworkCarouselSegment
+
+    var endTime: TimeInterval { segment.startTime + segment.duration }
+
+    init(from outgoing: ArtworkCoverSelection, to incoming: ArtworkCoverSelection,
+         direction: ArtworkNavigationDirection, at time: TimeInterval) {
+        targetSlot = direction.step
+        cards = [Card(slot: 0, cover: outgoing), Card(slot: targetSlot, cover: incoming)]
+        segment = ArtworkCarouselSegment(startTime: time, from: .init(scroll: 0, zoom: 0, velocity: 0),
+                                         to: Double(targetSlot))
+    }
+
+    mutating func advance(to cover: ArtworkCoverSelection, direction: ArtworkNavigationDirection, at time: TimeInterval) {
+        let current = segment.state(at: time)
+        targetSlot += direction.step
+        let target = targetSlot
+        cards.removeAll { $0.slot == target || (abs(Double($0.slot) - current.scroll) > 2 && abs($0.slot - target) > 1) }
+        cards.append(Card(slot: target, cover: cover))
+        segment = ArtworkCarouselSegment(startTime: time, from: current, to: Double(target))
+    }
+}
+
+private struct ArtworkCarouselFrame: View {
+    let carousel: ArtworkCarousel
+    let time: TimeInterval
+    let size: CGSize
+
+    var body: some View {
+        let state = carousel.segment.state(at: time)
+        let spacing = size.width + max(12, size.width * 0.05)
+        ZStack {
+            Theme.artworkPlaceholderFill
+            Color.black.opacity(0.22 * state.zoom)
+            ZStack {
+                ForEach(carousel.cards.filter { abs(Double($0.slot) - state.scroll) < 1.7 }) { card in
+                    ArtworkTransitionSurface.cover(card.cover).view(in: size)
+                        .clipShape(RoundedRectangle(cornerRadius: 8 * state.zoom))
+                        .background {
+                            RoundedRectangle(cornerRadius: 8 * state.zoom).fill(.black)
+                                .shadow(color: .black.opacity(0.3 * state.zoom), radius: 10, y: 4)
+                                .opacity(state.zoom)
+                        }
+                        .offset(x: CGFloat(card.slot) * spacing)
+                }
+            }
+            .offset(x: -state.scroll * spacing)
+            .scaleEffect(1 - 0.18 * state.zoom)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+    }
+}

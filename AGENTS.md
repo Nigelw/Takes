@@ -90,9 +90,12 @@ Key ownership:
   cover-square sizing, and the cover's live ground,
   `RecordPlaceholderCoverView`), and the titlebar toggle style and custom
   artwork sleeve glyph.
-- `ArtworkTransitions.swift`: Debug-only playlist cover effects, artwork
-  fingerprints, prepared backgrounds, and the interruptible preview driven
-  by Help ▸ Debug ▸ Artwork Transition.
+- `ArtworkTransitions.swift`: the cover's track change animations
+  (`ArtworkTransitionStyle`, chosen in Settings ▸ General ▸ Appearance ▸
+  Artwork animation, `AppSettings.trackChangeAnimation`), artwork
+  fingerprints, prepared backgrounds, the interruptible preview
+  (`ArtworkTransitionPreview`), and the Carousel's strip of covers
+  (`ArtworkCarousel`, `ArtworkCarouselSegment`).
 - `PlaylistView.swift`: the playlist list's SwiftUI host (empty state, no
   header bar), selection/expansion presentation state, the Playlist menu, and
   the selection-aware organization commands (`PlaylistCommandContext`,
@@ -570,9 +573,15 @@ These are here to prevent parallel implementations and subtle regressions:
   `CoverVersionRule`: in compare it follows the audible version, and Blind
   Listening Mode immediately shows the record placeholder. When switching
   between versions with Blind Listening off, the previous cover stays up
-  until the next one has loaded (`shownCover`). The Debug artwork previews
-  animate successful manual playlist track changes after that load. Playback
-  proceeds independently. Motion runs inside the cover and stops at rest.
+  until the next one has loaded (`shownCover`). The track change animation
+  runs after that load, on successful manual playlist track changes
+  (Previous/Next) whose artwork differs, not in compare or with Reduce
+  Motion. Playback proceeds independently. Motion runs inside the cover,
+  drawn per frame (`TimelineView(.animation)`) only while a transition runs,
+  and stops at rest. A change mid-transition reverses it when it heads back
+  to the source; otherwise it restarts from a snapshot of the current frame,
+  except Carousel, which adds the new cover to its strip and retargets the
+  scroll, keeping its momentum.
 - Without artwork, the cover and the item rows' thumbnails show a record
   ([docs/a2-record-placeholder-spec.md](docs/a2-record-placeholder-spec.md)):
   bundled bitmaps, a light and a dark variant each, in
@@ -841,7 +850,8 @@ these reintroduces the exact regressions it fixed):
   and the info bar (its geometry, centring and take-count text), the
   ruler labels' tops level with the major notches, the LED meter's cell count
   (no endcaps), head geometry, unlit opacity and glow, the control bar's side-button placement, the side buttons' appearance defaults, compare's repeat glyph per mode, the cover
-  rule (`CoverVersionRule`), the A2 playlist row metrics, version names,
+  rule (`CoverVersionRule`), the track change animations (matching artwork,
+  reversal timing, Carousel retargeting), the A2 playlist row metrics, version names,
   metadata formatting and playlist and compare preferences, the record placeholder (cover-square
   sizing and ground, the thumbnail rule,
   one bitmap per appearance, and the disc, label and lead-in geometry

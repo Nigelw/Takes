@@ -3488,7 +3488,6 @@ struct SessionTests {
         #expect(ArtworkCoverSelection.resolved(versionID: nil, in: store) == ArtworkCoverSelection())
     }
 
-    #if DEBUG
     @MainActor
     @Test
     func coverTransitionsRecognizeMatchingArtworkAcrossVersions() throws {
@@ -3521,7 +3520,28 @@ struct SessionTests {
         #expect(forward.startProgress == reverse.progress(at: 1.10))
         #expect(forward.progress(at: 1.25) == 1)
     }
-    #endif
+
+    @Test
+    func carouselRetargetsFromTheCurrentScrollAndSettlesOnTheNewCover() {
+        let first = ArtworkCarouselSegment(startTime: 0, from: .init(scroll: 0, zoom: 0, velocity: 0), to: 1)
+        #expect(abs(first.duration - 0.25) < 0.0001)
+        let midway = first.state(at: 0.12)
+        #expect(midway.zoom == 1)
+        #expect(midway.velocity > 0)
+
+        let second = ArtworkCarouselSegment(startTime: 0.12, from: midway, to: 2)
+        let handoff = second.state(at: 0.12)
+        #expect(abs(handoff.scroll - midway.scroll) < 0.0001)
+        #expect(abs(handoff.velocity - midway.velocity) < 0.0001)
+        #expect(handoff.zoom == 1)
+        let end = second.state(at: 0.12 + second.duration)
+        #expect(end == .init(scroll: 2, zoom: 0, velocity: 0))
+
+        // Reversing drops the momentum that points away from the new target.
+        let back = ArtworkCarouselSegment(startTime: 0.12, from: midway, to: 0)
+        #expect(back.state(at: 0.12).velocity == 0)
+        #expect(back.state(at: 0.12 + back.duration).scroll == 0)
+    }
 
     @MainActor
     private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {

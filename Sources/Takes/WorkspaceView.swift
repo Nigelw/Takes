@@ -451,12 +451,10 @@ struct WorkspaceView: View {
 
     private var artworkCoverView: ArtworkCoverView {
         var view = ArtworkCoverView(cover: shownCover, showsTitlebarControls: showsVisibilityToggles)
-        #if DEBUG
         if visibility.showsArtwork, !isComparison, !reduceMotion {
-            view.transitionStyle = settings.artworkTransition
+            view.transitionStyle = settings.trackChangeAnimation
             view.navigation = coordinator.artworkNavigation
         }
-        #endif
         return view
     }
 

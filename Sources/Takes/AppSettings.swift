@@ -122,6 +122,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let offsetStepRange = 1...10_000
     nonisolated static let alignTracksOnOpenDefault = false
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
+    nonisolated static let trackChangeAnimationDefault: ArtworkTransitionStyle = .sleevePull
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]
     nonisolated static let compareMetadataFieldsDefault = Set(TrackMetadataField.compareFields)
@@ -130,6 +131,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let offsetLargeStepKey = "offsetLargeNudgeStep"
     nonisolated static let alignTracksOnOpenKey = "alignTracksOnOpen"
     nonisolated static let appearanceThemeKey = "appearanceTheme"
+    nonisolated static let trackChangeAnimationKey = "trackChangeAnimation"
     nonisolated static let automaticGroupingModeKey = "automaticGroupingMode"
     nonisolated static let playlistMetadataFieldsKey = "playlistMetadataFields"
     nonisolated static let compareMetadataFieldsKey = "compareMetadataFields"
@@ -172,6 +174,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(appearanceTheme.rawValue, forKey: Self.appearanceThemeKey) }
     }
 
+    /// The cover's animation when Previous or Next changes the artwork.
+    @Published var trackChangeAnimation: ArtworkTransitionStyle {
+        didSet { defaults.set(trackChangeAnimation.rawValue, forKey: Self.trackChangeAnimationKey) }
+    }
+
     /// Whether playlist imports group tracks from descriptive metadata.
     @Published var automaticGroupingMode: AutomaticGroupingMode {
         didSet { defaults.set(automaticGroupingMode.rawValue, forKey: Self.automaticGroupingModeKey) }
@@ -201,10 +208,6 @@ final class AppSettings: ObservableObject {
     /// not persisted so it never leaks into a normal launch.
     @Published var showsComponentDebugLabels = false
 
-    #if DEBUG
-    @Published var artworkTransition: ArtworkTransitionStyle = .sleevePull
-    #endif
-
     /// Live-tunable transport button surface treatment (separate primary and
     /// secondary values), adjusted from the Appearance Tuner. Session-only.
     @Published var transportAppearance = TransportAppearance()
@@ -222,6 +225,8 @@ final class AppSettings: ObservableObject {
         offsetLargeStep = Self.storedOffsetLargeStep(defaults)
         alignTracksOnOpen = Self.storedAlignTracksOnOpen(defaults)
         appearanceTheme = Self.appearanceThemeOverride(arguments: arguments) ?? Self.storedAppearanceTheme(defaults)
+        trackChangeAnimation = defaults.string(forKey: Self.trackChangeAnimationKey)
+            .flatMap(ArtworkTransitionStyle.init(rawValue:)) ?? Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.storedAutomaticGroupingMode(defaults)
         playlistMetadataFields = Self.storedMetadataFields(defaults, key: Self.playlistMetadataFieldsKey)
             ?? Self.playlistMetadataFieldsDefault
@@ -249,6 +254,7 @@ final class AppSettings: ObservableObject {
         offsetLargeStep = Self.offsetLargeStepDefault
         alignTracksOnOpen = Self.alignTracksOnOpenDefault
         appearanceTheme = Self.appearanceThemeDefault
+        trackChangeAnimation = Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.automaticGroupingModeDefault
         playlistMetadataFields = Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.compareMetadataFieldsDefault
@@ -261,6 +267,7 @@ final class AppSettings: ObservableObject {
             && offsetLargeStep == Self.offsetLargeStepDefault
             && alignTracksOnOpen == Self.alignTracksOnOpenDefault
             && appearanceTheme == Self.appearanceThemeDefault
+            && trackChangeAnimation == Self.trackChangeAnimationDefault
             && automaticGroupingMode == Self.automaticGroupingModeDefault
             && playlistMetadataFields == Self.playlistMetadataFieldsDefault
             && compareMetadataFields == Self.compareMetadataFieldsDefault
