@@ -3021,12 +3021,25 @@ struct SessionTests {
             #expect(M.trailingX(rowWidth: width) == width - 18)
         }
         // The far stacked card, 2 pt smaller each side, reaches 4 pt below
-        // and left of the tile.
+        // and right of the tile.
         #expect(PlaylistThumbnailView.stackExtent == 4)
         let tile = NSRect(x: 0, y: 0, width: M.thumbnailSide, height: M.thumbnailSide)
         let stack = M.thumbnailStack.rects(behind: tile, depth: M.thumbnailStackDepth)
-        #expect(stack.last == NSRect(x: -4, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
-        #expect(PlaylistThumbnailView.tileRect.minX == 4)
+        #expect(stack.last == NSRect(x: 8, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
+        #expect(PlaylistThumbnailView.tileRect.minX == 0)
+        // Each edge draws only its visible strip, so the translucent fills
+        // never overlap the tile or each other.
+        let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
+        #expect(strips.count == 2)
+        let nearStrip = CGPoint(x: 24, y: 35), farStrip = CGPoint(x: 24, y: 37)
+        let nearRight = CGPoint(x: 35, y: 20), farRight = CGPoint(x: 37, y: 20)
+        for point in [CGPoint(x: 17, y: 17), CGPoint(x: 31, y: 31)] {
+            #expect(!strips[0].contains(point) && !strips[1].contains(point))
+        }
+        #expect(strips[0].contains(nearStrip) && !strips[1].contains(nearStrip))
+        #expect(strips[0].contains(nearRight) && !strips[1].contains(nearRight))
+        #expect(strips[1].contains(farStrip) && !strips[0].contains(farStrip))
+        #expect(strips[1].contains(farRight) && !strips[0].contains(farRight))
     }
 
     @Test
@@ -3183,6 +3196,18 @@ struct SessionTests {
         #expect(RejectedMark.turns(size: 16).count == 3)
         #expect(RejectedMark.turns(size: 18).count == 3)
         #expect(RejectedMark.turns(size: 32).count == 5)
+    }
+
+    @Test
+    func rejectedBadgeRingEndsInOnePointBelowTheSplitTip() {
+        let ring = RejectedMark.ringOutline(size: 16, ring: 2, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        let box = ring.boundingBox
+        #expect(abs((box.minX + box.maxX) / 2 - 8) < 0.01)
+        // Just above its lowest point only the centre is inside: a point, not
+        // the two halves' separate tips.
+        let y = box.maxY - 0.3
+        #expect(ring.contains(CGPoint(x: 8, y: y)))
+        #expect(!ring.contains(CGPoint(x: 7, y: y)) && !ring.contains(CGPoint(x: 9, y: y)))
     }
 
     @Test

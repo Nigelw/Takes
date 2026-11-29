@@ -314,7 +314,7 @@ These are here to prevent parallel implementations and subtle regressions:
   (`extraDraggingItems`); in-app drops read `draggedNodes`, never those.
   The drag image is one card (`PlaylistDragCard`, set in
   `applyDragCards`): the grabbed row's (`PlaylistNSOutlineView`'s
-  `mouseDownPoint`), with up to two cards stacked below and left of it
+  `mouseDownPoint`), with up to two cards stacked below and right of it
   when more rows are dragged (`CardStack`, the grouped thumbnail's stack
   rule); the other
   dragged rows carry no image. Each file is carried once
@@ -327,8 +327,15 @@ These are here to prevent parallel implementations and subtle regressions:
   key versions only), so the drag requests it ahead of the visible rows
   and redraws the card when it arrives (`refreshDragCard`). The dragged rows stay in
   place at 30% (`PlaylistRowView.isDragSource`) with no selection or hover
-  background and unselected text, so a drop back on them reads as no
-  change. During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
+  background and unselected text. Over the rest of the window a row drag
+  drops nothing: `WorkspaceFileDropDelegate` registers the rows' and
+  lanes' private types (`DropInfo` sees only registered types) and turns
+  them away instead of importing their file URLs. There is no not-allowed
+  pointer: AppKit's count badge moved when the pointer switched to it.
+  The drag keeps `draggingFormation = .none` (set on the session and in
+  `validateDrop`), so the count badge doesn't move between valid and
+  no-op drops.
+  During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
@@ -378,8 +385,12 @@ These are here to prevent parallel implementations and subtle regressions:
   titles truncate in the middle; item metadata truncates at the tail.
   Item rows use their key version's title tag or filename stem, duration,
   thumbnail, and metadata. A multi-version item's thumbnail shows two
-  card edges below and left of the tile (`PlaylistRowMetrics.thumbnailStack`:
-  each 1 pt smaller per side and 3 pt further down and left, a 2 pt strip). The Metadata tab in Settings controls which fields
+  card edges below and right of the tile (`PlaylistRowMetrics.thumbnailStack`:
+  each 1 pt smaller per side and 3 pt further down and right, a 2 pt strip).
+  The edges are translucent (`PlaylistRowPalette.stackNearEdge`/`stackFarEdge`,
+  the far one fainter) so a selected row's colour shows through. Each draws only
+  its visible strip (`CardStack.visibleStrips`, a `PlaylistShapeView`), so
+  the fills never add up where cards overlap. The Metadata tab in Settings controls which fields
   appear on the second line (`TrackMetadataField`, Artist by default).
   `PlaylistRowText.metadataLine` joins enabled, available values with ` • `.
 - The key version is derived, never stored ([docs/culling-spec.md](docs/culling-spec.md)
@@ -436,7 +447,9 @@ These are here to prevent parallel implementations and subtle regressions:
   thumbnail goes greyscale at 45% (a Core Image filter on the tile layer),
   and a rejected track carries the 16 pt broken-heart badge at its
   artwork's bottom-right, its 2 pt heart-shaped ring
-  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`) cut out
+  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`: an
+  offset of the heart's silhouette, `gridSilhouette`, so it ends in one
+  point below the split tip) cut out
   of the tile and stack (`PlaylistCardsView`'s mask) so the row shows
   around it and through its crack. A version row's 34 pt mark column holds
   the speaker, the warning and the 12 pt heart, side by side.

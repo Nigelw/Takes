@@ -90,7 +90,7 @@ enum PlaylistRowMetrics {
     static let disclosureOverlap: CGFloat = 4
     static let thumbnailSide: CGFloat = 34
     static let thumbnailRadius: CGFloat = 4
-    /// The stacked-card edges below and left of a multi-version item's
+    /// The stacked-card edges below and right of a multi-version item's
     /// thumbnail: each a 2 pt strip.
     static let thumbnailStack = CardStack(shrink: 1, step: 3)
     static let thumbnailStackDepth = 2
@@ -114,8 +114,8 @@ enum PlaylistRowMetrics {
 
 /// Cards stacked behind a front card, the same way for a grouped track's
 /// thumbnail and a multi-row drag's card: each card behind is `shrink`
-/// smaller on every side and `step` further down and to the left than the
-/// one in front, so an L-shaped strip of it shows below and left of it.
+/// smaller on every side and `step` further down and to the right than the
+/// one in front, so an L-shaped strip of it shows below and right of it.
 /// Flipped coordinates.
 struct CardStack {
     let shrink: CGFloat
@@ -126,7 +126,7 @@ struct CardStack {
         guard depth > 0 else { return [] }
         return (1...depth).map { index in
             let n = CGFloat(index)
-            return front.insetBy(dx: n * shrink, dy: n * shrink).offsetBy(dx: -n * step, dy: n * step)
+            return front.insetBy(dx: n * shrink, dy: n * shrink).offsetBy(dx: n * step, dy: n * step)
         }
     }
 
@@ -136,8 +136,22 @@ struct CardStack {
         max(0, radius - CGFloat(index) * shrink)
     }
 
+    /// The part of each card behind `front` that shows, nearest first: the
+    /// card less the front card and the cards nearer than it, so
+    /// translucent fills never add up where cards overlap. `radius` is the
+    /// front card's corner radius.
+    func visibleStrips(behind front: NSRect, depth: Int, radius: CGFloat) -> [CGPath] {
+        var cover = CGPath(roundedRect: front, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        return rects(behind: front, depth: depth).enumerated().map { index, rect in
+            let cardRadius = cornerRadius(radius, behind: index + 1)
+            let card = CGPath(roundedRect: rect, cornerWidth: cardRadius, cornerHeight: cardRadius, transform: nil)
+            defer { cover = cover.union(card) }
+            return card.subtracting(cover)
+        }
+    }
+
     /// How far the farthest card shows past the front one, both below and
-    /// to the left.
+    /// to the right.
     func extent(depth: Int) -> CGFloat { CGFloat(max(depth, 0)) * (step - shrink) }
 }
 
@@ -1140,6 +1154,10 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     ) {
         draggedNodes = draggedItems.compactMap { $0 as? PlaylistNode }
         dragSession = session
+        // The dragged rows keep their frames. AppKit places the count badge
+        // from the items' formation, so one formation for the whole drag
+        // keeps the badge still between valid and no-op drops.
+        session.draggingFormation = .none
         if !draggedNodes.isEmpty { self.outlineView.beginRowDrag() }
         updateDragSourceRows()
     }
@@ -1252,8 +1270,11 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     func outlineView(
         _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int
     ) -> NSDragOperation {
-        guard info.draggingSource as? NSOutlineView === outlineView,
-              let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else { return [] }
+        guard info.draggingSource as? NSOutlineView === outlineView else { return [] }
+        // Keep the session's formation: the table would otherwise switch it
+        // over a valid drop, moving the count badge.
+        info.draggingFormation = .none
+        guard let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else { return [] }
         outlineView.setDropItem(drop.item, dropChildIndex: drop.childIndex)
         return .move
     }
@@ -1691,16 +1712,16 @@ struct PlaylistDragCard {
     }
 
     /// The front card's top-left corner in the image, past the shadow
-    /// padding and the stack showing left of it.
+    /// padding.
     var cardOrigin: NSPoint {
-        NSPoint(x: Self.shadowPadding + Self.stack.extent(depth: stackDepth), y: Self.shadowPadding)
+        NSPoint(x: Self.shadowPadding, y: Self.shadowPadding)
     }
 
     func image(width: CGFloat, appearance: NSAppearance) -> NSImage {
         let origin = cardOrigin
         let extent = Self.stack.extent(depth: stackDepth)
         let size = NSSize(
-            width: origin.x + width + Self.shadowPadding,
+            width: origin.x + width + extent + Self.shadowPadding,
             height: origin.y + Self.height + extent + Self.shadowPadding
         )
         return NSImage(size: size, flipped: true) { _ in
@@ -1764,13 +1785,11 @@ struct PlaylistDragCard {
         typealias M = PlaylistRowMetrics
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         if isStacked {
-            let edges = zip(M.thumbnailStack.rects(behind: tile, depth: M.thumbnailStackDepth),
-                            [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]).enumerated()
-            // The far edge first, behind the near one.
-            for (index, (rect, color)) in edges.reversed() {
-                let radius = M.thumbnailStack.cornerRadius(M.thumbnailRadius, behind: index + 1)
-                color.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
+            for (strip, color) in zip(strips, [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]) {
+                context.setFillColor(color.cgColor)
+                context.addPath(strip)
+                context.fillPath()
             }
         }
         let tileShape = NSBezierPath(roundedRect: tile, xRadius: M.thumbnailRadius, yRadius: M.thumbnailRadius)
@@ -1793,9 +1812,9 @@ struct PlaylistDragCard {
         }
         if isRejected {
             let badge = PlaylistThumbnailView.badgeFrame
-            // The badge frame is in the thumbnail view, whose tile sits
-            // `stackExtent` in from its left edge.
-            let origin = CGPoint(x: tile.minX - PlaylistThumbnailView.tileRect.minX, y: tile.minY)
+            // The badge frame is in the thumbnail view, whose tile is at
+            // `tileRect`.
+            let origin = CGPoint(x: tile.minX - PlaylistThumbnailView.tileRect.minX, y: tile.minY - PlaylistThumbnailView.tileRect.minY)
             var transform = CGAffineTransform(translationX: origin.x, y: origin.y)
             if let cutout = PlaylistThumbnailView.badgeCutout.copy(using: &transform) {
                 context.saveGState()
@@ -2217,7 +2236,7 @@ final class PlaylistDisclosureButton: NSView {
 /// placeholder, `RecordPlaceholder.thumbnail`), the
 /// stacked-card edges of a multi-version item, the now-playing or
 /// missing-file overlay, and a rejected track's broken-heart badge. Laid out flipped;
-/// the stack edges show `stackExtent` below and left of the tile
+/// the stack edges show `stackExtent` below and right of the tile
 /// (`CardStack`).
 /// A dimmed track's tile goes greyscale at 45% (culling §9.1).
 final class PlaylistThumbnailView: NSView {
@@ -2230,9 +2249,9 @@ final class PlaylistThumbnailView: NSView {
     static var size: NSSize {
         NSSize(width: PlaylistRowMetrics.thumbnailSide + stackExtent, height: PlaylistRowMetrics.thumbnailSide + stackExtent)
     }
-    /// The tile, in from the left by the stack showing there.
+    /// The tile, at the top left; the stack shows below and right of it.
     static var tileRect: NSRect {
-        NSRect(x: stackExtent, y: 0, width: PlaylistRowMetrics.thumbnailSide, height: PlaylistRowMetrics.thumbnailSide)
+        NSRect(x: 0, y: 0, width: PlaylistRowMetrics.thumbnailSide, height: PlaylistRowMetrics.thumbnailSide)
     }
     /// The broken-heart badge: 16 pt, overhanging the tile's corner by
     /// 4 pt right and 3 pt down, so the badge and its 2 pt ring stay inside
@@ -2272,8 +2291,8 @@ final class PlaylistThumbnailView: NSView {
     /// out of them so the row (and its selection) shows around the badge and
     /// through its crack.
     private let cards = PlaylistCardsView()
-    private let farEdge = PlaylistFillView()
-    private let nearEdge = PlaylistFillView()
+    private let farEdge = PlaylistShapeView()
+    private let nearEdge = PlaylistShapeView()
     private let tile = PlaylistFillView()
     private let scrim = PlaylistFillView()
     private let statusGlyph = NSImageView()
@@ -2286,14 +2305,15 @@ final class PlaylistThumbnailView: NSView {
         typealias M = PlaylistRowMetrics
         let tileRect = Self.tileRect
         // Each card is the tile shrunk by 1 pt per step and moved down and
-        // left, so a 2 pt strip of it shows past the card in front
-        // (`CardStack`).
+        // right, so a 2 pt strip of it shows past the card in front
+        // (`CardStack`). Each edge draws only that strip: the fills are
+        // translucent.
         let edges = [(nearEdge, PlaylistRowPalette.stackNearEdge), (farEdge, PlaylistRowPalette.stackFarEdge)]
-        let rects = M.thumbnailStack.rects(behind: tileRect, depth: M.thumbnailStackDepth)
-        for (index, ((edge, color), rect)) in zip(edges, rects).enumerated() {
-            edge.frame = rect
+        let strips = M.thumbnailStack.visibleStrips(behind: tileRect, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
+        for ((edge, color), strip) in zip(edges, strips) {
+            edge.frame = bounds
+            edge.path = strip
             edge.fillColor = color
-            edge.cornerRadius = M.thumbnailStack.cornerRadius(M.thumbnailRadius, behind: index + 1)
         }
         tile.frame = tileRect
         tile.fillColor = PlaylistRowPalette.thumbnailFill
@@ -2420,6 +2440,45 @@ private final class PlaylistCardsView: NSView {
         mask.path = path
         layer.mask = mask
     }
+}
+
+/// A filled shape in the view's flipped coordinates, whose dynamic fill
+/// colour resolves for the view's appearance: the thumbnail's
+/// stacked-card strips. Drawn in `draw(_:)`: a `CAShapeLayer` backing
+/// layer filled in `updateLayer` never showed.
+final class PlaylistShapeView: NSView {
+    var path: CGPath? { didSet { needsDisplay = true } }
+    var fillColor: NSColor = .clear { didSet { needsDisplay = true } }
+
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let path, let context = NSGraphicsContext.current?.cgContext else { return }
+        fillColor.setFill()
+        context.addPath(path)
+        context.fillPath()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// A layer-backed rectangle whose dynamic fill color resolves for the

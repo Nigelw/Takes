@@ -257,7 +257,7 @@ struct WorkspaceView: View {
                 if !mainWindowIsKey { InactiveWindowInteractionShield(window: mainWindow).ignoresSafeArea() }
             }
             .environment(\.isFileDropTargeted, isDropTargeted)
-            .onDrop(of: [UTType.fileURL], delegate: WorkspaceFileDropDelegate(
+            .onDrop(of: WorkspaceFileDropDelegate.types, delegate: WorkspaceFileDropDelegate(
                 isTargeted: $isDropTargeted, perform: importProviders
             ))
     }
@@ -1078,15 +1078,19 @@ private struct PlaylistTransportView: View {
 }
 
 /// Window-wide file drop. Takes rows and lanes also carry file URLs for
-/// dragging out to Finder. Their private types reserve them for reordering.
+/// dragging out to Finder. Their private types reserve them for reordering,
+/// so they drop nothing here. The private types are registered too, since
+/// `DropInfo` sees only the registered ones: without them a row drag over
+/// the cover or control bar read as a file import.
 private struct WorkspaceFileDropDelegate: DropDelegate {
+    static let internalTypes = [PlaylistItemDrag.type, TrackReorderDrag.contentType]
+    static let types = [UTType.fileURL] + internalTypes
+
     @Binding var isTargeted: Bool
     let perform: ([NSItemProvider]) -> Bool
 
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.fileURL.identifier])
-            && !info.hasItemsConforming(to: [PlaylistItemDrag.type.identifier])
-            && !info.hasItemsConforming(to: [TrackReorderDrag.contentType.identifier])
+        info.hasItemsConforming(to: [UTType.fileURL]) && !info.hasItemsConforming(to: Self.internalTypes)
     }
 
     func dropEntered(info: DropInfo) { isTargeted = true }
@@ -1096,7 +1100,7 @@ private struct WorkspaceFileDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
         guard validateDrop(info: info) else { return false }
-        return perform(info.itemProviders(for: [UTType.fileURL.identifier]))
+        return perform(info.itemProviders(for: [UTType.fileURL]))
     }
 }
 

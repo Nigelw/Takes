@@ -63,6 +63,28 @@ enum RejectedMark {
         return Separation(baseGap: min(3, max(0.8, pixels / unit)))
     }
 
+    /// One cubic segment of the heart's outline.
+    private struct Curve {
+        let to: CGPoint, control1: CGPoint, control2: CGPoint
+
+        func applying(_ transform: CGAffineTransform) -> Curve {
+            Curve(to: to.applying(transform), control1: control1.applying(transform), control2: control2.applying(transform))
+        }
+    }
+
+    /// The left side of the outline, from the tip up and round to the notch.
+    private static let leftOutline = [
+        Curve(to: CGPoint(x: 2, y: 8.6), control1: CGPoint(x: 9.5, y: 19.6), control2: CGPoint(x: 2, y: 14.8)),
+        Curve(to: CGPoint(x: 7.5, y: 2.8), control1: CGPoint(x: 2, y: 5.3), control2: CGPoint(x: 4.5, y: 2.8)),
+        Curve(to: notch, control1: CGPoint(x: 9.5, y: 2.8), control2: CGPoint(x: 11.2, y: 4)),
+    ]
+    /// The right side, from the notch round and down to the tip.
+    private static let rightOutline = [
+        Curve(to: CGPoint(x: 16.5, y: 2.8), control1: CGPoint(x: 12.8, y: 4), control2: CGPoint(x: 14.5, y: 2.8)),
+        Curve(to: CGPoint(x: 22, y: 8.6), control1: CGPoint(x: 19.5, y: 2.8), control2: CGPoint(x: 22, y: 5.3)),
+        Curve(to: tip, control1: CGPoint(x: 22, y: 14.8), control2: CGPoint(x: 14.5, y: 19.6)),
+    ]
+
     /// The two halves, moved apart, on the 24-unit grid (y down). Each is its
     /// own closed path: its side of the outline, then back along the zigzag.
     static func gridHalves(size: CGFloat) -> (left: CGPath, right: CGPath) {
@@ -71,17 +93,13 @@ enum RejectedMark {
 
         let left = CGMutablePath()
         left.move(to: tip)
-        left.addCurve(to: CGPoint(x: 2, y: 8.6), control1: CGPoint(x: 9.5, y: 19.6), control2: CGPoint(x: 2, y: 14.8))
-        left.addCurve(to: CGPoint(x: 7.5, y: 2.8), control1: CGPoint(x: 2, y: 5.3), control2: CGPoint(x: 4.5, y: 2.8))
-        left.addCurve(to: notch, control1: CGPoint(x: 9.5, y: 2.8), control2: CGPoint(x: 11.2, y: 4))
+        leftOutline.forEach { left.addCurve(to: $0.to, control1: $0.control1, control2: $0.control2) }
         zig.forEach { left.addLine(to: $0) }
         left.closeSubpath()
 
         let right = CGMutablePath()
         right.move(to: notch)
-        right.addCurve(to: CGPoint(x: 16.5, y: 2.8), control1: CGPoint(x: 12.8, y: 4), control2: CGPoint(x: 14.5, y: 2.8))
-        right.addCurve(to: CGPoint(x: 22, y: 8.6), control1: CGPoint(x: 19.5, y: 2.8), control2: CGPoint(x: 22, y: 5.3))
-        right.addCurve(to: tip, control1: CGPoint(x: 22, y: 14.8), control2: CGPoint(x: 14.5, y: 19.6))
+        rightOutline.forEach { right.addCurve(to: $0.to, control1: $0.control1, control2: $0.control2) }
         zig.reversed().forEach { right.addLine(to: $0) }
         right.closeSubpath()
 
@@ -91,6 +109,45 @@ enum RejectedMark {
             left.copy(using: &leftTransform) ?? left,
             right.copy(using: &rightTransform) ?? right
         )
+    }
+
+    /// The moved halves' outer outline closed into one heart, on the grid:
+    /// the gap is bridged at the tip and the notch where the halves' edges,
+    /// extended, meet, so the shape keeps a single point at the bottom and
+    /// a single V at the top.
+    static func gridSilhouette(size: CGFloat) -> CGPath {
+        let separation = separation(size: size)
+        let left = leftOutline.map { $0.applying(separation.leftTransform) }
+        let right = rightOutline.map { $0.applying(separation.rightTransform) }
+        let leftTip = tip.applying(separation.leftTransform)
+        let rightTip = tip.applying(separation.rightTransform)
+        let leftNotch = notch.applying(separation.leftTransform)
+        let rightNotch = notch.applying(separation.rightTransform)
+        // Each edge's direction where it meets the gap, from its control point.
+        let point = meeting(leftTip, left[0].control1, rightTip, right[2].control2) ?? CGPoint(x: (leftTip.x + rightTip.x) / 2, y: leftTip.y)
+        let vee = meeting(leftNotch, left[2].control2, rightNotch, right[0].control1)
+            ?? CGPoint(x: (leftNotch.x + rightNotch.x) / 2, y: leftNotch.y)
+
+        let path = CGMutablePath()
+        path.move(to: point)
+        path.addLine(to: leftTip)
+        left.forEach { path.addCurve(to: $0.to, control1: $0.control1, control2: $0.control2) }
+        path.addLine(to: vee)
+        path.addLine(to: rightNotch)
+        right.forEach { path.addCurve(to: $0.to, control1: $0.control1, control2: $0.control2) }
+        path.closeSubpath()
+        return path
+    }
+
+    /// Where the line through `a` and `aToward` meets the line through `b`
+    /// and `bToward`, or nil if they are parallel.
+    private static func meeting(_ a: CGPoint, _ aToward: CGPoint, _ b: CGPoint, _ bToward: CGPoint) -> CGPoint? {
+        let d1 = CGPoint(x: aToward.x - a.x, y: aToward.y - a.y)
+        let d2 = CGPoint(x: bToward.x - b.x, y: bToward.y - b.y)
+        let cross = d1.x * d2.y - d1.y * d2.x
+        guard abs(cross) > 1e-9 else { return nil }
+        let t = ((b.x - a.x) * d2.y - (b.y - a.y) * d2.x) / cross
+        return CGPoint(x: a.x + t * d1.x, y: a.y + t * d1.y)
     }
 
     /// The halves scaled to `size` points, placed in `rect` (y down).
@@ -133,15 +190,16 @@ enum RejectedMark {
         return image
     }
 
-    /// The badge's ring as one outline: both halves widened by `ring` with
-    /// mitred joins, so the ring stays an even offset of the heart, keeps the
-    /// notch's V and a pointed tip, and covers the crack. Cut out of the
-    /// thumbnail so the row shows around the badge (y down, in `rect`).
+    /// The badge's ring as one outline: the heart's silhouette
+    /// (`gridSilhouette`) widened by `ring` with mitred joins, so the ring
+    /// stays an even offset of the heart, ends in one point at the bottom,
+    /// keeps the notch's V, and covers the crack. Cut out of the thumbnail
+    /// so the row shows around the badge (y down, in `rect`).
     static func ringOutline(size: CGFloat, ring: CGFloat, in rect: CGRect) -> CGPath {
-        let halves = halves(size: size, in: rect)
-        let pieces = [halves.left, halves.right].flatMap { half in
-            [half, half.copy(strokingWithWidth: ring * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 1.5)]
-        }
-        return pieces.dropFirst().reduce(pieces[0]) { $0.union($1) }
+        let unit = size / 24
+        var transform = CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: unit, y: unit)
+        let grid = gridSilhouette(size: size)
+        let shape = grid.copy(using: &transform) ?? grid
+        return shape.union(shape.copy(strokingWithWidth: ring * 2, lineCap: .butt, lineJoin: .miter, miterLimit: 4))
     }
 }

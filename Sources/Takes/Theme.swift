@@ -319,9 +319,13 @@ enum PlaylistRowPalette {
     /// placeholder) and behind loaded artwork.
     static let thumbnailFill = dynamic(light: (0.863, 0.863, 0.882, 1), dark: (0.227, 0.227, 0.243, 1))
     /// Stacked-card edges behind a multi-version item's thumbnail: the near
-    /// card (3, −3) and the far card (6, −6).
-    static let stackNearEdge = dynamic(light: (0.725, 0.725, 0.753, 1), dark: (0.353, 0.353, 0.376, 1))
-    static let stackFarEdge = dynamic(light: (0.835, 0.835, 0.855, 1), dark: (0.243, 0.243, 0.263, 1))
+    /// card (3, 3) and the far card (6, 6). Translucent, the far one more
+    /// so, so a selected row's colour shows through. Over the unselected
+    /// playlist (the window background under the well's shade: #E3E3E3
+    /// light, #292929 dark) they give near #9696A3 / #6E6E76 and far
+    /// #BABAC9 / #4B4B54.
+    static let stackNearEdge = dynamic(light: (0, 0, 0.152, 0.34), dark: (0.910, 0.910, 1, 0.36))
+    static let stackFarEdge = dynamic(light: (0, 0, 0.332, 0.18), dark: (0.836, 0.836, 1, 0.20))
     /// Scrim over a thumbnail carrying the speaker or warning glyph.
     static let playingScrim = NSColor.black.withAlphaComponent(0.45)
     static let missingScrim = NSColor.black.withAlphaComponent(0.5)
