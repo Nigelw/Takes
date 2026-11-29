@@ -333,8 +333,10 @@ These are here to prevent parallel implementations and subtle regressions:
   them away instead of importing their file URLs. There is no not-allowed
   pointer: AppKit's count badge moved when the pointer switched to it.
   The drag keeps `draggingFormation = .none` (set on the session and in
-  `validateDrop`), so the count badge doesn't move between valid and
-  no-op drops.
+  `validateDrop`). A drop on a dragged track or an insertion that keeps
+  the order reports a move during hover, then declines the drop on release
+  so AppKit returns the card to its starting position. The
+  outline targets a dragged row and omits its destination highlight.
   During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content

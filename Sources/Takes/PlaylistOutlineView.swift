@@ -1154,9 +1154,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     ) {
         draggedNodes = draggedItems.compactMap { $0 as? PlaylistNode }
         dragSession = session
-        // The dragged rows keep their frames. AppKit places the count badge
-        // from the items' formation, so one formation for the whole drag
-        // keeps the badge still between valid and no-op drops.
+        // Keep the custom drag card in its source formation.
         session.draggingFormation = .none
         if !draggedNodes.isEmpty { self.outlineView.beginRowDrag() }
         updateDragSourceRows()
@@ -1187,6 +1185,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     // MARK: Drop destination
 
     private enum DropPlan {
+        case noChange
         case reorderItems([UUID])
         case group([UUID], into: UUID)
         case separate([UUID], beforeItem: UUID?)
@@ -1223,17 +1222,24 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             guard targetItem != nil else { return nil }
         }
 
-        if !draggedItems.isEmpty {
+        // AppKit changes its count badge placement when validation flips to
+        // no operation. Validate unchanged drops on a dimmed source row, where
+        // the row view can also omit destination feedback.
+        func unchangedDrop(on row: PlaylistRowID) -> ResolvedDrop {
+            ResolvedDrop(plan: .noChange, item: node(row), childIndex: NSOutlineViewDropOnItemIndex)
+        }
+
+        if let first = draggedItems.first {
             guard let target = targetItem else {
                 let insertion = index < 0 ? items.count : min(index, items.count)
                 let anchor = items[insertion...].first { !draggedItems.contains($0.id) }?.id
                 var order = items.map(\.id).filter { !draggedItems.contains($0) }
                 order.insert(contentsOf: draggedItems, at: anchor.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-                guard order != items.map(\.id) else { return nil }
+                guard order != items.map(\.id) else { return unchangedDrop(on: .item(first)) }
                 return ResolvedDrop(plan: .reorderItems(order), item: nil, childIndex: insertion)
             }
             // Dropping items on an item groups them into it as versions.
-            guard !draggedItems.contains(target.id) else { return nil }
+            guard !draggedItems.contains(target.id) else { return unchangedDrop(on: .item(target.id)) }
             return ResolvedDrop(
                 plan: .group(draggedItems, into: target.id), item: node(.item(target.id)),
                 childIndex: NSOutlineViewDropOnItemIndex
@@ -1259,7 +1265,10 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         if incoming == 0 {
             var order = target.versions.map(\.id).filter { !draggedVersions.contains($0) }
             order.insert(contentsOf: draggedVersions, at: anchor.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-            guard order != target.versions.map(\.id) else { return nil }
+            if order == target.versions.map(\.id) {
+                guard let first = draggedVersions.first else { return nil }
+                return unchangedDrop(on: .version(first))
+            }
         }
         return ResolvedDrop(
             plan: .moveVersions(draggedVersions, to: target.id, before: anchor), item: node(.item(target.id)),
@@ -1283,6 +1292,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         guard info.draggingSource as? NSOutlineView === outlineView,
               let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else { return false }
         switch drop.plan {
+        case .noChange:
+            // Failing the drop on release lets AppKit slide the card back.
+            return false
         case let .reorderItems(order):
             return playlist.reorderItems(order, undoManager: undoManager)
         case let .group(itemIDs, into: destination):
@@ -1561,6 +1573,7 @@ final class PlaylistRowView: NSTableRowView {
     }
 
     override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
+        guard !isDragSource else { return }
         let radius = PlaylistRowMetrics.highlightRadius
         let rect = PlaylistRowMetrics.highlightRect(in: bounds)
         PlaylistRowPalette.dropTargetFill.setFill()
