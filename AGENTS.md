@@ -105,10 +105,11 @@ Key ownership:
   in `NSViewRepresentable` (items with versions as children), the A2 rows
   (`PlaylistRowMetrics`, `PlaylistRowView`, `PlaylistItemCellView`,
   `PlaylistVersionCellView` and its mark column, the thumbnail with its
-  rejection badge, chevron and Compare pill views), the row text colours
-  (`PlaylistRowTextStyle`),
+  rejection badge, chevron and Compare pill views, and `PlaylistGlyphView`
+  for their glyphs), the row text colours (`PlaylistRowTextStyle`),
   visible-row thumbnail requests, context menu, keyboard
-  handling, and row drag and drop. Row colors are `PlaylistRowPalette` in
+  handling, and row drag and drop (the drag card `PlaylistDragCard` and
+  the file column `RowDragFileLayout`). Row colors are `PlaylistRowPalette` in
   `Theme.swift`.
 - `ContentView.swift`: the compare control bar's buttons, the compare title
   bar (`CompareInfoBar`: `CompareInfoBarMetrics`, the version count and
@@ -325,13 +326,34 @@ These are here to prevent parallel implementations and subtle regressions:
   Graphics since a view snapshot misses the thumbnail's layer content, at
   most 240 pt wide. A version's own artwork may not be decoded (rows load
   key versions only), so the drag requests it ahead of the visible rows
-  and redraws the card when it arrives (`refreshDragCard`). The dragged rows stay in
+  and redraws the card when it arrives (`refreshDragCard`). The card is
+  three image components (`PlaylistDragCard.imageComponents`): the card
+  itself (`cardComponentKey`), the thumbnail's square as `.icon` and the
+  text as `.label`, framed with the origin at the item's bottom left
+  (AppKit's convention, though the outline is flipped). Finder draws a
+  file icon in place of each item's image when the pointer pauses over it;
+  as one image the whole card was the icon and the file icon came out
+  cropped to the card's shape. The card's dragging frame is its
+  thumbnail's square alone, with the card and label hanging outside it
+  (AppKit doesn't clip components): Finder places each icon by scaling
+  from its item's frame, so a card-sized frame set the card's icon off
+  the others'. Every other file gets its own image-less square of that
+  size, in a column under it (`RowDragFileLayout`, 64 pt apart so
+  Finder's names fit between its icons), so Finder's icons neither pile
+  up, leave gaps nor stray from the column; the session's
+  `draggingLeaderIndex` is the card. The dragged rows stay in
   place at 30% (`PlaylistRowView.isDragSource`) with no selection or hover
   background and unselected text. Over the rest of the window a row drag
   drops nothing: `WorkspaceFileDropDelegate` registers the rows' and
-  lanes' private types (`DropInfo` sees only registered types) and turns
-  them away instead of importing their file URLs. There is no not-allowed
-  pointer: AppKit's count badge moved when the pointer switched to it.
+  lanes' private types (`DropInfo` sees only registered types), proposes
+  a move for them (the plain pointer, where a copy showed the green plus)
+  and declines them on release instead of importing their file URLs.
+  There is no not-allowed pointer anywhere in the window: AppKit re-forms
+  the drag and moves its count badge over a destination that refuses it.
+  For the same reason no view inside a row may register for drag types:
+  row glyphs are `PlaylistGlyphView`, an `NSImageView` that unregisters
+  the image and file types a plain one takes even when not editable (one
+  over the artwork took row drags from the outline and refused them).
   The drag keeps `draggingFormation = .none` (set on the session and in
   `validateDrop`). A drop on a dragged track or an insertion that keeps
   the order reports a move during hover, then declines the drop on release
@@ -907,7 +929,9 @@ these reintroduces the exact regressions it fixed):
   `TrackAlignerTests.swift`: their named subsystems.
 - `TrackDropHighlightTests.swift`: drop targeting, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
-  limit alerts for item and version row drops, and import command routing.
+  limit alerts for item and version row drops, import command routing,
+  and row drag items (each file carried once, no row subview registered
+  for drags, the card's three components, the file column's squares).
 - `TrackMetadataMatcherTests.swift` and
   `TrackSimilarityClusteringTests.swift`: title normalization and matching,
   and deterministic grouping. Coordinator integration

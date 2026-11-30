@@ -744,6 +744,82 @@ struct TrackDropHighlightTests {
         let grabbedVersion = PlaylistOutlineController.removingDuplicateFiles(rows, keeping: versionA)
         #expect(grabbedVersion.map(ObjectIdentifier.init) == [versionA, versionB, missing, otherMissing].map(ObjectIdentifier.init))
     }
+
+    /// `NSImageView` registers for file drags even when it isn't editable.
+    /// One inside a row took row drags from the outline over the artwork,
+    /// rejected them and moved the count badge, so no row view may register.
+    @Test @MainActor
+    func playlistRowSubviewsAreNeverDragDestinations() {
+        func registeredViews(in view: NSView) -> [NSView] {
+            (view.registeredDraggedTypes.isEmpty ? [] : [view]) + view.subviews.flatMap(registeredViews)
+        }
+        let item = PlaylistItemCellView()
+        item.configure(.init(
+            title: "Song", metadata: "Artist", duration: "3:00", hasVersions: true, isExpanded: false,
+            nowPlaying: .playing, warning: nil, isDimmed: true, isRejected: true, thumbnail: nil
+        ))
+        let version = PlaylistVersionCellView()
+        version.configure(
+            title: "Take", duration: "3:00",
+            marks: .init(warning: "Missing", isRejected: true, nowPlaying: .paused), toolTip: ""
+        )
+        let thumbnail = PlaylistThumbnailView(frame: .zero)
+        thumbnail.configure(image: nil, isStacked: true, status: .warning("Missing"), isDimmed: true, isRejected: true)
+        for view in [item, version, thumbnail, PlaylistDisclosureButton(frame: .zero)] as [NSView] {
+            #expect(registeredViews(in: view).isEmpty, "\(type(of: view))")
+        }
+        #expect(PlaylistGlyphView().registeredDraggedTypes.isEmpty)
+    }
+
+    /// The card is three components so Finder can put a file icon in the
+    /// thumbnail's square. The dragging item is that square alone, like
+    /// every other file's; the card and label hang outside it, at their
+    /// flipped rects given with the origin at the square's bottom left.
+    @Test @MainActor
+    func playlistDragCardSplitsIntoCardIconAndLabel() {
+        var card = PlaylistDragCard(
+            title: "Song", metadata: "Artist", artwork: nil,
+            isStacked: true, warning: false, isRejected: true, isDimmed: true
+        )
+        card.stackDepth = 2
+        let width: CGFloat = 180
+        let size = card.imageSize(width: width)
+        let components = card.imageComponents(width: width, appearance: NSAppearance(named: .aqua)!)
+        #expect(components.map(\.key) == [PlaylistDragCard.cardComponentKey, .icon, .label])
+
+        let icon = card.iconRect
+        #expect(icon.size == PlaylistThumbnailView.size)
+        #expect(icon.width == icon.height)
+        #expect(components[1].frame == NSRect(origin: .zero, size: icon.size))
+        #expect(components[0].frame == NSRect(x: -icon.minX, y: icon.maxY - size.height, width: size.width, height: size.height))
+
+        let label = card.labelRect(width: width)
+        #expect(components[2].frame == NSRect(
+            x: label.minX - icon.minX, y: icon.maxY - label.maxY, width: label.width, height: label.height
+        ))
+        #expect(label.minX >= icon.maxX)
+        for component in components {
+            #expect((component.contents as? NSImage)?.size == component.frame.size)
+        }
+    }
+
+    /// Each file other than the card's gets its own square the size of the
+    /// card's thumbnail square (the card's frame), in an evenly spaced
+    /// column under it with room for Finder's names: none share a frame or
+    /// leave a gap, and all line up with the card's.
+    @Test @MainActor
+    func rowDragFilesGetTheirOwnSquaresUnderTheCard() {
+        let icon = NSRect(origin: NSPoint(x: 26, y: 16), size: PlaylistThumbnailView.size)
+        let frames = RowDragFileLayout.frames(under: icon, count: 4)
+        #expect(frames.count == 4)
+        #expect(frames.allSatisfy { $0.size == icon.size && $0.minX == icon.minX })
+        #expect(RowDragFileLayout.pitch >= 1.6 * icon.height)
+        for (upper, lower) in zip([icon] + frames, frames) {
+            #expect(lower.minY - upper.minY == RowDragFileLayout.pitch)
+            #expect(!upper.intersects(lower))
+        }
+        #expect(RowDragFileLayout.frames(under: icon, count: 0).isEmpty)
+    }
 }
 
 private actor StreamingURLCancellationRecorder {

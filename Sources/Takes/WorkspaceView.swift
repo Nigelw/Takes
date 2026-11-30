@@ -1079,9 +1079,15 @@ private struct PlaylistTransportView: View {
 
 /// Window-wide file drop. Takes rows and lanes also carry file URLs for
 /// dragging out to Finder. Their private types reserve them for reordering,
-/// so they drop nothing here. The private types are registered too, since
+/// so they import nothing here. The private types are registered too, since
 /// `DropInfo` sees only the registered ones: without them a row drag over
 /// the cover or control bar read as a file import.
+///
+/// A row or lane drag still validates here, as a move, and is declined on
+/// release, so AppKit slides it back to where it started. A move shows the
+/// plain pointer, where the copy proposal showed the green plus. Rejecting
+/// the drag outright would make the window a refusing destination, where
+/// AppKit re-forms the drag and moves its count badge.
 private struct WorkspaceFileDropDelegate: DropDelegate {
     static let internalTypes = [PlaylistItemDrag.type, TrackReorderDrag.contentType]
     static let types = [UTType.fileURL] + internalTypes
@@ -1089,17 +1095,23 @@ private struct WorkspaceFileDropDelegate: DropDelegate {
     @Binding var isTargeted: Bool
     let perform: ([NSItemProvider]) -> Bool
 
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.fileURL]) && !info.hasItemsConforming(to: Self.internalTypes)
+    /// Files from outside: file URLs without a Takes row or lane.
+    private static func isFileImport(_ info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [UTType.fileURL]) && !info.hasItemsConforming(to: internalTypes)
     }
 
-    func dropEntered(info: DropInfo) { isTargeted = true }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: Self.types) }
+
+    func dropEntered(info: DropInfo) { isTargeted = Self.isFileImport(info) }
     func dropExited(info: DropInfo) { isTargeted = false }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: Self.isFileImport(info) ? .copy : .move)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
-        guard validateDrop(info: info) else { return false }
+        guard Self.isFileImport(info) else { return false }
         return perform(info.itemProviders(for: [UTType.fileURL]))
     }
 }
