@@ -732,9 +732,8 @@ struct LaneStripMenuActions {
 /// bar or any non-target. A plain click (no drag) selects the lane; a right-click
 /// opens the lane's context menu.
 ///
-/// Placed behind the lane strip's badge, title and format, which forward their
-/// clicks here. The rest of the strip passes clicks through to the lane's seek
-/// and loop gestures.
+/// Covers the lane strip from its leading edge through the badge, title and
+/// format. The empty middle passes clicks through to the lane's seek and loop gestures.
 struct TrackRowDragSource: NSViewRepresentable {
     let fileURL: URL
     let trackID: SessionTrack.ID
@@ -758,6 +757,35 @@ struct TrackRowDragSource: NSViewRepresentable {
         nsView.onDragBegan = onDragBegan
         nsView.onDragEnded = onDragEnded
         nsView.makeDragImage = makeDragImage
+    }
+}
+
+struct LaneDragPreview {
+    static let shadowInsets = EdgeInsets(top: 24, leading: 24, bottom: 34, trailing: 24)
+
+    let image: NSImage
+    private let originOffset: NSPoint
+
+    init(image: NSImage, grab: NSPoint, sourceBounds: NSRect) {
+        self.image = image
+        let insets = Self.shadowInsets
+        let cardLeading = RowDragCardPlacement.leadingEdge(
+            sourceLeading: sourceBounds.minX, grabX: grab.x,
+            width: image.size.width - insets.leading - insets.trailing
+        )
+        // Center the visible card on the strip. Both AppKit coordinate spaces measure y from the bottom.
+        let cardHeight = image.size.height - insets.top - insets.bottom
+        originOffset = NSPoint(
+            x: cardLeading - insets.leading - grab.x,
+            y: sourceBounds.midY - cardHeight / 2 - insets.bottom - grab.y
+        )
+    }
+
+    func frame(at pointer: NSPoint) -> NSRect {
+        NSRect(
+            x: pointer.x + originOffset.x, y: pointer.y + originOffset.y,
+            width: image.size.width, height: image.size.height
+        )
     }
 }
 
@@ -794,9 +822,8 @@ final class DragSourceNSView: NSView, NSDraggingSource {
 
     private var mouseDownPoint: NSPoint?
     private var isDragging = false
-    /// The lifted-card image for the drag in flight, kept so the session can
-    /// restore it when a drop destination replaces or scales the drag image.
-    private var activeDragImage: NSImage?
+    /// Retains the image and grab offset when a destination replaces the preview.
+    private var activeDragPreview: LaneDragPreview?
     private static let dragThreshold: CGFloat = 6
 
     override func mouseDown(with event: NSEvent) {
@@ -811,7 +838,7 @@ final class DragSourceNSView: NSView, NSDraggingSource {
             return
         }
         isDragging = true
-        beginDrag(with: event, at: start)
+        beginDrag(with: event, grab: start, pointer: point)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -819,7 +846,7 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         mouseDownPoint = nil
     }
 
-    private func beginDrag(with event: NSEvent, at origin: NSPoint) {
+    private func beginDrag(with event: NSEvent, grab: NSPoint, pointer: NSPoint) {
         guard let fileURL, let trackID else { return }
 
         let pasteboardItem = NSPasteboardItem()
@@ -833,18 +860,12 @@ final class DragSourceNSView: NSView, NSDraggingSource {
 
         let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
         let image = makeDragImage?() ?? NSImage(size: NSSize(width: 1, height: 1))
-        let size = image.size
-        // Center the card on the grabbed point.
-        let frame = NSRect(
-            x: origin.x - size.width / 2,
-            y: origin.y - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        draggingItem.setDraggingFrame(frame, contents: image)
+        let identityBounds = bounds.divided(atDistance: LaneStripView.leadingInset, from: .minXEdge).remainder
+        let preview = LaneDragPreview(image: image, grab: grab, sourceBounds: identityBounds)
+        draggingItem.setDraggingFrame(preview.frame(at: pointer), contents: image)
 
         onDragBegan?()
-        activeDragImage = image
+        activeDragPreview = preview
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
         session.draggingFormation = .none
     }
@@ -854,8 +875,8 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         // dragging items as the drag passes over them, replacing the lifted card
         // with a scaled-down generic preview. Detect the size change and restore
         // the card, keeping it full-size for the whole drag.
-        guard let image = activeDragImage else { return }
-        let size = image.size
+        guard let preview = activeDragPreview else { return }
+        let size = preview.image.size
         session.enumerateDraggingItems(
             options: [],
             for: nil,
@@ -866,15 +887,7 @@ final class DragSourceNSView: NSView, NSDraggingSource {
             guard abs(frame.width - size.width) > 0.5 || abs(frame.height - size.height) > 0.5 else {
                 return
             }
-            item.setDraggingFrame(
-                NSRect(
-                    x: screenPoint.x - size.width / 2,
-                    y: screenPoint.y - size.height / 2,
-                    width: size.width,
-                    height: size.height
-                ),
-                contents: image
-            )
+            item.setDraggingFrame(preview.frame(at: screenPoint), contents: preview.image)
         }
     }
 
@@ -900,7 +913,7 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         // Reliable end-of-drag signal regardless of where the drop landed (a row,
         // an external app, or nowhere): restore the row. An in-window reorder has
         // already committed via the drop delegate's `performDrop`.
-        activeDragImage = nil
+        activeDragPreview = nil
         onDragEnded?()
     }
 }
@@ -1874,7 +1887,7 @@ struct ContentView: View {
         // Rendered to an NSImage for the drag; pad transparently so the shadow
         // (radius 18, offset down 9) has room within the image bounds instead of
         // being clipped. Extra room below for the downward offset.
-        .padding(EdgeInsets(top: 24, leading: 24, bottom: 34, trailing: 24))
+        .padding(LaneDragPreview.shadowInsets)
     }
 
     /// Renders the reorder preview card to an `NSImage` for the AppKit drag session.
@@ -3245,7 +3258,8 @@ private struct LaneStripView: View, Equatable {
     var body: some View {
         HStack(spacing: Self.spacing) {
             identity
-                // Drag the badge, title or format to reorder in place (a move),
+                .padding(.leading, Self.leadingInset)
+                // Drag from the leading inset, badge, title or format to reorder,
                 // or out of the window to copy the version's audio file onto
                 // Finder / another app / another Takes window. A plain click
                 // makes the lane active; a right-click opens its menu.
@@ -3274,7 +3288,6 @@ private struct LaneStripView: View, Equatable {
                 )
             }
         }
-        .padding(.leading, Self.leadingInset)
         .padding(.trailing, Self.trailingInset)
         // Centred between the divider above the lane and the waveform.
         .frame(height: CompareLaneLayout.stripFrameHeight)

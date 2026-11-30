@@ -49,6 +49,25 @@ struct TrackDropHighlightTests {
     }
 
     @MainActor
+    @Test
+    func compareDragPreviewKeepsItsGrabOffset() {
+        let bounds = NSRect(x: 0, y: 0, width: 340, height: 22)
+        let image = NSImage(size: NSSize(width: 368, height: 104))
+        let badge = NSPoint(x: 10, y: 11)
+        let title = NSPoint(x: 100, y: 15)
+        let badgePreview = LaneDragPreview(image: image, grab: badge, sourceBounds: bounds)
+        let titlePreview = LaneDragPreview(image: image, grab: title, sourceBounds: bounds)
+        let initialFrame = badgePreview.frame(at: badge)
+        #expect(initialFrame == titlePreview.frame(at: title))
+        #expect(initialFrame.minX + LaneDragPreview.shadowInsets.leading == bounds.minX)
+        #expect(initialFrame.minY + LaneDragPreview.shadowInsets.bottom + 23 == bounds.midY)
+
+        let pointer = NSPoint(x: 150, y: 40)
+        #expect(badgePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 140, dy: 29))
+        #expect(titlePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 50, dy: 25))
+    }
+
+    @MainActor
     @Test(arguments: [-1.0, 1.0])
     func playlistRowDragLimitsAutoscrollStep(direction: Double) async throws {
         let items = (0..<30).map { index in
@@ -154,6 +173,69 @@ struct TrackDropHighlightTests {
             #expect(!presentation.expanded.contains(destination.id))
             #expect(playlist.workspace.items.last == source)
         }
+    }
+
+    @MainActor
+    @Test(arguments: [0, 1, 3])
+    func playlistOutlineInsertsDraggedTracksAtAnExpandedGroupsDropIndex(insertion: Int) throws {
+        func makeVersion(_ name: String) -> PlaylistVersion {
+            PlaylistVersion(
+                file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/\(name).wav")),
+                metadata: PlaylistMetadata(displayName: name)
+            )
+        }
+
+        let destination = PlaylistItem(title: "Destination", versions: (1...3).map { makeVersion("Take \($0)") })
+        let source = PlaylistItem(title: "Source", versions: [makeVersion("First"), makeVersion("Second")])
+        let single = PlaylistItem(title: "Single", versions: [makeVersion("Single")])
+        let playlist = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [destination, source, single]))
+        let presentation = PlaylistPresentationState()
+        presentation.expanded.insert(destination.id)
+        let controller = PlaylistOutlineController(
+            playlist: playlist, presentation: presentation, artworkStore: PlaylistArtworkStore()
+        )
+        let scroll = controller.makeScrollView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 360, height: 240)
+        let outline = try #require(scroll.documentView as? PlaylistNSOutlineView)
+        controller.update(
+            items: playlist.workspace.items, fileIssues: [:], currentItemID: nil, currentVersionID: nil,
+            isPlaying: false, isActive: true, moveRevision: 0, reduceMotion: true, metadataFields: []
+        )
+
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+        let target = try #require(outline.item(atRow: 0))
+        let sources = try [4, 5].map { row in try #require(outline.item(atRow: row)) }
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: sources)
+
+        #expect(controller.outlineView(outline, validateDrop: info, proposedItem: nil, proposedChildIndex: 0) == .move)
+        let trackLine = try #require(outline.dropInsertionLine)
+        let trackRow = outline.rect(ofRow: 0)
+        #expect(trackLine.frame.minX == PlaylistRowMetrics.highlightRect(in: trackRow).minX)
+        #expect(trackLine.frame.maxX == PlaylistRowMetrics.highlightRect(in: trackRow).maxX)
+
+        #expect(controller.outlineView(
+            outline, validateDrop: info, proposedItem: target, proposedChildIndex: NSOutlineViewDropOnItemIndex
+        ) == .move)
+        #expect(outline.dropInsertionLine == nil)
+        #expect(outline.draggingDestinationFeedbackStyle == .regular)
+
+        #expect(controller.outlineView(outline, validateDrop: info, proposedItem: target, proposedChildIndex: insertion) == .move)
+        let versionLine = try #require(outline.dropInsertionLine)
+        let versionRow = outline.rect(ofRow: min(insertion + 1, destination.versions.count))
+        #expect(versionLine.frame.height == 8)
+        #expect(versionLine.frame.minX + versionLine.frame.height / 2 == versionRow.minX + PlaylistRowMetrics.versionMarkCenterX)
+        #expect(versionLine.frame.midY == (insertion == destination.versions.count ? versionRow.maxY : versionRow.minY))
+        #expect(controller.outlineView(outline, acceptDrop: info, item: target, childIndex: insertion))
+        controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
+        #expect(outline.dropInsertionLine == nil)
+
+        var expected = destination.versions
+        expected.insert(contentsOf: source.versions + single.versions, at: insertion)
+        #expect(playlist.workspace.items.map(\.id) == [destination.id])
+        #expect(playlist.workspace.items.first?.versions == expected)
+        #expect(presentation.expanded.contains(destination.id))
+        #expect(presentation.selection == [.item(destination.id)])
     }
 
     @MainActor

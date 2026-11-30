@@ -104,6 +104,7 @@ enum PlaylistRowMetrics {
     /// The thumbnail on item rows; the playback-version check column on
     /// version rows.
     static var thumbnailX: CGFloat { disclosureX + disclosureWidth - disclosureOverlap + gap }
+    static var versionMarkCenterX: CGFloat { thumbnailX + thumbnailSide / 2 }
     static var titleX: CGFloat { thumbnailX + thumbnailSide + gap }
     static func trailingX(rowWidth: CGFloat) -> CGFloat { rowWidth - edgeInset - trailingPadding }
     /// Row highlight and background rect.
@@ -1076,7 +1077,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         card.stackDepth = min(entries.count - 1, PlaylistDragCard.maximumStackDepth)
         let rowRect = outlineView.rect(ofRow: primary.row)
         let width = card.width(maximum: rowRect.width - 2 * PlaylistRowMetrics.edgeInset)
-        let cardX = max(rowRect.minX + PlaylistRowMetrics.edgeInset, pointer.x - width + PlaylistDragCard.pointerMargin)
+        let cardX = RowDragCardPlacement.leadingEdge(
+            sourceLeading: rowRect.minX + PlaylistRowMetrics.edgeInset, grabX: pointer.x, width: width
+        )
         let cardY = rowRect.midY - PlaylistDragCard.height / 2
         let image = card.image(width: width, appearance: outlineView.effectiveAppearance)
         let origin = card.cardOrigin
@@ -1187,7 +1190,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private enum DropPlan {
         case noChange
         case reorderItems([UUID])
-        case group([UUID], into: UUID)
+        case group([UUID], into: UUID, before: UUID?)
         case separate([UUID], beforeItem: UUID?)
         case moveVersions([UUID], to: UUID, before: UUID?)
     }
@@ -1238,11 +1241,14 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
                 guard order != items.map(\.id) else { return unchangedDrop(on: .item(first)) }
                 return ResolvedDrop(plan: .reorderItems(order), item: nil, childIndex: insertion)
             }
-            // Dropping items on an item groups them into it as versions.
             guard !draggedItems.contains(target.id) else { return unchangedDrop(on: .item(target.id)) }
+            let parent = node(.item(target.id))
+            let insertion = index >= 0 && outlineView.isItemExpanded(parent)
+                ? min(index, target.versions.count)
+                : NSOutlineViewDropOnItemIndex
+            let anchor = target.versions.indices.contains(insertion) ? target.versions[insertion].id : nil
             return ResolvedDrop(
-                plan: .group(draggedItems, into: target.id), item: node(.item(target.id)),
-                childIndex: NSOutlineViewDropOnItemIndex
+                plan: .group(draggedItems, into: target.id, before: anchor), item: parent, childIndex: insertion
             )
         }
 
@@ -1283,7 +1289,11 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         // Keep the session's formation: the table would otherwise switch it
         // over a valid drop, moving the count badge.
         info.draggingFormation = .none
-        guard let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else { return [] }
+        guard let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else {
+            self.outlineView.clearDropInsertion()
+            return []
+        }
+        self.outlineView.showDropInsertion(parent: drop.item, childIndex: drop.childIndex)
         outlineView.setDropItem(drop.item, dropChildIndex: drop.childIndex)
         return .move
     }
@@ -1297,9 +1307,15 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             return false
         case let .reorderItems(order):
             return playlist.reorderItems(order, undoManager: undoManager)
-        case let .group(itemIDs, into: destination):
-            guard playlist.groupItems(itemIDs, into: destination, undoManager: undoManager) != nil else { return false }
-            presentation.selectCollapsedGroup(destination)
+        case let .group(itemIDs, into: destination, before: anchor):
+            guard playlist.groupItems(itemIDs, into: destination, before: anchor, undoManager: undoManager) != nil else {
+                return false
+            }
+            if drop.childIndex == NSOutlineViewDropOnItemIndex {
+                presentation.selectCollapsedGroup(destination)
+            } else {
+                presentation.selection = [.item(destination)]
+            }
         case let .separate(versionIDs, beforeItem: anchor):
             guard let created = playlist.separateVersions(
                 versionIDs, placement: .beforeItem(anchor), undoManager: undoManager
@@ -1371,6 +1387,7 @@ private final class PlaylistScrollView: NSScrollView {
 final class PlaylistNSOutlineView: NSOutlineView {
     weak var controller: PlaylistOutlineController?
     private var lastDragScrollTime: TimeInterval?
+    private(set) var dropInsertionLine: NSView?
 
     func beginRowDrag() {
         lastDragScrollTime = ProcessInfo.processInfo.systemUptime
@@ -1378,6 +1395,56 @@ final class PlaylistNSOutlineView: NSOutlineView {
 
     func endRowDrag() {
         lastDragScrollTime = nil
+        clearDropInsertion()
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        super.draggingExited(sender)
+        clearDropInsertion()
+    }
+
+    func showDropInsertion(parent: Any?, childIndex: Int) {
+        guard childIndex >= 0 else {
+            clearDropInsertion()
+            return
+        }
+        let childCount = numberOfChildren(ofItem: parent)
+        let row: Int
+        let atEnd = childIndex >= childCount
+        if !atEnd {
+            row = self.row(forItem: child(childIndex, ofItem: parent))
+        } else if let parent, childCount > 0 {
+            row = self.row(forItem: child(childCount - 1, ofItem: parent))
+        } else {
+            row = numberOfRows - 1
+        }
+        guard row >= 0 else {
+            clearDropInsertion()
+            return
+        }
+        let rowRect = rect(ofRow: row)
+        let diameter = PlaylistDropInsertionLine.markerDiameter
+        let leadingInset = parent == nil
+            ? PlaylistRowMetrics.edgeInset
+            : PlaylistRowMetrics.versionMarkCenterX - diameter / 2
+        let x = rowRect.minX + leadingInset
+        let y = atEnd ? rowRect.maxY : rowRect.minY
+        let width = rowRect.maxX - PlaylistRowMetrics.edgeInset - x
+        if draggingDestinationFeedbackStyle != .none { draggingDestinationFeedbackStyle = .none }
+        let line = dropInsertionLine ?? PlaylistDropInsertionLine()
+        let top = max(bounds.minY, min(y - diameter / 2, bounds.maxY - diameter))
+        line.frame = NSRect(x: x, y: top, width: max(0, width), height: diameter)
+        if dropInsertionLine == nil {
+            addSubview(line, positioned: .above, relativeTo: nil)
+            dropInsertionLine = line
+        }
+    }
+
+    func clearDropInsertion() {
+        guard let dropInsertionLine else { return }
+        dropInsertionLine.removeFromSuperview()
+        self.dropInsertionLine = nil
+        draggingDestinationFeedbackStyle = .regular
     }
 
     override func adjustScroll(_ newVisible: NSRect) -> NSRect {
@@ -1480,6 +1547,35 @@ final class PlaylistNSOutlineView: NSOutlineView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { controller?.focusOutline() } else { controller?.focusChanged(false) }
+    }
+}
+
+private final class PlaylistDropInsertionLine: NSView {
+    static let markerDiameter: CGFloat = 8
+
+    init() {
+        super.init(frame: .zero)
+        autoresizingMask = [.width]
+        wantsLayer = true
+        layer?.zPosition = 2
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlAccentColor.setFill()
+        NSColor.controlAccentColor.setStroke()
+        let diameter = Self.markerDiameter
+        let marker = NSRect(x: bounds.minX, y: bounds.minY, width: diameter, height: diameter)
+        let joinX = marker.maxX - 1
+        let line = NSRect(x: joinX, y: bounds.midY - 1, width: max(0, bounds.maxX - joinX), height: 2)
+        NSBezierPath(roundedRect: line, xRadius: 1, yRadius: 1).fill()
+        let ring = NSBezierPath(ovalIn: marker.insetBy(dx: 1, dy: 1))
+        ring.lineWidth = 2
+        ring.stroke()
     }
 }
 
@@ -1679,6 +1775,13 @@ private enum PlaylistGlyph {
     }
 }
 
+enum RowDragCardPlacement {
+    static func leadingEdge(sourceLeading: CGFloat, grabX: CGFloat, width: CGFloat) -> CGFloat {
+        let trailingMargin: CGFloat = 24
+        return max(sourceLeading, grabX - width + trailingMargin)
+    }
+}
+
 /// The drag image of a playlist row: an item-row-height card with the
 /// item row's look but no chevron or duration, so it stays narrow. Track
 /// and version rows make the same card: the thumbnail (stack, greyscale
@@ -1701,8 +1804,6 @@ struct PlaylistDragCard {
 
     /// Room around the card for its shadow.
     static let shadowPadding: CGFloat = 10
-    /// The pointer stays at least this far inside the card's trailing edge.
-    static let pointerMargin: CGFloat = 24
     static let maximumWidth: CGFloat = 240
     /// Thumbnail inset from the card's leading edge, matching its top inset.
     static let thumbnailX: CGFloat = 6
@@ -2162,7 +2263,7 @@ final class PlaylistVersionCellView: NSTableCellView {
         let height = bounds.height
         let marks = [speakerView, warningView, rejectionView].filter { !$0.isHidden }
         let marksWidth = CGFloat(marks.count) * Self.markSize + CGFloat(max(marks.count - 1, 0)) * Self.markSpacing
-        var markX = M.thumbnailX + (M.thumbnailSide - marksWidth) / 2
+        var markX = M.versionMarkCenterX - marksWidth / 2
         for mark in marks {
             mark.frame = NSRect(x: markX, y: (height - Self.markSize) / 2, width: Self.markSize, height: Self.markSize)
             markX += Self.markSize + Self.markSpacing

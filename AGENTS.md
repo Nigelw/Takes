@@ -337,6 +337,8 @@ These are here to prevent parallel implementations and subtle regressions:
   the order reports a move during hover, then declines the drop on release
   so AppKit returns the card to its starting position. The
   outline targets a dragged row and omits its destination highlight.
+  The insertion line starts at the selection inset between tracks and its
+  circular outline is centered in the mark column between versions.
   During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content
@@ -372,7 +374,9 @@ These are here to prevent parallel implementations and subtle regressions:
   a Blind Listening move changes only the displayed order. Both animations
   respect Reduce Motion.
   Group Versions uses the first selected track as the destination and selects
-  its collapsed group row. Grouping via row drops also starts collapsed.
+  its collapsed group row. A drop on a track row appends and selects the
+  collapsed group. A drop between versions of an expanded group inserts
+  there and selects the group row while keeping it expanded.
   Ungroup Versions splits all versions of each selected track and any
   individually selected versions into standalone tracks, then selects the
   resulting track rows.
@@ -713,10 +717,10 @@ These are here to prevent parallel implementations and subtle regressions:
   the timeline starts at 0:00.
 - Each lane's 21 pt info strip (`LaneStripView`) is its own layer ABOVE the
   lanes' seek/loop gesture surface and the playhead line, with the lane
-  visuals below them; it has no background. Only the badge, title and format
-  (the drag source: reorder, drag-out to Finder, and the context menu —
-  Remove Version, Reveal in Finder, Reset Offset) and the offset field take
-  clicks; the strip's empty middle passes clicks through. The context menu
+  visuals below them; it has no background. The leading inset, badge, title,
+  and format form the drag source for reordering, dragging out to Finder,
+  and opening the context menu. The offset field takes clicks for editing.
+  The strip's empty middle passes clicks through. The context menu
   starts with Reject / Clear Rejection for that lane. Don't fold the
   strip into `TrackRowView` or put it under the gesture surface: its controls
   would stop receiving clicks and the playhead line would cross them. The
@@ -734,6 +738,9 @@ These are here to prevent parallel implementations and subtle regressions:
   enabled values with ` • ` for the strip, tooltip, and drag preview. Blind Listening Mode
   shows `Track n`, hides the format, tooltip and offset field, and disables
   Reveal in Finder.
+  The drag preview starts aligned to the strip at the grab point and
+  keeps that offset as the pointer moves, using the playlist drag card's
+  horizontal placement rule.
 - A rejected lane (culling §5.4, §9.1) shows the 15 pt grey broken heart
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive

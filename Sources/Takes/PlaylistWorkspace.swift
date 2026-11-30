@@ -439,12 +439,13 @@ struct PlaylistWorkspace: Codable, Equatable {
     }
 
     /// Menu grouping retains the earliest selected item. A drop retains its explicit target.
-    /// Append whole source items in supplied order, followed by individually selected versions.
+    /// Insert whole source items in supplied order, followed by individually selected versions.
     @discardableResult
     mutating func groupItems(
         _ itemIDs: [PlaylistItem.ID],
         looseVersionIDs: [PlaylistVersion.ID] = [],
-        into explicitDestination: PlaylistItem.ID? = nil
+        into explicitDestination: PlaylistItem.ID? = nil,
+        before anchor: PlaylistVersion.ID? = nil
     ) throws -> PlaylistItem.ID {
         let selected = Set(itemIDs)
         guard selected.count == itemIDs.count else { throw PlaylistWorkspaceError.invalidItemOrder }
@@ -459,7 +460,7 @@ struct PlaylistWorkspace: Codable, Equatable {
             throw PlaylistWorkspaceError.noItemsSelected
         }
         let incoming = ordered.filter { $0.id != destination }.flatMap { $0.versions.map(\.id) } + looseVersionIDs
-        try moveVersions(incoming, to: destination, before: nil)
+        try moveVersions(incoming, to: destination, before: anchor)
         return destination
     }
 
