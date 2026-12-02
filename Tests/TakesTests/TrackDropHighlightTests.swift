@@ -979,7 +979,7 @@ struct TrackDropHighlightTests {
         ) == .move)
         row.draggingDestinationFeedbackStyle = .regular
 
-        func drawCenter(_ draw: () -> Void) throws -> NSColor {
+        func drawSamples(on row: PlaylistRowView, _ draw: () -> Void) throws -> (fill: NSColor, outline: NSColor) {
             let width = Int(row.bounds.width.rounded(.up)), height = Int(row.bounds.height.rounded(.up))
             let bitmap = try #require(NSBitmapImageRep(
                 bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
@@ -992,13 +992,21 @@ struct TrackDropHighlightTests {
             NSGraphicsContext.current = context
             context.cgContext.clear(row.bounds)
             row.effectiveAppearance.performAsCurrentDrawingAppearance(draw)
-            return try #require(bitmap.colorAt(x: width / 2, y: height / 2))
+            let outlineX = Int(PlaylistRowMetrics.highlightRect(in: row.bounds).minX) + 1
+            let fill = try #require(bitmap.colorAt(x: width / 2, y: height / 2))
+            let outline = try #require(bitmap.colorAt(x: outlineX, y: height / 2))
+            return (fill, outline)
         }
 
-        let selectionFill = try drawCenter { row.drawSelection(in: row.bounds) }
-        #expect(selectionFill.alphaComponent > 0)
-        let hoverFill = try drawCenter { row.drawDraggingDestinationFeedback(in: row.bounds) }
-        #expect(hoverFill == selectionFill)
+        let selection = try drawSamples(on: row) { row.drawSelection(in: row.bounds) }
+        #expect(selection.fill.alphaComponent > 0)
+        let groupedHover = try drawSamples(on: row) { row.drawDraggingDestinationFeedback(in: row.bounds) }
+        #expect(groupedHover.fill == selection.fill)
+        #expect(groupedHover.outline.alphaComponent > 0)
+        let singleRow = try #require(outline.rowView(atRow: 3, makeIfNecessary: true) as? PlaylistRowView)
+        singleRow.draggingDestinationFeedbackStyle = .regular
+        let singleHover = try drawSamples(on: singleRow) { singleRow.drawDraggingDestinationFeedback(in: singleRow.bounds) }
+        #expect(groupedHover.outline == singleHover.outline)
 
         let hoverRequestTime = CACurrentMediaTime()
         outline.expandItem(target)
@@ -1012,11 +1020,14 @@ struct TrackDropHighlightTests {
         #expect(flash.opacity == 1)
         #expect(pulse.values as? [Int] == [0, 1, 0, 1])
         #expect(pulse.duration == 0.32)
-        let blinkBackground = try drawCenter {
+        let blinkBackground = try drawSamples(on: row) {
             if initiallySelected { row.drawSelection(in: row.bounds) }
             row.drawDraggingDestinationFeedback(in: row.bounds)
         }
-        #expect(blinkBackground.alphaComponent == 0)
+        #expect(blinkBackground.fill.alphaComponent == 0)
+        #expect(blinkBackground.outline == groupedHover.outline)
+        let flashPath = try #require(flash.path)
+        #expect(flashPath.boundingBox.minX == PlaylistRowMetrics.highlightRect(in: row.bounds).minX + 2)
         row.effectiveAppearance.performAsCurrentDrawingAppearance {
             let selection: NSColor = row.isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
             #expect(flash.fillColor == selection.cgColor)

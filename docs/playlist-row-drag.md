@@ -102,9 +102,9 @@ that refuses row drags and brings the badge movement back.
 - **Hidden**, for `.noChange`: AppKit's feedback style is `.none` and there
   is no insertion line.
 - **On a row**, for grouping into a track or moving versions onto it: the
-  style is `.regular`, and `PlaylistRowView` draws the selection highlight
-  for groups and a ring with a tint for single tracks. The row draws this
-  feedback only while the style isn't `.none`.
+  style is `.regular`, and `PlaylistRowView` draws the same ring around a
+  group’s selection fill or a single track’s tinted fill. The row draws
+  this feedback only while the style isn't `.none`.
 - **Insertion**, between rows: the style is `.none` and the table draws its
   own line (`PlaylistDropInsertionLine`), starting at the selection inset
   between tracks and with its circle centred in the mark column between
@@ -112,10 +112,11 @@ that refuses row drags and brings the badge movement back.
   first version. The gap after its last version still accepts track reordering.
 
 After AppKit's hover delay, a collapsed target track pauses for another
-650 ms, then blinks its selection highlight off and back on twice over
-320 ms before opening. Leaving the target or releasing the drag before the second flash
-finishes cancels the pending expansion. A dragged track that starts
-collapsed stays collapsed (`outlineView(_:shouldExpandItem:)`).
+650 ms, then blinks its selection fill off and back on twice over 320 ms
+before opening. The ring stays visible through both blinks. Leaving the
+target or releasing the drag before the second flash finishes cancels the
+pending expansion. A dragged track that starts collapsed stays collapsed
+(`outlineView(_:shouldExpandItem:)`).
 
 Drops that reorder siblings use the same native row animation as Move
 Up/Down. The dragged rows and their visible children pass above the

@@ -335,10 +335,10 @@ These are here to prevent parallel implementations and subtle regressions:
     AppKit's style is `.none` except for a drop on a row, `PlaylistRowView`
     draws the drop-on highlight only while it isn't, and the table draws
     its own insertion line. The lower edge of an expanded parent inserts
-    before its first version. Grouped targets show the row selection
-    highlight on hover. A collapsed target pauses after AppKit's hover
-    delay, then blinks that highlight off and back on twice before it opens.
-    A dragged track never expands mid-drag.
+    before its first version. Grouped targets show the row selection fill
+    inside the same drop-target ring as single tracks. A collapsed target
+    pauses after AppKit's hover delay, then blinks its fill twice before it
+    opens. The ring stays visible. A dragged track never expands mid-drag.
   - The drag image is one card for the grabbed row (`PlaylistDragCard`),
     drawn with the row thumbnail's geometry, colours and greyscale filter.
     Its frame is the thumbnail square, and every other file gets a square

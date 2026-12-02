@@ -1576,6 +1576,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
 /// speaker instead. Tracks hover for the Compare pill.
 final class PlaylistRowView: NSTableRowView {
     static let dropHighlightDuration: TimeInterval = 0.32
+    private static let dropTargetStrokeWidth: CGFloat = 2
 
     private var hoverArea: NSTrackingArea?
     private var dropHighlightFlash: CAShapeLayer?
@@ -1643,9 +1644,10 @@ final class PlaylistRowView: NSTableRowView {
         if let flash = dropHighlightFlash { layoutDropHighlightFlash(flash) }
     }
 
-    private var highlightPath: NSBezierPath {
-        let radius = PlaylistRowMetrics.highlightRadius
-        return NSBezierPath(roundedRect: PlaylistRowMetrics.highlightRect(in: bounds), xRadius: radius, yRadius: radius)
+    private func highlightPath(inset: CGFloat = 0) -> NSBezierPath {
+        let rect = PlaylistRowMetrics.highlightRect(in: bounds).insetBy(dx: inset, dy: inset)
+        let radius = PlaylistRowMetrics.highlightRadius - inset
+        return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     }
 
     private var selectionHighlightColor: NSColor {
@@ -1656,14 +1658,14 @@ final class PlaylistRowView: NSTableRowView {
         guard !isSelected, !isDragSource else { return }
         if isHovered {
             PlaylistRowPalette.hoverFill.setFill()
-            highlightPath.fill()
+            highlightPath().fill()
         }
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard !isDragSource, dropHighlightFlash == nil else { return }
         selectionHighlightColor.setFill()
-        highlightPath.fill()
+        highlightPath().fill()
     }
 
     /// The outline turns drop feedback off (`.none`) while it draws its
@@ -1679,14 +1681,12 @@ final class PlaylistRowView: NSTableRowView {
         guard showsDropFeedback else { return }
         if (view(atColumn: 0) as? PlaylistItemCellView)?.hasVersions == true {
             drawSelection(in: dirtyRect)
-            return
+        } else {
+            PlaylistRowPalette.dropTargetFill.setFill()
+            highlightPath().fill()
         }
-        let radius = PlaylistRowMetrics.highlightRadius
-        let rect = PlaylistRowMetrics.highlightRect(in: bounds)
-        PlaylistRowPalette.dropTargetFill.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: radius - 1, yRadius: radius - 1)
-        ring.lineWidth = 2
+        let ring = highlightPath(inset: Self.dropTargetStrokeWidth / 2)
+        ring.lineWidth = Self.dropTargetStrokeWidth
         PlaylistRowPalette.dropTargetRing.setStroke()
         ring.stroke()
     }
@@ -1698,9 +1698,8 @@ final class PlaylistRowView: NSTableRowView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             flash.fillColor = selectionHighlightColor.cgColor
         }
-        // Start with the same highlight as the hovered group. The layer
-        // takes over both drop feedback and selection drawing so it can
-        // turn the highlight off without changing the row's selection.
+        // The layer blinks the fill while the row continues to draw the
+        // drop-target outline. It doesn't change the row's selection.
         flash.opacity = 1
         layoutDropHighlightFlash(flash)
         layer?.insertSublayer(flash, at: 0)
@@ -1720,7 +1719,7 @@ final class PlaylistRowView: NSTableRowView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         flash.frame = bounds
-        flash.path = highlightPath.cgPath
+        flash.path = highlightPath(inset: Self.dropTargetStrokeWidth).cgPath
         CATransaction.commit()
     }
 
