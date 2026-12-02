@@ -102,16 +102,25 @@ that refuses row drags and brings the badge movement back.
 - **Hidden**, for `.noChange`: AppKit's feedback style is `.none` and there
   is no insertion line.
 - **On a row**, for grouping into a track or moving versions onto it: the
-  style is `.regular`, and `PlaylistRowView` draws the drop-on highlight.
-  The row draws it only while the style isn't `.none`.
+  style is `.regular`, and `PlaylistRowView` draws the selection highlight
+  for groups and a ring with a tint for single tracks. The row draws this
+  feedback only while the style isn't `.none`.
 - **Insertion**, between rows: the style is `.none` and the table draws its
   own line (`PlaylistDropInsertionLine`), starting at the selection inset
   between tracks and with its circle centred in the mark column between
-  versions.
+  versions. The bottom edge of an expanded parent row inserts before its
+  first version. The gap after its last version still accepts track reordering.
 
-A dragged track never expands mid-drag
-(`outlineView(_:shouldExpandItem:)`): AppKit expands a collapsed track a
-drag rests on, and a drop on a dragged row keeps that row as its target.
+After AppKit's hover delay, a collapsed target track pauses for another
+650 ms, then blinks its selection highlight off and back on twice over
+320 ms before opening. Leaving the target or releasing the drag before the second flash
+finishes cancels the pending expansion. A dragged track that starts
+collapsed stays collapsed (`outlineView(_:shouldExpandItem:)`).
+
+Drops that reorder siblings use the same native row animation as Move
+Up/Down. The dragged rows and their visible children pass above the
+surrounding rows. The animation respects Reduce Motion. Drops that change
+group membership refresh the outline directly.
 
 ## Behaviour Apple doesn't document
 
@@ -137,6 +146,11 @@ they can't drive AppKit's drag loop. After changing drag code, check:
   back.
 - Rest over the dragged track's row for two seconds while it is collapsed.
   It stays collapsed.
+- Rest over another collapsed group. Its highlight flashes twice before
+  the versions appear. Move to the lower edge of the parent row and check that
+  the insertion line sits directly under it.
+- Drop a track between tracks or a version between siblings. Check that
+  the dragged rows pass above other rows.
 - Drag two versions over their own track's row. The badge doesn't move.
 - Drag over other rows' artwork, then over the cover, the control bar and
   the bottom bar. The badge stays put, and the pointer stays plain outside

@@ -885,6 +885,160 @@ struct TrackDropHighlightTests {
         #expect(RowDropFixture.structure(fixture.playlist.workspace.items) == RowDropFixture.structure(items))
     }
 
+    @Test @MainActor
+    func expandedTrackBottomEdgeInsertsBeforeTheFirstVersion() throws {
+        let items = RowDropFixture.items()
+        let fixture = try RowDropFixture.outline(items: items, expanded: [items[0].id])
+        let outline = fixture.outline, controller = fixture.controller
+        let group = items[0], source = items[2]
+        let sourceNode = try #require(outline.item(atRow: 5) as? PlaylistNode)
+        let parentRow = outline.rect(ofRow: 0)
+        let firstVersionRow = outline.rect(ofRow: 1)
+        let lastVersionRow = outline.rect(ofRow: group.versions.count)
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [sourceNode])
+        defer { controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move) }
+
+        // Below the last version is still a track-level reorder.
+        info.draggingLocation = outline.convert(NSPoint(x: 100, y: lastVersionRow.maxY - 1), to: nil)
+        #expect(controller.outlineView(outline, validateDrop: info, proposedItem: nil, proposedChildIndex: 1) == .move)
+        #expect(outline.dropInsertionLine?.frame.midY == lastVersionRow.maxY)
+
+        // AppKit can propose the same index at the bottom of the parent.
+        info.draggingLocation = outline.convert(NSPoint(x: 100, y: parentRow.maxY - 1), to: nil)
+        #expect(controller.outlineView(outline, validateDrop: info, proposedItem: nil, proposedChildIndex: 1) == .move)
+        #expect(outline.dropInsertionLine?.frame.midY == firstVersionRow.minY)
+        #expect(controller.outlineView(outline, acceptDrop: info, item: nil, childIndex: 1))
+        #expect(fixture.playlist.workspace.items.first?.versions == source.versions + group.versions)
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func playlistDropUsesNativeMovesWithTheUnselectedDragSourceOnTop(reduceMotion: Bool) throws {
+        let items = RowDropFixture.items()
+        let fixture = try RowDropFixture.outline(items: items, expanded: [items[0].id])
+        let outline = fixture.outline, controller = fixture.controller
+        let source = try #require(outline.item(atRow: 4) as? PlaylistNode)
+        let sourceView = try #require(outline.rowView(atRow: 4, makeIfNecessary: true))
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [source])
+        #expect(controller.outlineView(outline, acceptDrop: info, item: nil, childIndex: items.count))
+        controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
+        RowDropFixture.refresh(controller, from: fixture.playlist, reduceMotion: reduceMotion)
+        #expect(fixture.playlist.workspace.items.map(\.id) == [items[0], items[2], items[3], items[1]].map(\.id))
+        #expect(outline.row(forItem: source) == 6)
+        #expect(outline.enclosingScrollView === fixture.scroll)
+        let moved = try #require(outline.rowView(atRow: 6, makeIfNecessary: true))
+        let passed = try #require(outline.rowView(atRow: 5, makeIfNecessary: true))
+        if !reduceMotion { #expect(moved === sourceView) }
+        #expect((moved.layer?.zPosition ?? 0) == (reduceMotion ? 0 : 1))
+        #expect((passed.layer?.zPosition ?? 0) == 0)
+    }
+
+    @Test @MainActor
+    func movingAllVersionsOutOfAGroupRemovesItsParentRow() throws {
+        let items = RowDropFixture.items()
+        let source = items[0], destination = items[2]
+        let fixture = try RowDropFixture.outline(items: items, expanded: [source.id, destination.id])
+        let outline = fixture.outline, controller = fixture.controller
+        let sourceParent = try #require(outline.item(atRow: 0) as? PlaylistNode)
+        let sourceRows = try (1...3).map { row in try #require(outline.item(atRow: row) as? PlaylistNode) }
+        let target = try #require(outline.item(atRow: 5) as? PlaylistNode)
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: sourceRows)
+        #expect(controller.outlineView(outline, acceptDrop: info, item: target, childIndex: 0))
+        controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
+        RowDropFixture.refresh(controller, from: fixture.playlist, reduceMotion: false)
+
+        #expect(fixture.playlist.workspace.items.map(\.id) == [items[1].id, destination.id, items[3].id])
+        #expect(outline.row(forItem: sourceParent) == -1)
+        for (index, sourceRow) in sourceRows.enumerated() {
+            #expect(outline.row(forItem: sourceRow) == 2 + index)
+        }
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func hoveredDropTargetFlashesTwiceBeforeExpanding(staysOverTarget: Bool) async throws {
+        let fixture = try RowDropFixture.outline(items: RowDropFixture.items(), expanded: [])
+        let outline = fixture.outline, controller = fixture.controller
+        let target = try #require(outline.item(atRow: 0) as? PlaylistNode)
+        let source = try #require(outline.item(atRow: 1) as? PlaylistNode)
+        let row = try #require(outline.rowView(atRow: 0, makeIfNecessary: true) as? PlaylistRowView)
+        let initiallySelected = !staysOverTarget
+        if initiallySelected { outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        #expect(row.isSelected == initiallySelected)
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [source])
+        #expect(controller.outlineView(
+            outline, validateDrop: info, proposedItem: target, proposedChildIndex: NSOutlineViewDropOnItemIndex
+        ) == .move)
+        row.draggingDestinationFeedbackStyle = .regular
+
+        func drawCenter(_ draw: () -> Void) throws -> NSColor {
+            let width = Int(row.bounds.width.rounded(.up)), height = Int(row.bounds.height.rounded(.up))
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            context.cgContext.clear(row.bounds)
+            row.effectiveAppearance.performAsCurrentDrawingAppearance(draw)
+            return try #require(bitmap.colorAt(x: width / 2, y: height / 2))
+        }
+
+        let selectionFill = try drawCenter { row.drawSelection(in: row.bounds) }
+        #expect(selectionFill.alphaComponent > 0)
+        let hoverFill = try drawCenter { row.drawDraggingDestinationFeedback(in: row.bounds) }
+        #expect(hoverFill == selectionFill)
+
+        let hoverRequestTime = CACurrentMediaTime()
+        outline.expandItem(target)
+        #expect(!outline.isItemExpanded(target))
+        let flash = try #require(row.layer?.sublayers?.first {
+            $0.animation(forKey: "dropHighlightFlash") != nil
+        } as? CAShapeLayer)
+        let pulse = try #require(flash.animation(forKey: "dropHighlightFlash") as? CAKeyframeAnimation)
+        #expect(pulse.beginTime - flash.convertTime(hoverRequestTime, from: nil) >= 0.6)
+        #expect(pulse.calculationMode == .discrete)
+        #expect(flash.opacity == 1)
+        #expect(pulse.values as? [Int] == [0, 1, 0, 1])
+        #expect(pulse.duration == 0.32)
+        let blinkBackground = try drawCenter {
+            if initiallySelected { row.drawSelection(in: row.bounds) }
+            row.drawDraggingDestinationFeedback(in: row.bounds)
+        }
+        #expect(blinkBackground.alphaComponent == 0)
+        row.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let selection: NSColor = row.isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
+            #expect(flash.fillColor == selection.cgColor)
+        }
+
+        if !staysOverTarget {
+            controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: [])
+        }
+        try await Task.sleep(for: .milliseconds(450))
+        if staysOverTarget {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !outline.isItemExpanded(target), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(outline.isItemExpanded(target))
+            controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
+        }
+        #expect(outline.isItemExpanded(target) == staysOverTarget)
+        #expect(flash.superlayer == nil)
+        #expect(outline.selectedRowIndexes.contains(0) == initiallySelected)
+    }
+
     /// Over the window outside its own list, a Takes row or lane drag
     /// validates as a plain move and imports nothing; files from outside
     /// import as a copy. `DropInfo` sees only registered types, so the
@@ -1071,7 +1225,9 @@ private enum RowDropFixture {
     /// A playlist table showing `items`, with `expanded` tracks open.
     static func outline(
         items: [PlaylistItem], expanded: Set<UUID>
-    ) throws -> (playlist: PlaylistCoordinator, controller: PlaylistOutlineController, outline: PlaylistNSOutlineView) {
+    ) throws -> (
+        playlist: PlaylistCoordinator, controller: PlaylistOutlineController, outline: PlaylistNSOutlineView, scroll: NSScrollView
+    ) {
         let playlist = PlaylistCoordinator(workspace: PlaylistWorkspace(items: items))
         let presentation = PlaylistPresentationState()
         presentation.expanded = expanded
@@ -1081,11 +1237,15 @@ private enum RowDropFixture {
         let scroll = controller.makeScrollView()
         scroll.frame = NSRect(x: 0, y: 0, width: 360, height: 600)
         guard let outline = scroll.documentView as? PlaylistNSOutlineView else { throw Failed() }
+        refresh(controller, from: playlist, reduceMotion: true)
+        return (playlist, controller, outline, scroll)
+    }
+
+    static func refresh(_ controller: PlaylistOutlineController, from playlist: PlaylistCoordinator, reduceMotion: Bool) {
         controller.update(
             items: playlist.workspace.items, fileIssues: [:], currentItemID: nil, currentVersionID: nil,
-            isPlaying: false, isActive: true, moveRevision: 0, reduceMotion: true, metadataFields: []
+            isPlaying: false, isActive: true, moveRevision: playlist.rowMoveRevision, reduceMotion: reduceMotion, metadataFields: []
         )
-        return (playlist, controller, outline)
     }
 
     /// A row's dragging item, carrying `file` when given.
@@ -1123,7 +1283,7 @@ private final class PlaylistTestDraggingInfo: NSObject, NSDraggingInfo {
     let draggingSource: Any?
     let draggingDestinationWindow: NSWindow? = nil
     let draggingSourceOperationMask: NSDragOperation = .move
-    let draggingLocation: NSPoint = .zero
+    var draggingLocation: NSPoint = .zero
     let draggedImageLocation: NSPoint = .zero
     let draggedImage: NSImage? = nil
     let draggingPasteboard = NSPasteboard.withUniqueName()

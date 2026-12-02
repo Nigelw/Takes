@@ -334,12 +334,20 @@ These are here to prevent parallel implementations and subtle regressions:
   - Drop feedback goes through `PlaylistNSOutlineView.showDropFeedback`:
     AppKit's style is `.none` except for a drop on a row, `PlaylistRowView`
     draws the drop-on highlight only while it isn't, and the table draws
-    its own insertion line. A dragged track never expands mid-drag.
+    its own insertion line. The lower edge of an expanded parent inserts
+    before its first version. Grouped targets show the row selection
+    highlight on hover. A collapsed target pauses after AppKit's hover
+    delay, then blinks that highlight off and back on twice before it opens.
+    A dragged track never expands mid-drag.
   - The drag image is one card for the grabbed row (`PlaylistDragCard`),
     drawn with the row thumbnail's geometry, colours and greyscale filter.
     Its frame is the thumbnail square, and every other file gets a square
     in a column under it (`RowDragFileLayout`), for Finder's icons. Dragged
     rows stay in place at 30% with no selection or hover background.
+  - Drops that reorder siblings use `NSOutlineView.moveItem` with the
+    dragged rows and their visible children above the other rows. The
+    animation respects Reduce Motion. Drops that change group membership
+    refresh the outline directly.
 - During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content
@@ -912,8 +920,10 @@ these reintroduces the exact regressions it fixed):
   row drop resolution (every plan but `.noChange` changes the playlist,
   over every dragged set and proposal; the drops that change nothing), a
   row drag never validating as none, a no-change drop showing nothing,
-  declining and keeping the dragged track collapsed, the window drop
-  policy (`WorkspaceDrop`), and row drag items (each file carried once, no
+  declining and keeping the dragged track collapsed, insertion before an
+  expanded group's first version, flash timing and cancellation, native
+  reorder animation and stacking, empty group removal, Reduce Motion, the window
+  drop policy (`WorkspaceDrop`), and row drag items (each file carried once, no
   row subview registered for drags, the card's three components, the file
   column's squares).
 - `TrackMetadataMatcherTests.swift` and

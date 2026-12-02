@@ -260,6 +260,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var hasLoaded = false
     private var moveRevision = 0
     private var moveAnimation: (id: UUID, foreground: Set<PlaylistRowID>)?
+    private var pendingDropRows: Set<PlaylistRowID>?
     /// True while this controller pushes model state into the outline view, so
     /// the resulting delegate callbacks are not echoed back into the model.
     private var isApplying = false
@@ -388,7 +389,11 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             || metadataFields != self.metadataFields
         let becameActive = isActive && !self.isActive
         let previousItems = items
-        let animateMove = hasLoaded && isActive && self.isActive && !reduceMotion && moveRevision != self.moveRevision
+        let canAnimate = hasLoaded && isActive && self.isActive && !reduceMotion
+        let dropRows = structureChanged ? pendingDropRows : nil
+        let animateMove = canAnimate && (dropRows != nil || moveRevision != self.moveRevision)
+        if structureChanged { pendingDropRows = nil }
+        if structureChanged || !isActive || reduceMotion { finishMoveAnimation() }
         self.moveRevision = moveRevision
         items = newItems
         self.metadataFields = metadataFields
@@ -409,7 +414,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         ownerByVersionID = [:]
         for item in newItems { for version in item.versions { ownerByVersionID[version.id] = item.id } }
 
-        if structureChanged && !(animateMove && animateReorder(from: previousItems)) {
+        if structureChanged && !(animateMove && animateReorder(
+            from: previousItems, moving: dropRows ?? presentation.selection
+        )) {
             if !hasLoaded {
                 // Fit the column to the window once the scroll view has a size.
                 DispatchQueue.main.async { [weak self] in self?.outlineView.sizeLastColumnToFit() }
@@ -437,15 +444,21 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         items.map { [$0.id] + $0.versions.map(\.id) }
     }
 
-    private func animateReorder(from previousItems: [PlaylistItem]) -> Bool {
+    private func finishMoveAnimation() {
+        guard moveAnimation != nil else { return }
+        moveAnimation = nil
+        updateMoveLayerOrder()
+    }
+
+    private func animateReorder(from previousItems: [PlaylistItem], moving rows: Set<PlaylistRowID>) -> Bool {
         guard previousItems.count == items.count, previousItems.allSatisfy({ old in
             guard let new = itemsByID[old.id] else { return false }
             return Set(old.versions.map(\.id)) == Set(new.versions.map(\.id))
         }) else { return false }
 
         let animationID = UUID()
-        var foreground = presentation.selection
-        for item in previousItems where foreground.contains(.item(item.id)) {
+        var foreground = rows
+        for item in previousItems where rows.contains(.item(item.id)) {
             foreground.formUnion(item.versions.map { .version($0.id) })
         }
         moveAnimation = (animationID, foreground)
@@ -466,8 +479,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         } completionHandler: { [weak self] in
             // A repeated command can start another move before this one ends.
             guard let self, self.moveAnimation?.id == animationID else { return }
-            self.moveAnimation = nil
-            self.updateMoveLayerOrder()
+            self.finishMoveAnimation()
         }
         outlineView.enumerateAvailableRowViews { rowView, row in
             guard let rowView = rowView as? PlaylistRowView,
@@ -802,7 +814,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         let node = notification.userInfo?["NSObject"] as? PlaylistNode
         updateDisclosure(for: node, animated: !isApplying)
         scheduleThumbnailRequest()
-        guard canInteract, !isApplying, let id = node?.itemID else { return }
+        guard canInteract, !isApplying, let node, let id = node.itemID else { return }
         presentation.expanded.insert(id)
     }
 
@@ -1137,7 +1149,10 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         // Keep the card in its source formation: AppKit places the count
         // badge from it.
         session.draggingFormation = .none
-        if !drag.nodes.isEmpty { self.outlineView.beginRowDrag() }
+        if !drag.nodes.isEmpty {
+            finishMoveAnimation()
+            self.outlineView.beginRowDrag()
+        }
         updateDragSourceRows()
     }
 
@@ -1146,7 +1161,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         endedAt screenPoint: NSPoint, operation: NSDragOperation
     ) {
         drag = PlaylistRowDrag()
-        self.outlineView.endRowDrag()
+        self.outlineView.endRowDrag(deposited: !operation.isEmpty)
         updateDragSourceRows()
     }
 
@@ -1160,20 +1175,31 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         }
     }
 
-    /// A dragged track never expands under the pointer. AppKit expands a
-    /// collapsed track a drag rests on, and a drop on a dragged row keeps
-    /// that row as its target (`PlaylistRowDrop.noChange`).
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
         guard let node = item as? PlaylistNode else { return true }
-        return !drag.contains(node)
+        if drag.contains(node) { return false }
+        guard !isApplying, !drag.nodes.isEmpty, outlineView.isExpandable(node) else { return true }
+        return self.outlineView.shouldSpringLoad(node)
     }
 
     // MARK: Drop destination
 
     /// What dropping the row drag in flight at AppKit's proposal does.
-    private func resolveDrop(proposedItem: PlaylistNode?, childIndex: Int) -> PlaylistRowDrop {
-        PlaylistRowDrop.resolve(
-            dragging: drag.rowIDs, in: items, proposedRow: proposedItem?.rowID, childIndex: childIndex,
+    private func resolveDrop(at location: NSPoint, proposedItem: PlaylistNode?, childIndex: Int) -> PlaylistRowDrop {
+        var parent = proposedItem
+        var index = childIndex
+        // AppKit can propose a root insertion after an expanded track while
+        // the pointer is still over the bottom of the parent row.
+        if parent == nil, index > 0,
+           case let row = outlineView.row(at: outlineView.convert(location, from: nil)), row >= 0,
+           let hovered = outlineView.item(atRow: row) as? PlaylistNode,
+           hovered.itemID != nil, outlineView.isItemExpanded(hovered),
+           outlineView.childIndex(forItem: hovered) == index - 1 {
+            parent = hovered
+            index = 0
+        }
+        return PlaylistRowDrop.resolve(
+            dragging: drag.rowIDs, in: items, proposedRow: parent?.rowID, childIndex: index,
             isExpanded: { self.outlineView.isItemExpanded(self.node(.item($0))) }
         )
     }
@@ -1188,14 +1214,14 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         // Keep the session's formation: the table would otherwise switch it
         // over a valid drop, moving the count badge.
         info.draggingFormation = .none
-        let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index)
+        let drop = resolveDrop(at: info.draggingLocation, proposedItem: item as? PlaylistNode, childIndex: index)
         guard let target = drop.target else {
             self.outlineView.showDropFeedback(.hidden)
             return .move
         }
         let parent = target.parent.map { node(.item($0)) }
         self.outlineView.showDropFeedback(
-            target.isOnItem ? .onRow : .insertion(parent: parent, childIndex: target.childIndex)
+            target.isOnItem ? .onRow(parent) : .insertion(parent: parent, childIndex: target.childIndex)
         )
         outlineView.setDropItem(parent, dropChildIndex: target.childIndex)
         return .move
@@ -1203,13 +1229,14 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
         guard info.draggingSource as? NSOutlineView === outlineView, canInteract else { return false }
-        let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index)
+        let drop = resolveDrop(at: info.draggingLocation, proposedItem: item as? PlaylistNode, childIndex: index)
+        self.outlineView.showDropFeedback(.hidden)
         switch drop.plan {
         case .noChange:
             // Declining the drop lets AppKit slide the card back.
             return false
         case let .reorderItems(order):
-            return playlist.reorderItems(order, undoManager: undoManager)
+            guard playlist.reorderItems(order, undoManager: undoManager) else { return false }
         case let .group(itemIDs, into: destination, before: anchor):
             guard playlist.groupItems(itemIDs, into: destination, before: anchor, undoManager: undoManager) != nil else {
                 return false
@@ -1225,8 +1252,10 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             ) else { return false }
             if !created.isEmpty { presentation.selection = Set(created.map(PlaylistRowID.item)) }
         case let .moveVersions(versionIDs, to: destination, before: anchor):
-            return moveVersions(versionIDs, to: destination, before: anchor)
+            guard moveVersions(versionIDs, to: destination, before: anchor) else { return false }
         }
+        pendingDropRows = drag.rowIDs
+        self.outlineView.rowDropAccepted()
         return true
     }
 
@@ -1288,31 +1317,43 @@ private final class PlaylistScrollView: NSScrollView {
 }
 
 final class PlaylistNSOutlineView: NSOutlineView {
+    private static let springLoadPause: TimeInterval = 0.65
+
     weak var controller: PlaylistOutlineController?
     private var lastDragScrollTime: TimeInterval?
     private(set) var dropInsertionLine: NSView?
+    private var dropOnItem: PlaylistNode?
+    private weak var flashingDropRow: PlaylistRowView?
+    private var springLoadTimer: Timer?
+    private var isSpringLoading = false
+    private var springOpenedItems: [PlaylistNode] = []
+    private var acceptedRowDrop = false
 
     func beginRowDrag() {
         lastDragScrollTime = ProcessInfo.processInfo.systemUptime
+        acceptedRowDrop = false
     }
 
-    func endRowDrag() {
+    func endRowDrag(deposited: Bool) {
         lastDragScrollTime = nil
-        showDropFeedback(.onRow)
+        showDropFeedback(.onRow(nil))
+        finishSpringLoading(deposited: deposited)
+        acceptedRowDrop = false
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
         super.draggingExited(sender)
-        showDropFeedback(.onRow)
+        showDropFeedback(.onRow(nil))
+        finishSpringLoading(deposited: acceptedRowDrop)
     }
 
     /// What a row drag's drop shows (`PlaylistRowDrop`).
     enum DropFeedback {
         /// Nothing: the drop would change nothing (`PlaylistRowDrop.noChange`).
         case hidden
-        /// AppKit's drop-on-row highlight, drawn by `PlaylistRowView`; also
-        /// the resting state between drags.
-        case onRow
+        /// AppKit's drop-on-row highlight, drawn by `PlaylistRowView`.
+        /// With no target, restores AppKit's default between drags.
+        case onRow(PlaylistNode?)
         /// The insertion line before child `childIndex` of `parent` (nil for
         /// the top level), in place of AppKit's marker, which doesn't follow
         /// the rows' insets.
@@ -1322,6 +1363,12 @@ final class PlaylistNSOutlineView: NSOutlineView {
     /// AppKit's own feedback is off (`.none`) except for a drop on a row;
     /// `PlaylistRowView` draws no drop-on highlight while it is off.
     func showDropFeedback(_ feedback: DropFeedback) {
+        let target: PlaylistNode?
+        if case let .onRow(node) = feedback { target = node } else { target = nil }
+        if dropOnItem !== target {
+            cancelSpringLoad()
+            dropOnItem = target
+        }
         guard case let .insertion(parent, childIndex) = feedback,
               let frame = insertionLineFrame(parent: parent, childIndex: childIndex) else {
             dropInsertionLine?.removeFromSuperview()
@@ -1335,6 +1382,53 @@ final class PlaylistNSOutlineView: NSOutlineView {
         if dropInsertionLine == nil {
             addSubview(line, positioned: .above, relativeTo: nil)
             dropInsertionLine = line
+        }
+    }
+
+    /// Give the pointer time to settle after AppKit's hover delay. Open the
+    /// group only after both flashes have finished and it is still targeted.
+    func shouldSpringLoad(_ node: PlaylistNode) -> Bool {
+        if isSpringLoading { return true }
+        guard dropOnItem === node, springLoadTimer == nil, !isItemExpanded(node) else { return false }
+        let row = self.row(forItem: node)
+        guard row >= 0, let view = rowView(atRow: row, makeIfNecessary: false) as? PlaylistRowView else { return false }
+        flashingDropRow = view
+        view.flashDropHighlight(after: Self.springLoadPause)
+        let interval = Self.springLoadPause + PlaylistRowView.dropHighlightDuration
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.expandSpringLoadTarget() }
+        }
+        springLoadTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        return false
+    }
+
+    private func expandSpringLoadTarget() {
+        cancelSpringLoad()
+        guard controller?.canInteract == true, let node = dropOnItem,
+              row(forItem: node) >= 0, isExpandable(node), !isItemExpanded(node) else { return }
+        isSpringLoading = true
+        expandItem(node)
+        isSpringLoading = false
+        if isItemExpanded(node) { springOpenedItems.append(node) }
+    }
+
+    private func cancelSpringLoad() {
+        springLoadTimer?.invalidate()
+        springLoadTimer = nil
+        flashingDropRow?.clearDropHighlightFlash()
+        flashingDropRow = nil
+    }
+
+    func rowDropAccepted() { acceptedRowDrop = true }
+
+    private func finishSpringLoading(deposited: Bool) {
+        let opened = springOpenedItems
+        springOpenedItems.removeAll()
+        guard !deposited else { return }
+        for node in opened where row(forItem: node) >= 0 && isItemExpanded(node) {
+            animator().collapseItem(node)
         }
     }
 
@@ -1481,7 +1575,10 @@ final class PlaylistNSOutlineView: NSOutlineView {
 /// playing draws no background (culling §9.1): the cells tint their text and
 /// speaker instead. Tracks hover for the Compare pill.
 final class PlaylistRowView: NSTableRowView {
+    static let dropHighlightDuration: TimeInterval = 0.32
+
     private var hoverArea: NSTrackingArea?
+    private var dropHighlightFlash: CAShapeLayer?
 
     func setMoveForeground(_ isForeground: Bool) {
         if isForeground { wantsLayer = true }
@@ -1543,11 +1640,16 @@ final class PlaylistRowView: NSTableRowView {
     override func layout() {
         super.layout()
         debugBadge?.frame = PlaylistRowMetrics.highlightRect(in: bounds)
+        if let flash = dropHighlightFlash { layoutDropHighlightFlash(flash) }
     }
 
     private var highlightPath: NSBezierPath {
         let radius = PlaylistRowMetrics.highlightRadius
         return NSBezierPath(roundedRect: PlaylistRowMetrics.highlightRect(in: bounds), xRadius: radius, yRadius: radius)
+    }
+
+    private var selectionHighlightColor: NSColor {
+        isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -1559,9 +1661,8 @@ final class PlaylistRowView: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard !isDragSource else { return }
-        let color: NSColor = isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
-        color.setFill()
+        guard !isDragSource, dropHighlightFlash == nil else { return }
+        selectionHighlightColor.setFill()
         highlightPath.fill()
     }
 
@@ -1576,6 +1677,10 @@ final class PlaylistRowView: NSTableRowView {
 
     override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
         guard showsDropFeedback else { return }
+        if (view(atColumn: 0) as? PlaylistItemCellView)?.hasVersions == true {
+            drawSelection(in: dirtyRect)
+            return
+        }
         let radius = PlaylistRowMetrics.highlightRadius
         let rect = PlaylistRowMetrics.highlightRect(in: bounds)
         PlaylistRowPalette.dropTargetFill.setFill()
@@ -1586,8 +1691,49 @@ final class PlaylistRowView: NSTableRowView {
         ring.stroke()
     }
 
+    func flashDropHighlight(after delay: TimeInterval) {
+        clearDropHighlightFlash()
+        wantsLayer = true
+        let flash = CAShapeLayer()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            flash.fillColor = selectionHighlightColor.cgColor
+        }
+        // Start with the same highlight as the hovered group. The layer
+        // takes over both drop feedback and selection drawing so it can
+        // turn the highlight off without changing the row's selection.
+        flash.opacity = 1
+        layoutDropHighlightFlash(flash)
+        layer?.insertSublayer(flash, at: 0)
+        dropHighlightFlash = flash
+        needsDisplay = true
+
+        let pulse = CAKeyframeAnimation(keyPath: "opacity")
+        pulse.calculationMode = .discrete
+        pulse.values = [0, 1, 0, 1]
+        pulse.keyTimes = [0, 0.25, 0.5, 0.75, 1]
+        pulse.duration = Self.dropHighlightDuration
+        pulse.beginTime = flash.convertTime(CACurrentMediaTime(), from: nil) + delay
+        flash.add(pulse, forKey: "dropHighlightFlash")
+    }
+
+    private func layoutDropHighlightFlash(_ flash: CAShapeLayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        flash.frame = bounds
+        flash.path = highlightPath.cgPath
+        CATransaction.commit()
+    }
+
+    func clearDropHighlightFlash() {
+        guard let flash = dropHighlightFlash else { return }
+        flash.removeFromSuperlayer()
+        dropHighlightFlash = nil
+        needsDisplay = true
+    }
+
     override func prepareForReuse() {
         super.prepareForReuse()
+        clearDropHighlightFlash()
         setMoveForeground(false)
         isHovered = false
         isDragSource = false
@@ -1738,6 +1884,7 @@ final class PlaylistItemCellView: NSTableCellView {
         title: "", metadata: "", duration: "", hasVersions: false, isExpanded: false,
         nowPlaying: nil, warning: nil, isDimmed: false, isRejected: false, thumbnail: nil
     )
+    fileprivate var hasVersions: Bool { content.hasVersions }
 
     var onDisclosure: (() -> Void)?
     var onCompare: (() -> Void)?
