@@ -237,7 +237,7 @@ struct PlaylistCommandContext {
     func moveSelection(_ direction: RowMoveDirection) {
         let plan = movePlan(direction)
         guard plan.isPossible else { return }
-        coordinator.reorderPlaylistRows(items: plan.items, versions: plan.versions, undoManager: undoManager)
+        coordinator.reorderPlaylistRows(items: plan.items, versions: plan.versions, moving: targetRows, undoManager: undoManager)
     }
 }
 
@@ -427,6 +427,7 @@ struct PlaylistView: View {
                     isPlaying: coordinator.isPlaying,
                     isActive: coordinator.mode == .playlist,
                     moveRevision: coordinator.rowMoveRevision,
+                    movedRows: coordinator.movedPlaylistRows,
                     artworkStore: artworkStore,
                     undoManager: undoManager,
                     showsDebugLabels: settings.showsComponentDebugLabels

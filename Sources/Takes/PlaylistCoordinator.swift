@@ -273,6 +273,7 @@ final class PlaylistCoordinator {
     private(set) var fileIssues: [PlaylistVersion.ID: FileIssue] = [:]
     private(set) var runtimeContext: PlaylistRuntimeContext?
     private(set) var rowMoveRevision = 0
+    private(set) var movedPlaylistRows: Set<PlaylistRowID> = []
 
     /// The current runtime's stable item identity. The controller owns the
     /// callback and only invokes it for a natural end, never for a seek or a
@@ -876,7 +877,10 @@ final class PlaylistCoordinator {
     }
 
     func moveVersions(_ ids: [UUID], to destination: UUID, before anchor: UUID?, undoManager: UndoManager?) -> Bool {
-        return mutateWorkspace(beforeAction: ids.count == 1 ? "Move Version" : "Move Versions", undoManager: undoManager) {
+        let destinationIDs = Set(workspace.items.first { $0.id == destination }?.versions.map(\.id) ?? [])
+        let movedRows = ids.allSatisfy(destinationIDs.contains) ? Set(ids.map(PlaylistRowID.version)) : nil
+        return mutateWorkspace(beforeAction: ids.count == 1 ? "Move Version" : "Move Versions",
+                               undoManager: undoManager, movedPlaylistRows: movedRows) {
             try $0.moveVersions(ids, to: destination, before: anchor)
         }
     }
@@ -947,21 +951,23 @@ final class PlaylistCoordinator {
     @discardableResult
     func reorderItems(
         _ orderedItemIDs: [PlaylistItem.ID],
+        moving rows: Set<PlaylistRowID> = [],
         undoManager: UndoManager? = nil
     ) -> Bool {
-        mutateWorkspace(beforeAction: "Reorder Items", undoManager: undoManager) {
+        mutateWorkspace(beforeAction: "Reorder Items", undoManager: undoManager, movedPlaylistRows: rows) {
             try $0.reorderItems(orderedItemIDs)
         }
     }
 
-    func reorderPlaylistRows(items: [UUID]?, versions: [UUID: [UUID]], undoManager: UndoManager?) {
-        let moved = mutateWorkspace(beforeAction: "Reorder Playlist Rows", undoManager: undoManager) { candidate in
+    func reorderPlaylistRows(
+        items: [UUID]?, versions: [UUID: [UUID]], moving rows: Set<PlaylistRowID> = [], undoManager: UndoManager?
+    ) {
+        _ = mutateWorkspace(beforeAction: "Reorder Playlist Rows", undoManager: undoManager, movedPlaylistRows: rows) { candidate in
             if let items { try candidate.reorderItems(items) }
             for (itemID, order) in versions {
                 try candidate.reorderVersions(order, in: itemID)
             }
         }
-        if moved { rowMoveRevision &+= 1 }
     }
 
     private func comparisonMoveIndices(_ direction: RowMoveDirection) -> (from: Int, to: Int)? {
@@ -1900,6 +1906,7 @@ final class PlaylistCoordinator {
         undoManager: UndoManager?,
         displayedComparisonOrder: [UUID]? = nil,
         removedVersionID: PlaylistVersion.ID? = nil,
+        movedPlaylistRows: Set<PlaylistRowID>? = nil,
         _ mutation: (inout PlaylistWorkspace) throws -> Void
     ) -> Bool {
         let playback = capturePlaybackSnapshot()
@@ -1913,7 +1920,8 @@ final class PlaylistCoordinator {
             synchronizeModeWithWorkspaceView()
             syncRuntimeRejection()
             let removedFromRuntime = removedVersionID.map { removeComparisonVersionFromRuntime($0) } ?? false
-            registerUndo(before: before, undoManager: undoManager, actionName: actionName)
+            registerUndo(before: before, undoManager: undoManager, actionName: actionName, movedPlaylistRows: movedPlaylistRows)
+            recordPlaylistMove(movedPlaylistRows)
             rebuildTraversal()
             if removedFromRuntime {
                 clearError()
@@ -1986,11 +1994,22 @@ final class PlaylistCoordinator {
         return true
     }
 
-    private func registerUndo(before: PlaylistWorkspace, undoManager: UndoManager?, actionName: String) {
+    private func recordPlaylistMove(_ rows: Set<PlaylistRowID>?) {
+        guard let rows else { return }
+        movedPlaylistRows = rows
+        rowMoveRevision &+= 1
+    }
+
+    private func registerUndo(
+        before: PlaylistWorkspace, undoManager: UndoManager?, actionName: String,
+        movedPlaylistRows: Set<PlaylistRowID>? = nil
+    ) {
         guard let undoManager else { return }
         let after = workspace
         undoManager.registerUndo(withTarget: self) { target in
-            target.applyOrganizationUndo(from: after, to: before, manager: undoManager, actionName: actionName)
+            target.applyOrganizationUndo(
+                from: after, to: before, manager: undoManager, actionName: actionName, movedPlaylistRows: movedPlaylistRows
+            )
         }
         undoManager.setActionName(actionName)
     }
@@ -2001,7 +2020,8 @@ final class PlaylistCoordinator {
         from original: PlaylistWorkspace,
         to target: PlaylistWorkspace,
         manager: UndoManager,
-        actionName: String
+        actionName: String,
+        movedPlaylistRows: Set<PlaylistRowID>?
     ) {
         var playback = capturePlaybackSnapshot()
         captureRuntimeEdits()
@@ -2082,7 +2102,8 @@ final class PlaylistCoordinator {
         }
         workspace = candidate
         syncRuntimeRejection()
-        registerUndo(before: live, undoManager: manager, actionName: actionName)
+        registerUndo(before: live, undoManager: manager, actionName: actionName, movedPlaylistRows: movedPlaylistRows)
+        recordPlaylistMove(movedPlaylistRows)
         rebuildTraversal()
         let targetMode: Mode = candidate.activeItemID.map { .comparison(itemID: $0) } ?? .playlist
         let needsRefresh = pendingRuntimeRefreshTask != nil || runtimeContext?.itemID != playback.itemID

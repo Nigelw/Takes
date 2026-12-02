@@ -914,27 +914,44 @@ struct TrackDropHighlightTests {
     }
 
     @Test(arguments: [false, true]) @MainActor
-    func playlistDropUsesNativeMovesWithTheUnselectedDragSourceOnTop(reduceMotion: Bool) throws {
+    func playlistDropUndoAndRedoUseNativeMovesWithTheDragSourceOnTop(reduceMotion: Bool) throws {
         let items = RowDropFixture.items()
         let fixture = try RowDropFixture.outline(items: items, expanded: [items[0].id])
         let outline = fixture.outline, controller = fixture.controller
         let source = try #require(outline.item(atRow: 4) as? PlaylistNode)
+        let passed = try #require(outline.item(atRow: 6) as? PlaylistNode)
         let sourceView = try #require(outline.rowView(atRow: 4, makeIfNecessary: true))
         let info = PlaylistTestDraggingInfo(source: outline)
         let session = NSDraggingSession()
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        controller.undoManager = undoManager
 
+        func verifyMove(to row: Int, order: [PlaylistItem]) throws {
+            RowDropFixture.refresh(controller, from: fixture.playlist, reduceMotion: reduceMotion)
+            #expect(fixture.playlist.workspace.items.map(\.id) == order.map(\.id))
+            #expect(outline.row(forItem: source) == row)
+            let movedView = try #require(outline.rowView(atRow: row, makeIfNecessary: true))
+            let passedView = try #require(outline.rowView(atRow: outline.row(forItem: passed), makeIfNecessary: true))
+            if !reduceMotion { #expect(movedView === sourceView) }
+            #expect((movedView.layer?.zPosition ?? 0) == (reduceMotion ? 0 : 1))
+            #expect((passedView.layer?.zPosition ?? 0) == 0)
+        }
+
+        undoManager.beginUndoGrouping()
         controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [source])
         #expect(controller.outlineView(outline, acceptDrop: info, item: nil, childIndex: items.count))
         controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
-        RowDropFixture.refresh(controller, from: fixture.playlist, reduceMotion: reduceMotion)
-        #expect(fixture.playlist.workspace.items.map(\.id) == [items[0], items[2], items[3], items[1]].map(\.id))
-        #expect(outline.row(forItem: source) == 6)
+        undoManager.endUndoGrouping()
+        let reordered = [items[0], items[2], items[3], items[1]]
+        try verifyMove(to: 6, order: reordered)
         #expect(outline.enclosingScrollView === fixture.scroll)
-        let moved = try #require(outline.rowView(atRow: 6, makeIfNecessary: true))
-        let passed = try #require(outline.rowView(atRow: 5, makeIfNecessary: true))
-        if !reduceMotion { #expect(moved === sourceView) }
-        #expect((moved.layer?.zPosition ?? 0) == (reduceMotion ? 0 : 1))
-        #expect((passed.layer?.zPosition ?? 0) == 0)
+
+        outline.selectRowIndexes(IndexSet(integer: outline.row(forItem: passed)), byExtendingSelection: false)
+        undoManager.undo()
+        try verifyMove(to: 4, order: items)
+        undoManager.redo()
+        try verifyMove(to: 6, order: reordered)
     }
 
     @Test @MainActor
@@ -1255,7 +1272,8 @@ private enum RowDropFixture {
     static func refresh(_ controller: PlaylistOutlineController, from playlist: PlaylistCoordinator, reduceMotion: Bool) {
         controller.update(
             items: playlist.workspace.items, fileIssues: [:], currentItemID: nil, currentVersionID: nil,
-            isPlaying: false, isActive: true, moveRevision: playlist.rowMoveRevision, reduceMotion: reduceMotion, metadataFields: []
+            isPlaying: false, isActive: true, moveRevision: playlist.rowMoveRevision,
+            movedRows: playlist.movedPlaylistRows, reduceMotion: reduceMotion, metadataFields: []
         )
     }
 

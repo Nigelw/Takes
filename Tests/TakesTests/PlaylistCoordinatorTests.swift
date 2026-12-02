@@ -419,12 +419,16 @@ struct PlaylistCoordinatorTests {
         let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [a, b, c]))
         let presentation = PlaylistPresentationState()
         let undo = UndoManager()
+        undo.groupsByEvent = false
         let context = PlaylistCommandContext(coordinator: coordinator, presentation: presentation, undoManager: undo)
 
         #expect(!PlaylistOrganizationAvailability(context).canMoveUp)
-        presentation.selection = [.item(b.id), .item(c.id), .version(a.versions[1].id)]
+        let moved: Set<PlaylistRowID> = [.item(b.id), .item(c.id), .version(a.versions[1].id)]
+        presentation.selection = moved
         #expect(PlaylistOrganizationAvailability(context).canMoveUp)
+        undo.beginUndoGrouping()
         context.moveSelection(.up)
+        undo.endUndoGrouping()
         #expect(coordinator.workspace.items.map(\.id) == [b.id, c.id, a.id])
         #expect(coordinator.workspace.items.last?.versions.map(\.id) ==
                 [a.versions[1].id, a.versions[0].id, a.versions[2].id])
@@ -432,8 +436,18 @@ struct PlaylistCoordinatorTests {
         #expect(coordinator.workspace.items.last?.keyVersion?.id == a.versions[1].id)
         #expect(!PlaylistOrganizationAvailability(context).canMoveUp)
         #expect(PlaylistOrganizationAvailability(context).canMoveDown)
+        #expect(coordinator.rowMoveRevision == 1)
+        #expect(coordinator.movedPlaylistRows == moved)
+        presentation.selection = []
         undo.undo()
         #expect(coordinator.workspace.items == [a, b, c])
+        #expect(coordinator.rowMoveRevision == 2)
+        #expect(coordinator.movedPlaylistRows == moved)
+        undo.redo()
+        #expect(coordinator.workspace.items.map(\.id) == [b.id, c.id, a.id])
+        #expect(coordinator.workspace.items.last?.keyVersion?.id == a.versions[1].id)
+        #expect(coordinator.rowMoveRevision == 3)
+        #expect(coordinator.movedPlaylistRows == moved)
     }
 
     @MainActor

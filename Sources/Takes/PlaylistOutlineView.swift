@@ -27,6 +27,7 @@ struct PlaylistOutline: NSViewRepresentable {
     let isPlaying: Bool
     let isActive: Bool
     let moveRevision: Int
+    let movedRows: Set<PlaylistRowID>
     let artworkStore: PlaylistArtworkStore
     let undoManager: UndoManager?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,7 +48,7 @@ struct PlaylistOutline: NSViewRepresentable {
         context.coordinator.update(
             items: items, fileIssues: fileIssues, currentItemID: currentItemID, currentVersionID: currentVersionID,
             isPlaying: isPlaying, isActive: isActive,
-            moveRevision: moveRevision, reduceMotion: reduceMotion, metadataFields: metadataFields
+            moveRevision: moveRevision, movedRows: movedRows, reduceMotion: reduceMotion, metadataFields: metadataFields
         )
     }
 }
@@ -260,7 +261,6 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var hasLoaded = false
     private var moveRevision = 0
     private var moveAnimation: (id: UUID, foreground: Set<PlaylistRowID>)?
-    private var pendingDropRows: Set<PlaylistRowID>?
     /// True while this controller pushes model state into the outline view, so
     /// the resulting delegate callbacks are not echoed back into the model.
     private var isApplying = false
@@ -380,7 +380,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     func update(
         items newItems: [PlaylistItem], fileIssues newIssues: [PlaylistVersion.ID: PlaylistCoordinator.FileIssue],
         currentItemID: UUID?, currentVersionID: UUID?, isPlaying: Bool, isActive: Bool,
-        moveRevision: Int, reduceMotion: Bool, metadataFields: Set<TrackMetadataField>
+        moveRevision: Int, movedRows: Set<PlaylistRowID> = [], reduceMotion: Bool, metadataFields: Set<TrackMetadataField>
     ) {
         let structureChanged = !hasLoaded || Self.structure(newItems) != Self.structure(items)
         let contentChanged = newItems != items || newIssues != fileIssues
@@ -389,10 +389,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             || metadataFields != self.metadataFields
         let becameActive = isActive && !self.isActive
         let previousItems = items
-        let canAnimate = hasLoaded && isActive && self.isActive && !reduceMotion
-        let dropRows = structureChanged ? pendingDropRows : nil
-        let animateMove = canAnimate && (dropRows != nil || moveRevision != self.moveRevision)
-        if structureChanged { pendingDropRows = nil }
+        let animateMove = hasLoaded && isActive && self.isActive && !reduceMotion && moveRevision != self.moveRevision
         if structureChanged || !isActive || reduceMotion { finishMoveAnimation() }
         self.moveRevision = moveRevision
         items = newItems
@@ -414,9 +411,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         ownerByVersionID = [:]
         for item in newItems { for version in item.versions { ownerByVersionID[version.id] = item.id } }
 
-        if structureChanged && !(animateMove && animateReorder(
-            from: previousItems, moving: dropRows ?? presentation.selection
-        )) {
+        if structureChanged && !(animateMove && animateReorder(from: previousItems, moving: movedRows)) {
             if !hasLoaded {
                 // Fit the column to the window once the scroll view has a size.
                 DispatchQueue.main.async { [weak self] in self?.outlineView.sizeLastColumnToFit() }
@@ -1236,7 +1231,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             // Declining the drop lets AppKit slide the card back.
             return false
         case let .reorderItems(order):
-            guard playlist.reorderItems(order, undoManager: undoManager) else { return false }
+            guard playlist.reorderItems(order, moving: drag.rowIDs, undoManager: undoManager) else { return false }
         case let .group(itemIDs, into: destination, before: anchor):
             guard playlist.groupItems(itemIDs, into: destination, before: anchor, undoManager: undoManager) != nil else {
                 return false
@@ -1254,7 +1249,6 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         case let .moveVersions(versionIDs, to: destination, before: anchor):
             guard moveVersions(versionIDs, to: destination, before: anchor) else { return false }
         }
-        pendingDropRows = drag.rowIDs
         self.outlineView.rowDropAccepted()
         return true
     }

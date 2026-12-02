@@ -379,7 +379,8 @@ These are here to prevent parallel implementations and subtle regressions:
   would leave the order unchanged. A selected track covers its child rows.
   The commands animate playlist rows through `NSOutlineView.moveItem`, with
   selected rows and their expanded children above the rows they pass, and
-  animate the active lane in Compare. Compare keeps the audio runtime in place, and
+  animate the active lane in Compare. Playlist Undo and Redo reuse the
+  original move’s row IDs for the same native animation. Compare keeps the audio runtime in place, and
   a Blind Listening move changes only the displayed order. Both animations
   respect Reduce Motion.
   Group Versions uses the first selected track as the destination and selects

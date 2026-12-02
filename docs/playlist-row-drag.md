@@ -120,8 +120,9 @@ pending expansion. A dragged track that starts collapsed stays collapsed
 
 Drops that reorder siblings use the same native row animation as Move
 Up/Down. The dragged rows and their visible children pass above the
-surrounding rows. The animation respects Reduce Motion. Drops that change
-group membership refresh the outline directly.
+surrounding rows. Undo and Redo use the same animation and keep those rows
+in front. The animation respects Reduce Motion. Drops that change group
+membership refresh the outline directly.
 
 ## Behaviour Apple doesn't document
 
