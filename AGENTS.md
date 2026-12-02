@@ -55,7 +55,8 @@ Key ownership:
   the shared Open and Locate file picker,
   startup restoration ordering, the playlist control bar
   (`PlaylistTransportView`) with the playlist bottom bar placed below the
-  list, window-wide file drops (`WorkspaceFileDropDelegate`), the shared
+  list, window-wide file drops (`WorkspaceFileDropDelegate`, its policy
+  `WorkspaceDrop`), the shared
   `FileImportEmptyState` badge and `FileImportHighlight` glow, keyboard focus
   handling (including Esc clearing compare's loop), when the
   window fits its tracks (`scheduleContentFit`), and the
@@ -108,9 +109,15 @@ Key ownership:
   rejection badge, chevron and Compare pill views, and `PlaylistGlyphView`
   for their glyphs), the row text colours (`PlaylistRowTextStyle`),
   visible-row thumbnail requests, context menu, keyboard
-  handling, and row drag and drop (the drag card `PlaylistDragCard` and
-  the file column `RowDragFileLayout`). Row colors are `PlaylistRowPalette` in
-  `Theme.swift`.
+  handling, and the table's drag-and-drop callbacks (`PlaylistOutlineController`)
+  and drop feedback (`PlaylistNSOutlineView.showDropFeedback`). Row colors
+  are `PlaylistRowPalette` in `Theme.swift`.
+- `PlaylistRowDrag.swift`: playlist row drags
+  ([docs/playlist-row-drag.md](docs/playlist-row-drag.md)): where a drop
+  lands (`PlaylistRowDrop`, pure over playlist values), the drag in flight
+  and its dragging items (`PlaylistRowDrag`), the drag card
+  (`PlaylistDragCard`), the file column (`RowDragFileLayout`) and the
+  insertion line (`PlaylistDropInsertionLine`).
 - `ContentView.swift`: the compare control bar's buttons, the compare title
   bar (`CompareInfoBar`: `CompareInfoBarMetrics`, the version count and
   `CompareInfoBarText`, the centring `CompareInfoBarRow`, and
@@ -307,65 +314,37 @@ These are here to prevent parallel implementations and subtle regressions:
   expansion; the outline controller mirrors it in both directions.
   Imports preserve playlist selection and expansion. Newly imported groups
   start collapsed, including those opened in Compare by Shift-drop.
-- Playlist row drags are in-app only for organization (reorder, drop on an
-  item to group, drag versions between items or out to separate) and carry a
-  file URL for dragging out to Finder. An item row dragged out copies every
-  version whose file is there: `PlaylistNSOutlineView.beginDraggingSession`
-  adds the other versions as image-less, file-URL-only dragging items
-  (`extraDraggingItems`); in-app drops read `draggedNodes`, never those.
-  The drag image is one card (`PlaylistDragCard`, set in
-  `applyDragCards`): the grabbed row's (`PlaylistNSOutlineView`'s
-  `mouseDownPoint`), with up to two cards stacked below and right of it
-  when more rows are dragged (`CardStack`, the grouped thumbnail's stack
-  rule); the other
-  dragged rows carry no image. Each file is carried once
-  (`removingDuplicateFiles`): an item row dragged with its key version's
-  row would otherwise make AppKit's count badge count that file twice. Track and version
-  rows make the same card, the item row's height and look without the
-  chevron or duration (thumbnail, title over metadata), drawn in Core
-  Graphics since a view snapshot misses the thumbnail's layer content, at
-  most 240 pt wide. A version's own artwork may not be decoded (rows load
-  key versions only), so the drag requests it ahead of the visible rows
-  and redraws the card when it arrives (`refreshDragCard`). The card is
-  three image components (`PlaylistDragCard.imageComponents`): the card
-  itself (`cardComponentKey`), the thumbnail's square as `.icon` and the
-  text as `.label`, framed with the origin at the item's bottom left
-  (AppKit's convention, though the outline is flipped). Finder draws a
-  file icon in place of each item's image when the pointer pauses over it;
-  as one image the whole card was the icon and the file icon came out
-  cropped to the card's shape. The card's dragging frame is its
-  thumbnail's square alone, with the card and label hanging outside it
-  (AppKit doesn't clip components): Finder places each icon by scaling
-  from its item's frame, so a card-sized frame set the card's icon off
-  the others'. Every other file gets its own image-less square of that
-  size, in a column under it (`RowDragFileLayout`, 64 pt apart so
-  Finder's names fit between its icons), so Finder's icons neither pile
-  up, leave gaps nor stray from the column; the session's
-  `draggingLeaderIndex` is the card. The dragged rows stay in
-  place at 30% (`PlaylistRowView.isDragSource`) with no selection or hover
-  background and unselected text. Over the rest of the window a row drag
-  drops nothing: `WorkspaceFileDropDelegate` registers the rows' and
-  lanes' private types (`DropInfo` sees only registered types), proposes
-  a move for them (the plain pointer, where a copy showed the green plus)
-  and declines them on release instead of importing their file URLs.
-  There is no not-allowed pointer anywhere in the window: AppKit re-forms
-  the drag and moves its count badge over a destination that refuses it.
-  For the same reason no view inside a row may register for drag types:
-  row glyphs are `PlaylistGlyphView`, an `NSImageView` that unregisters
-  the image and file types a plain one takes even when not editable (one
-  over the artwork took row drags from the outline and refused them).
-  The drag keeps `draggingFormation = .none` (set on the session and in
-  `validateDrop`). A drop on a dragged track or an insertion that keeps
-  the order reports a move during hover, then declines the drop on release
-  so AppKit returns the card to its starting position. The
-  outline targets a dragged row and omits its destination highlight.
-  The insertion line starts at the selection inset between tracks and its
-  circular outline is centered in the mark column between versions.
-  During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
+- Playlist row drags ([docs/playlist-row-drag.md](docs/playlist-row-drag.md),
+  `PlaylistRowDrag.swift`) organize the playlist in-app (reorder, drop on a
+  track to group, move versions between tracks, drop versions between
+  tracks to separate them) and carry file URLs out to Finder. A dragged
+  track carries every version whose file is there, each file once. Read
+  the doc before changing drag code; the rules:
+  - In-app drops read the dragged rows (`PlaylistRowDrag.nodes`), never the
+    pasteboard.
+  - Nothing in the main window refuses a row or lane drag: AppKit re-forms
+    a refused drag and moves its count badge. `PlaylistRowDrop.resolve`
+    returns a plan for every proposal; `.noChange` validates as a move,
+    shows no feedback and is declined on release, so the card slides back.
+    The window's drop target validates row and lane drags as a move and
+    declines them (`WorkspaceDrop`). No view inside a row registers for
+    drag types (row glyphs are `PlaylistGlyphView`). The formation stays
+    `.none`. A new view in the window that registers for file URLs breaks
+    this.
+  - Drop feedback goes through `PlaylistNSOutlineView.showDropFeedback`:
+    AppKit's style is `.none` except for a drop on a row, `PlaylistRowView`
+    draws the drop-on highlight only while it isn't, and the table draws
+    its own insertion line. A dragged track never expands mid-drag.
+  - The drag image is one card for the grabbed row (`PlaylistDragCard`),
+    drawn with the row thumbnail's geometry, colours and greyscale filter.
+    Its frame is the thumbnail square, and every other file gets a square
+    in a column under it (`RowDragFileLayout`), for Finder's icons. Dragged
+    rows stay in place at 30% with no selection or hover background.
+- During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
   vertical autoscroll step by elapsed time and bypasses that cap during
   trackpad and wheel scrolling. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
-  Finder file drops are position
+- Finder file drops are position
   independent: they go through the shared import path, which merges into a
   metadata match or appends. Holding Shift at drop time creates one new
   comparison in drop order, even for a single audio file and with automatic
@@ -930,8 +909,13 @@ these reintroduces the exact regressions it fixed):
 - `TrackDropHighlightTests.swift`: drop targeting, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
   limit alerts for item and version row drops, import command routing,
-  and row drag items (each file carried once, no row subview registered
-  for drags, the card's three components, the file column's squares).
+  row drop resolution (every plan but `.noChange` changes the playlist,
+  over every dragged set and proposal; the drops that change nothing), a
+  row drag never validating as none, a no-change drop showing nothing,
+  declining and keeping the dragged track collapsed, the window drop
+  policy (`WorkspaceDrop`), and row drag items (each file carried once, no
+  row subview registered for drags, the card's three components, the file
+  column's squares).
 - `TrackMetadataMatcherTests.swift` and
   `TrackSimilarityClusteringTests.swift`: title normalization and matching,
   and deterministic grouping. Coordinator integration

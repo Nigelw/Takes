@@ -265,20 +265,8 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var isApplying = false
     private var availability: [UUID: (reference: PlaylistFileReference, url: URL?)] = [:]
     private var fileIssues: [PlaylistVersion.ID: PlaylistCoordinator.FileIssue] = [:]
-    private var draggedNodes: [PlaylistNode] = []
-    /// The card a row drag shows, and the session showing it, so artwork
-    /// decoded mid-drag can replace the placeholder.
-    private struct ActiveDragCard {
-        let id: UUID
-        var card: PlaylistDragCard
-        let width: CGFloat
-        /// The card's thumbnail square, its dragging frame, in the
-        /// outline's coordinates.
-        let icon: NSRect
-        var pendingArtwork: (id: UUID, url: URL)?
-    }
-    private var activeDragCard: ActiveDragCard?
-    private weak var dragSession: NSDraggingSession?
+    /// The row drag in flight from this table, if any.
+    private var drag = PlaylistRowDrag()
     private var thumbnailRequestScheduled = false
     var showsDebugLabels = false {
         didSet {
@@ -680,7 +668,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         case let .version(id): isRejected = version(id)?.version.isRejected == true
         }
         rowView.setAccessibilityValue(isRejected ? PlaylistRowText.rejectedAccessibilityValue : nil)
-        rowView.isDragSource = draggedNodes.contains(node)
+        rowView.isDragSource = drag.contains(node)
         rowView.setMoveForeground(moveAnimation?.foreground.contains(node.rowID) == true)
         rowView.debugLabel = showsDebugLabels ? (node.versionID == nil ? "Item Row" : "Version Row") : nil
     }
@@ -787,7 +775,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         }
         // The drag card's artwork first: it may be a version's, which no
         // row shows.
-        if let pending = activeDragCard?.pendingArtwork {
+        if let pending = drag.card?.pendingArtwork {
             requests.removeAll { $0.id == pending.id }
             requests.insert(pending, at: 0)
         }
@@ -795,7 +783,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     }
 
     private func thumbnailLoaded(_ versionID: UUID) {
-        if activeDragCard?.pendingArtwork?.id == versionID { refreshDragCard() }
+        if drag.card?.pendingArtwork?.id == versionID { refreshDragCard() }
         guard hasLoaded, let itemID = ownerByVersionID[versionID], let item = itemsByID[itemID],
               item.keyVersion?.id == versionID,
               let node = nodes[.item(itemID)], case let row = outlineView.row(forItem: node), row >= 0,
@@ -1013,83 +1001,57 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         return pasteboardItem
     }
 
-    /// File URLs for an item row's other versions, so dragging an item to
-    /// Finder copies all of its versions. Missing files are left out, and a
-    /// file already in the drag (the row's own, or a dragged version row's)
-    /// isn't added twice. Each extra carries only a file URL: in-app drops
-    /// read `draggedNodes`, never these.
-    func extraDraggingItems(for draggingItems: [NSDraggingItem]) -> [NSDraggingItem] {
-        let pasteboardItems = draggingItems.compactMap { $0.item as? NSPasteboardItem }
-        var seen = Set(pasteboardItems.compactMap { $0.string(forType: .fileURL) })
+    /// A row drag's dragging items (`PlaylistNSOutlineView.beginDraggingSession`):
+    /// AppKit's row items, the grabbed one showing the card
+    /// (`PlaylistDragCard`) and each file carried once, then the dragged
+    /// tracks' other versions (`extraDraggingItems`). Every file but the
+    /// card's gets its own square under it (`PlaylistRowDrag.layOut`).
+    /// `leader` is the card's index.
+    func draggingItems(
+        for rows: [NSDraggingItem], pointer: NSPoint, grabbed: NSPoint?
+    ) -> (items: [NSDraggingItem], leader: Int?) {
+        let card = applyDragCard(to: rows, pointer: pointer, grabbed: grabbed)
+        let items = PlaylistRowDrag.removingDuplicateFiles(rows, keeping: card) + extraDraggingItems(for: rows)
+        guard let card, let icon = drag.card?.icon else { return (items, nil) }
+        PlaylistRowDrag.layOut(items, around: card, icon: icon)
+        return (items, items.firstIndex { $0 === card })
+    }
+
+    /// File URLs for a dragged track's other versions, so dragging a track
+    /// to Finder copies all of its versions. Missing files are left out, and
+    /// a file already in the drag isn't added twice. Each extra carries only
+    /// a file URL: in-app drops read `drag.nodes`, never these.
+    private func extraDraggingItems(for rows: [NSDraggingItem]) -> [NSDraggingItem] {
+        var seen = Set(rows.compactMap(PlaylistRowDrag.file(of:)))
         var extras: [NSDraggingItem] = []
-        for draggingItem in draggingItems {
-            guard let pasteboardItem = draggingItem.item as? NSPasteboardItem,
-                  let id = pasteboardItem.string(forType: PlaylistItemDrag.pasteboardType).flatMap(UUID.init(uuidString:)),
-                  let item = itemsByID[id] else { continue }
+        for row in rows {
+            guard let id = PlaylistRowDrag.rowID(of: row), let item = itemsByID[id] else { continue }
             for version in item.versions {
                 guard let url = availableURL(for: version), seen.insert(url.absoluteString).inserted else { continue }
                 let extra = NSPasteboardItem()
                 extra.setString(url.absoluteString, forType: .fileURL)
-                let extraItem = NSDraggingItem(pasteboardWriter: extra)
-                extraItem.setDraggingFrame(draggingItem.draggingFrame, contents: nil)
-                extras.append(extraItem)
+                extras.append(NSDraggingItem(pasteboardWriter: extra))
             }
         }
         return extras
     }
 
-    /// A row drag's dragging items: the rows', with the card applied
-    /// (`applyDragCards`) and each file carried once, then the dragged items'
-    /// other versions (`extraDraggingItems`). AppKit's count badge counts
-    /// dragging items, so an item row dragged with its own key version's row
-    /// would otherwise count that file twice. Every file but the card's
-    /// gets its own square under the card (`RowDragFileLayout`); `leader`
-    /// is the card's index.
-    func draggingItems(
-        for rows: [NSDraggingItem], pointer: NSPoint, grabbed: NSPoint?
-    ) -> (items: [NSDraggingItem], leader: Int?) {
-        let primary = applyDragCards(to: rows, pointer: pointer, grabbed: grabbed)
-        let items = Self.removingDuplicateFiles(rows, keeping: primary) + extraDraggingItems(for: rows)
-        guard let primary, let active = activeDragCard else { return (items, nil) }
-        let files = items.filter { $0 !== primary && Self.file(of: $0) != nil }
-        for (item, frame) in zip(files, RowDragFileLayout.frames(under: active.icon, count: files.count)) {
-            item.setDraggingFrame(frame, contents: nil)
-        }
-        // Rows without a file draw nothing and carry nothing out of Takes.
-        for item in items where item !== primary && Self.file(of: item) == nil {
-            item.setDraggingFrame(active.icon, contents: nil)
-        }
-        return (items, items.firstIndex { $0 === primary })
+    /// A dragged row's ID as a row: an item's or a version's.
+    private func dragRowID(_ id: UUID) -> PlaylistRowID {
+        itemsByID[id] != nil ? .item(id) : .version(id)
     }
 
-    private static func file(of item: NSDraggingItem) -> String? {
-        (item.item as? NSPasteboardItem)?.string(forType: .fileURL)
-    }
-
-    /// Drops dragging items whose file an earlier one (or `primary`, which
-    /// always stays) already carries. Rows without a file all stay.
-    static func removingDuplicateFiles(_ items: [NSDraggingItem], keeping primary: NSDraggingItem?) -> [NSDraggingItem] {
-        var claimed = Set<String>()
-        if let primary, let url = file(of: primary) { claimed.insert(url) }
-        return items.filter { item in
-            guard item !== primary, let url = file(of: item) else { return true }
-            return claimed.insert(url).inserted
-        }
-    }
-
-    /// Replaces AppKit's row snapshots with one card (`PlaylistDragCard`):
-    /// the grabbed row's, with a stack behind it for the other dragged rows,
-    /// which carry no image. The card is centred on the grabbed row and starts
-    /// at the row's highlight inset, moved right only as far as keeps the
-    /// pointer on it. Artwork not decoded yet is requested, and the card
-    /// redrawn when it arrives (`refreshDragCard`).
-    @discardableResult
-    func applyDragCards(to draggingItems: [NSDraggingItem], pointer: NSPoint, grabbed: NSPoint?) -> NSDraggingItem? {
-        let entries: [(draggingItem: NSDraggingItem, id: UUID, row: Int)] = draggingItems.compactMap { draggingItem in
-            guard let id = Self.draggedRowID(draggingItem.item),
-                  case let row = outlineView.row(forItem: node(itemsByID[id] != nil ? .item(id) : .version(id))),
-                  row >= 0 else { return nil }
-            return (draggingItem, id, row)
+    /// Gives the grabbed row's dragging item the card, with a stack behind
+    /// it for the other dragged rows, and keeps it in `drag.card`. The card
+    /// is centred on the grabbed row and starts at the row's highlight
+    /// inset, moved right only as far as keeps the pointer on it. Artwork
+    /// not decoded yet is requested, and the card redrawn when it arrives
+    /// (`refreshDragCard`). Returns the card's dragging item.
+    private func applyDragCard(to rows: [NSDraggingItem], pointer: NSPoint, grabbed: NSPoint?) -> NSDraggingItem? {
+        let entries: [(item: NSDraggingItem, id: UUID, row: Int)] = rows.compactMap { item in
+            guard let id = PlaylistRowDrag.rowID(of: item),
+                  case let row = outlineView.row(forItem: node(dragRowID(id))), row >= 0 else { return nil }
+            return (item, id, row)
         }
         let grabbedRow = grabbed.map { outlineView.row(at: $0) } ?? -1
         guard let primary = entries.first(where: { $0.row == grabbedRow }) ?? entries.first,
@@ -1106,26 +1068,19 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         // hangs outside it (`PlaylistDragCard.imageComponents`).
         let icon = card.iconRect.offsetBy(dx: cardX - origin.x, dy: cardY - origin.y)
         let components = card.imageComponents(width: width, appearance: outlineView.effectiveAppearance)
-        primary.draggingItem.draggingFrame = icon
-        primary.draggingItem.imageComponentsProvider = { components }
-        for entry in entries where entry.draggingItem !== primary.draggingItem {
-            entry.draggingItem.setDraggingFrame(entry.draggingItem.draggingFrame, contents: nil)
-        }
+        primary.item.draggingFrame = icon
+        primary.item.imageComponentsProvider = { components }
 
         var pendingArtwork: (id: UUID, url: URL)?
-        if let version = representedVersion(itemsByID[primary.id] != nil ? .item(primary.id) : .version(primary.id))?.version,
+        if let version = representedVersion(dragRowID(primary.id))?.version,
            let url = availableURL(for: version), case .unknown = artworkStore.thumbnail(for: version.id, url: url) {
             pendingArtwork = (version.id, url)
         }
-        activeDragCard = ActiveDragCard(
+        drag.card = PlaylistRowDrag.Card(
             id: primary.id, card: card, width: width, icon: icon, pendingArtwork: pendingArtwork
         )
         if pendingArtwork != nil { scheduleThumbnailRequest() }
-        return primary.draggingItem
-    }
-
-    private static func draggedRowID(_ item: Any) -> UUID? {
-        (item as? NSPasteboardItem)?.string(forType: PlaylistItemDrag.pasteboardType).flatMap(UUID.init(uuidString:))
+        return primary.item
     }
 
     /// Track and version rows make the same card. A version's artwork is
@@ -1157,19 +1112,18 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
     /// Redraws the drag card with artwork that finished decoding mid-drag.
     private func refreshDragCard() {
-        guard var active = activeDragCard, let pending = active.pendingArtwork else { return }
+        guard var active = drag.card, let pending = active.pendingArtwork else { return }
         active.pendingArtwork = nil
-        activeDragCard = active
-        guard let version = version(pending.id)?.version,
-              let artwork = thumbnailImage(version: version, url: availableURL(for: version)),
-              let session = dragSession else { return }
-        active.card.artwork = artwork
-        activeDragCard = active
+        let version = version(pending.id)?.version
+        let artwork = version.flatMap { thumbnailImage(version: $0, url: availableURL(for: $0)) }
+        if let artwork { active.card.artwork = artwork }
+        drag.card = active
+        guard artwork != nil, let session = drag.session else { return }
         let components = active.card.imageComponents(width: active.width, appearance: outlineView.effectiveAppearance)
         session.enumerateDraggingItems(
             options: [], for: outlineView, classes: [NSPasteboardItem.self], searchOptions: [:]
         ) { draggingItem, _, _ in
-            guard Self.draggedRowID(draggingItem.item) == active.id else { return }
+            guard PlaylistRowDrag.rowID(of: draggingItem) == active.id else { return }
             draggingItem.imageComponentsProvider = { components }
         }
     }
@@ -1178,11 +1132,12 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
         willBeginAt screenPoint: NSPoint, forItems draggedItems: [Any]
     ) {
-        draggedNodes = draggedItems.compactMap { $0 as? PlaylistNode }
-        dragSession = session
-        // Keep the custom drag card in its source formation.
+        drag.nodes = draggedItems.compactMap { $0 as? PlaylistNode }
+        drag.session = session
+        // Keep the card in its source formation: AppKit places the count
+        // badge from it.
         session.draggingFormation = .none
-        if !draggedNodes.isEmpty { self.outlineView.beginRowDrag() }
+        if !drag.nodes.isEmpty { self.outlineView.beginRowDrag() }
         updateDragSourceRows()
     }
 
@@ -1190,143 +1145,68 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
         endedAt screenPoint: NSPoint, operation: NSDragOperation
     ) {
-        draggedNodes = []
-        activeDragCard = nil
-        dragSession = nil
+        drag = PlaylistRowDrag()
         self.outlineView.endRowDrag()
         updateDragSourceRows()
     }
 
     /// Rows being dragged stay in place, dimmed and without their selection
-    /// or hover highlight, until the drop lands: the pointer back over them
-    /// shows nothing that reads as a drop target.
+    /// or hover highlight, until the drop lands.
     private func updateDragSourceRows() {
-        let dragged = Set(draggedNodes.map(ObjectIdentifier.init))
+        let dragged = Set(drag.nodes.map(ObjectIdentifier.init))
         outlineView.enumerateAvailableRowViews { rowView, row in
             guard let node = self.outlineView.item(atRow: row) as? PlaylistNode else { return }
             (rowView as? PlaylistRowView)?.isDragSource = dragged.contains(ObjectIdentifier(node))
         }
     }
 
+    /// A dragged track never expands under the pointer. AppKit expands a
+    /// collapsed track a drag rests on, and a drop on a dragged row keeps
+    /// that row as its target (`PlaylistRowDrop.noChange`).
+    func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        guard let node = item as? PlaylistNode else { return true }
+        return !drag.contains(node)
+    }
+
     // MARK: Drop destination
 
-    private enum DropPlan {
-        case noChange
-        case reorderItems([UUID])
-        case group([UUID], into: UUID, before: UUID?)
-        case separate([UUID], beforeItem: UUID?)
-        case moveVersions([UUID], to: UUID, before: UUID?)
-    }
-
-    private struct ResolvedDrop {
-        let plan: DropPlan
-        let item: PlaylistNode?
-        let childIndex: Int
-    }
-
-    private func resolveDrop(proposedItem: PlaylistNode?, childIndex: Int) -> ResolvedDrop? {
-        guard canInteract else { return nil }
-        let dragged = Set(draggedNodes.map(\.rowID))
-        let draggedItems = items.map(\.id).filter { dragged.contains(.item($0)) }
-        let draggedVersions = items.flatMap(\.versions).map(\.id).filter { dragged.contains(.version($0)) }
-        // A drag carries items or versions, never both.
-        guard draggedItems.isEmpty != draggedVersions.isEmpty else { return nil }
-
-        // Resolve the proposal to a target item (nil for the top level) and a
-        // child index (-1 for "on the item").
-        var targetItem: PlaylistItem?
-        var index = childIndex
-        if let proposedItem {
-            switch proposedItem.rowID {
-            case let .item(id):
-                targetItem = itemsByID[id]
-            case let .version(id):
-                guard let (owner, _) = version(id) else { return nil }
-                targetItem = owner
-                index = owner.versions.firstIndex { $0.id == id } ?? NSOutlineViewDropOnItemIndex
-            }
-            guard targetItem != nil else { return nil }
-        }
-
-        // AppKit changes its count badge placement when validation flips to
-        // no operation. Validate unchanged drops on a dimmed source row, where
-        // the row view can also omit destination feedback.
-        func unchangedDrop(on row: PlaylistRowID) -> ResolvedDrop {
-            ResolvedDrop(plan: .noChange, item: node(row), childIndex: NSOutlineViewDropOnItemIndex)
-        }
-
-        if let first = draggedItems.first {
-            guard let target = targetItem else {
-                let insertion = index < 0 ? items.count : min(index, items.count)
-                let anchor = items[insertion...].first { !draggedItems.contains($0.id) }?.id
-                var order = items.map(\.id).filter { !draggedItems.contains($0) }
-                order.insert(contentsOf: draggedItems, at: anchor.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-                guard order != items.map(\.id) else { return unchangedDrop(on: .item(first)) }
-                return ResolvedDrop(plan: .reorderItems(order), item: nil, childIndex: insertion)
-            }
-            guard !draggedItems.contains(target.id) else { return unchangedDrop(on: .item(target.id)) }
-            let parent = node(.item(target.id))
-            let insertion = index >= 0 && outlineView.isItemExpanded(parent)
-                ? min(index, target.versions.count)
-                : NSOutlineViewDropOnItemIndex
-            let anchor = target.versions.indices.contains(insertion) ? target.versions[insertion].id : nil
-            return ResolvedDrop(
-                plan: .group(draggedItems, into: target.id, before: anchor), item: parent, childIndex: insertion
-            )
-        }
-
-        guard let target = targetItem else {
-            // Dropping versions between items separates them into new items.
-            let insertion = index < 0 ? items.count : min(index, items.count)
-            let anchor = insertion < items.count ? items[insertion].id : nil
-            return ResolvedDrop(plan: .separate(draggedVersions, beforeItem: anchor), item: nil, childIndex: insertion)
-        }
-        let incoming = draggedVersions.filter { ownerByVersionID[$0] != target.id }.count
-        if index < 0 {
-            guard incoming > 0 else { return nil }
-            return ResolvedDrop(
-                plan: .moveVersions(draggedVersions, to: target.id, before: nil), item: node(.item(target.id)),
-                childIndex: NSOutlineViewDropOnItemIndex
-            )
-        }
-        let clamped = min(index, target.versions.count)
-        let anchor = target.versions[clamped...].first { !draggedVersions.contains($0.id) }?.id
-        if incoming == 0 {
-            var order = target.versions.map(\.id).filter { !draggedVersions.contains($0) }
-            order.insert(contentsOf: draggedVersions, at: anchor.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
-            if order == target.versions.map(\.id) {
-                guard let first = draggedVersions.first else { return nil }
-                return unchangedDrop(on: .version(first))
-            }
-        }
-        return ResolvedDrop(
-            plan: .moveVersions(draggedVersions, to: target.id, before: anchor), item: node(.item(target.id)),
-            childIndex: clamped
+    /// What dropping the row drag in flight at AppKit's proposal does.
+    private func resolveDrop(proposedItem: PlaylistNode?, childIndex: Int) -> PlaylistRowDrop {
+        PlaylistRowDrop.resolve(
+            dragging: drag.rowIDs, in: items, proposedRow: proposedItem?.rowID, childIndex: childIndex,
+            isExpanded: { self.outlineView.isItemExpanded(self.node(.item($0))) }
         )
     }
 
+    /// A drag of the table's own rows always validates as a move, never as
+    /// none (`PlaylistRowDrop`): a drop that changes nothing keeps AppKit's
+    /// proposal and shows no feedback.
     func outlineView(
         _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int
     ) -> NSDragOperation {
-        guard info.draggingSource as? NSOutlineView === outlineView else { return [] }
+        guard info.draggingSource as? NSOutlineView === outlineView, canInteract else { return [] }
         // Keep the session's formation: the table would otherwise switch it
         // over a valid drop, moving the count badge.
         info.draggingFormation = .none
-        guard let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else {
-            self.outlineView.clearDropInsertion()
-            return []
+        let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index)
+        guard let target = drop.target else {
+            self.outlineView.showDropFeedback(.hidden)
+            return .move
         }
-        self.outlineView.showDropInsertion(parent: drop.item, childIndex: drop.childIndex)
-        outlineView.setDropItem(drop.item, dropChildIndex: drop.childIndex)
+        let parent = target.parent.map { node(.item($0)) }
+        self.outlineView.showDropFeedback(
+            target.isOnItem ? .onRow : .insertion(parent: parent, childIndex: target.childIndex)
+        )
+        outlineView.setDropItem(parent, dropChildIndex: target.childIndex)
         return .move
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
-        guard info.draggingSource as? NSOutlineView === outlineView,
-              let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index) else { return false }
+        guard info.draggingSource as? NSOutlineView === outlineView, canInteract else { return false }
+        let drop = resolveDrop(proposedItem: item as? PlaylistNode, childIndex: index)
         switch drop.plan {
         case .noChange:
-            // Failing the drop on release lets AppKit slide the card back.
+            // Declining the drop lets AppKit slide the card back.
             return false
         case let .reorderItems(order):
             return playlist.reorderItems(order, undoManager: undoManager)
@@ -1334,7 +1214,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             guard playlist.groupItems(itemIDs, into: destination, before: anchor, undoManager: undoManager) != nil else {
                 return false
             }
-            if drop.childIndex == NSOutlineViewDropOnItemIndex {
+            if drop.target?.isOnItem == true {
                 presentation.selectCollapsedGroup(destination)
             } else {
                 presentation.selection = [.item(destination)]
@@ -1418,19 +1298,54 @@ final class PlaylistNSOutlineView: NSOutlineView {
 
     func endRowDrag() {
         lastDragScrollTime = nil
-        clearDropInsertion()
+        showDropFeedback(.onRow)
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
         super.draggingExited(sender)
-        clearDropInsertion()
+        showDropFeedback(.onRow)
     }
 
-    func showDropInsertion(parent: Any?, childIndex: Int) {
-        guard childIndex >= 0 else {
-            clearDropInsertion()
+    /// What a row drag's drop shows (`PlaylistRowDrop`).
+    enum DropFeedback {
+        /// Nothing: the drop would change nothing (`PlaylistRowDrop.noChange`).
+        case hidden
+        /// AppKit's drop-on-row highlight, drawn by `PlaylistRowView`; also
+        /// the resting state between drags.
+        case onRow
+        /// The insertion line before child `childIndex` of `parent` (nil for
+        /// the top level), in place of AppKit's marker, which doesn't follow
+        /// the rows' insets.
+        case insertion(parent: Any?, childIndex: Int)
+    }
+
+    /// AppKit's own feedback is off (`.none`) except for a drop on a row;
+    /// `PlaylistRowView` draws no drop-on highlight while it is off.
+    func showDropFeedback(_ feedback: DropFeedback) {
+        guard case let .insertion(parent, childIndex) = feedback,
+              let frame = insertionLineFrame(parent: parent, childIndex: childIndex) else {
+            dropInsertionLine?.removeFromSuperview()
+            dropInsertionLine = nil
+            if case .onRow = feedback { setDropFeedbackStyle(.regular) } else { setDropFeedbackStyle(.none) }
             return
         }
+        setDropFeedbackStyle(.none)
+        let line = dropInsertionLine ?? PlaylistDropInsertionLine()
+        line.frame = frame
+        if dropInsertionLine == nil {
+            addSubview(line, positioned: .above, relativeTo: nil)
+            dropInsertionLine = line
+        }
+    }
+
+    private func setDropFeedbackStyle(_ style: NSTableView.DraggingDestinationFeedbackStyle) {
+        if draggingDestinationFeedbackStyle != style { draggingDestinationFeedbackStyle = style }
+    }
+
+    /// The line's frame: between rows at the selection inset for tracks,
+    /// and with its circle centred in the mark column between versions.
+    private func insertionLineFrame(parent: Any?, childIndex: Int) -> NSRect? {
+        guard childIndex >= 0 else { return nil }
         let childCount = numberOfChildren(ofItem: parent)
         let row: Int
         let atEnd = childIndex >= childCount
@@ -1441,10 +1356,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
         } else {
             row = numberOfRows - 1
         }
-        guard row >= 0 else {
-            clearDropInsertion()
-            return
-        }
+        guard row >= 0 else { return nil }
         let rowRect = rect(ofRow: row)
         let diameter = PlaylistDropInsertionLine.markerDiameter
         let leadingInset = parent == nil
@@ -1453,21 +1365,8 @@ final class PlaylistNSOutlineView: NSOutlineView {
         let x = rowRect.minX + leadingInset
         let y = atEnd ? rowRect.maxY : rowRect.minY
         let width = rowRect.maxX - PlaylistRowMetrics.edgeInset - x
-        if draggingDestinationFeedbackStyle != .none { draggingDestinationFeedbackStyle = .none }
-        let line = dropInsertionLine ?? PlaylistDropInsertionLine()
         let top = max(bounds.minY, min(y - diameter / 2, bounds.maxY - diameter))
-        line.frame = NSRect(x: x, y: top, width: max(0, width), height: diameter)
-        if dropInsertionLine == nil {
-            addSubview(line, positioned: .above, relativeTo: nil)
-            dropInsertionLine = line
-        }
-    }
-
-    func clearDropInsertion() {
-        guard let dropInsertionLine else { return }
-        dropInsertionLine.removeFromSuperview()
-        self.dropInsertionLine = nil
-        draggingDestinationFeedbackStyle = .regular
+        return NSRect(x: x, y: top, width: max(0, width), height: diameter)
     }
 
     override func adjustScroll(_ newVisible: NSRect) -> NSRect {
@@ -1512,10 +1411,9 @@ final class PlaylistNSOutlineView: NSOutlineView {
     }
 
     /// A row drag shows one card (`PlaylistDragCard`) and carries each file
-    /// once. Dragging an item out carries every version whose file is
-    /// there, not only its playback version: the extra files ride along as
-    /// image-less dragging items
-    /// (`PlaylistOutlineController.draggingItems`, `extraDraggingItems`).
+    /// once. Dragging a track out carries every version whose file is
+    /// there, not only its key version: the extra files ride along as
+    /// image-less dragging items (`PlaylistOutlineController.draggingItems`).
     override func beginDraggingSession(
         with items: [NSDraggingItem], event: NSEvent, source: NSDraggingSource
     ) -> NSDraggingSession {
@@ -1575,35 +1473,6 @@ final class PlaylistNSOutlineView: NSOutlineView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { controller?.focusOutline() } else { controller?.focusChanged(false) }
-    }
-}
-
-private final class PlaylistDropInsertionLine: NSView {
-    static let markerDiameter: CGFloat = 8
-
-    init() {
-        super.init(frame: .zero)
-        autoresizingMask = [.width]
-        wantsLayer = true
-        layer?.zPosition = 2
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.setFill()
-        NSColor.controlAccentColor.setStroke()
-        let diameter = Self.markerDiameter
-        let marker = NSRect(x: bounds.minX, y: bounds.minY, width: diameter, height: diameter)
-        let joinX = marker.maxX - 1
-        let line = NSRect(x: joinX, y: bounds.midY - 1, width: max(0, bounds.maxX - joinX), height: 2)
-        NSBezierPath(roundedRect: line, xRadius: 1, yRadius: 1).fill()
-        let ring = NSBezierPath(ovalIn: marker.insetBy(dx: 1, dy: 1))
-        ring.lineWidth = 2
-        ring.stroke()
     }
 }
 
@@ -1696,8 +1565,17 @@ final class PlaylistRowView: NSTableRowView {
         highlightPath.fill()
     }
 
+    /// The outline turns drop feedback off (`.none`) while it draws its
+    /// insertion line and over a drop that would change nothing
+    /// (`PlaylistNSOutlineView.showDropFeedback`). The row's own style is
+    /// checked too, since AppKit hands the table's style to its row views.
+    private var showsDropFeedback: Bool {
+        let off = NSTableView.DraggingDestinationFeedbackStyle.none
+        return draggingDestinationFeedbackStyle != off && (superview as? NSTableView)?.draggingDestinationFeedbackStyle != off
+    }
+
     override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
-        guard !isDragSource else { return }
+        guard showsDropFeedback else { return }
         let radius = PlaylistRowMetrics.highlightRadius
         let rect = PlaylistRowMetrics.highlightRect(in: bounds)
         PlaylistRowPalette.dropTargetFill.setFill()
@@ -1788,7 +1666,7 @@ struct PlaylistRowTextStyle: Equatable {
     }
 }
 
-private enum PlaylistGlyph {
+enum PlaylistGlyph {
     static func symbol(_ name: String, size: CGFloat, weight: NSFont.Weight = .regular, label: String? = nil) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: label)?
             .withSymbolConfiguration(.init(pointSize: size, weight: weight))
@@ -1816,294 +1694,6 @@ final class PlaylistGlyphView: NSImageView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-}
-
-enum RowDragCardPlacement {
-    static func leadingEdge(sourceLeading: CGFloat, grabX: CGFloat, width: CGFloat) -> CGFloat {
-        let trailingMargin: CGFloat = 24
-        return max(sourceLeading, grabX - width + trailingMargin)
-    }
-}
-
-/// Where a row drag's other files sit: a square the size of the card's
-/// thumbnail each, in a column under it, in drag order. They draw nothing
-/// over Takes. Finder draws a file icon for each item when the pointer
-/// pauses over it, so each file needs a square of its own: row-shaped
-/// frames cropped the icons to strips, the versions an item row brings
-/// shared its frame and piled up, and rows that kept their own frames left
-/// a gap where a duplicate file had been dropped. Flipped coordinates.
-enum RowDragFileLayout {
-    /// From one square's top to the next. Finder scales the column so a
-    /// square becomes one of its icons and hangs the file's name, up to two
-    /// lines, below each: at its default 64 pt icons a file then takes
-    /// about 1.6 squares, and the row pitch (46 pt) ran each name into the
-    /// next icon.
-    static let pitch: CGFloat = 64
-
-    /// `icon` is the card's thumbnail square, the card's dragging frame.
-    static func frames(under icon: NSRect, count: Int) -> [NSRect] {
-        (0..<max(count, 0)).map { index in
-            icon.offsetBy(dx: 0, dy: CGFloat(index + 1) * pitch)
-        }
-    }
-}
-
-/// The drag image of a playlist row: an item-row-height card with the
-/// item row's look but no chevron or duration, so it stays narrow. Track
-/// and version rows make the same card: the thumbnail (stack, greyscale
-/// dimming, broken-heart badge and warning as on the item row) beside the
-/// title over the metadata line. A multi-row drag shows one card, the
-/// grabbed row's, with up to `maximumStackDepth` cards behind it. Drawn in
-/// Core Graphics because the row's thumbnail is layer content (and a Core
-/// Image filter) that a view snapshot doesn't capture.
-struct PlaylistDragCard {
-    var title: String
-    var metadata: String
-    var artwork: NSImage?
-    /// The item has several versions: the thumbnail's stacked edges.
-    var isStacked: Bool
-    var warning: Bool
-    var isRejected: Bool
-    var isDimmed: Bool
-    /// Cards stacked behind this one, for the other dragged rows.
-    var stackDepth = 0
-
-    /// Room around the card for its shadow.
-    static let shadowPadding: CGFloat = 10
-    static let maximumWidth: CGFloat = 240
-    /// Thumbnail inset from the card's leading edge, matching its top inset.
-    static let thumbnailX: CGFloat = 6
-    static let textPadding: CGFloat = 10
-    static let maximumStackDepth = 2
-    static let stack = CardStack(shrink: 1, step: 4)
-    static let height = PlaylistRowMetrics.itemHeight
-
-    private static var titleFont: NSFont { .systemFont(ofSize: 13, weight: .semibold) }
-    private static var metadataFont: NSFont { .systemFont(ofSize: 11) }
-    private static var textX: CGFloat { thumbnailX + PlaylistRowMetrics.thumbnailSide + PlaylistRowMetrics.gap }
-
-    /// Fits the title and metadata, within `maximum` and `maximumWidth`.
-    func width(maximum: CGFloat) -> CGFloat {
-        let textWidth = max(
-            Self.textWidth(title, font: Self.titleFont),
-            metadata.isEmpty ? 0 : Self.textWidth(metadata, font: Self.metadataFont)
-        )
-        return min(Self.textX + textWidth + Self.textPadding, Self.maximumWidth, maximum).rounded(.up)
-    }
-
-    /// The front card's top-left corner in the image, past the shadow
-    /// padding.
-    var cardOrigin: NSPoint {
-        NSPoint(x: Self.shadowPadding, y: Self.shadowPadding)
-    }
-
-    /// The key of the card component: the shadow, the cards behind and the
-    /// front card's fill, under the icon and label.
-    static let cardComponentKey = NSDraggingItem.ImageComponentKey("card")
-
-    /// The whole drag image: the card and the cards behind it, with room
-    /// for the shadow.
-    func imageSize(width: CGFloat) -> NSSize {
-        let extent = Self.stack.extent(depth: stackDepth)
-        return NSSize(
-            width: cardOrigin.x + width + extent + Self.shadowPadding,
-            height: cardOrigin.y + Self.height + extent + Self.shadowPadding
-        )
-    }
-
-    /// The thumbnail's square in the image (flipped): the tile with room
-    /// for its stack edges and badge, as in `PlaylistThumbnailView`.
-    var iconRect: NSRect {
-        NSRect(
-            origin: NSPoint(
-                x: cardOrigin.x + Self.thumbnailX,
-                y: cardOrigin.y + (Self.height - PlaylistRowMetrics.thumbnailSide) / 2
-            ),
-            size: PlaylistThumbnailView.size
-        )
-    }
-
-    /// The title and metadata's rect in the image (flipped).
-    func labelRect(width: CGFloat) -> NSRect {
-        NSRect(x: cardOrigin.x + Self.textX, y: cardOrigin.y, width: width - Self.textX - Self.textPadding, height: Self.height)
-    }
-
-    /// The drag image in three components, painted in order: the card
-    /// (`cardComponentKey`), the thumbnail as the icon and the title and
-    /// metadata as the label. A destination may restyle the parts: Finder
-    /// draws a file's icon in place of the item's image when the pointer
-    /// pauses over it. Drawn as one image, the whole card was the icon
-    /// component, and Finder cropped the file icon to the card's shape.
-    ///
-    /// The dragging item's frame is the thumbnail's square (`iconRect`)
-    /// alone, the same square every other file gets (`RowDragFileLayout`);
-    /// the card and label hang outside it, since AppKit doesn't clip
-    /// components. Finder scales each item's place from its frame when it
-    /// swaps in file icons, so a card-sized frame set the card's icon off
-    /// the column of the others.
-    ///
-    /// Component frames are in the dragging item's bounds with the origin
-    /// at the bottom left, as AppKit's own table rows give them, although
-    /// the outline is flipped.
-    func imageComponents(width: CGFloat, appearance: NSAppearance) -> [NSDraggingImageComponent] {
-        let size = imageSize(width: width)
-        let bounds = iconRect
-        func component(
-            _ key: NSDraggingItem.ImageComponentKey, _ rect: NSRect, draw: @escaping () -> Void
-        ) -> NSDraggingImageComponent {
-            let component = NSDraggingImageComponent(key: key)
-            component.frame = NSRect(
-                x: rect.minX - bounds.minX, y: bounds.maxY - rect.maxY, width: rect.width, height: rect.height
-            )
-            component.contents = NSImage(size: rect.size, flipped: true) { _ in
-                appearance.performAsCurrentDrawingAppearance(draw)
-                return true
-            }
-            return component
-        }
-        let card = NSRect(origin: cardOrigin, size: NSSize(width: width, height: Self.height))
-        let label = labelRect(width: width)
-        let side = PlaylistRowMetrics.thumbnailSide
-        return [
-            component(Self.cardComponentKey, NSRect(origin: .zero, size: size)) { self.drawCard(card) },
-            component(.icon, bounds) {
-                guard let context = NSGraphicsContext.current?.cgContext else { return }
-                self.drawThumbnail(
-                    tile: NSRect(x: 0, y: 0, width: side, height: side), artwork: self.artwork,
-                    isStacked: self.isStacked, warning: self.warning, isRejected: self.isRejected, in: context
-                )
-            },
-            component(.label, label) { self.drawLabel(in: NSRect(origin: .zero, size: label.size)) },
-        ]
-    }
-
-    private func drawCard(_ card: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let radius = PlaylistRowMetrics.highlightRadius
-        // One shadow under the stack and the card together.
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 8, color: PlaylistRowPalette.dragCardShadow.cgColor)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        let fills = [PlaylistRowPalette.dragCardStackNear, PlaylistRowPalette.dragCardStackFar]
-        let behind = Self.stack.rects(behind: card, depth: stackDepth).enumerated().map { index, rect in
-            (rect, fills[min(index, fills.count - 1)], Self.stack.cornerRadius(radius, behind: index + 1))
-        }
-        for (rect, fill, radius) in behind.reversed() + [(card, PlaylistRowPalette.dragCardFill, radius)] {
-            fill.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
-            border.lineWidth = 1
-            PlaylistRowPalette.dragCardBorder.setStroke()
-            border.stroke()
-        }
-        context.endTransparencyLayer()
-        context.restoreGState()
-    }
-
-    /// The title over the metadata line, centred in `textRect`.
-    private func drawLabel(in textRect: NSRect) {
-        let height = textRect.height
-        let style = PlaylistRowTextStyle.resolve(emphasized: false, nowPlaying: false, dimmed: isDimmed)
-        let titleFont = Self.titleFont
-        let titleHeight = Self.lineHeight(titleFont)
-        if metadata.isEmpty {
-            Self.drawText(title, font: titleFont, color: style.title, truncation: .byTruncatingMiddle,
-                          in: NSRect(x: textRect.minX, y: textRect.minY + (height - titleHeight) / 2, width: textRect.width, height: titleHeight))
-        } else {
-            let metadataHeight = Self.lineHeight(Self.metadataFont)
-            let top = textRect.minY + ((height - titleHeight - 1 - metadataHeight) / 2).rounded()
-            Self.drawText(title, font: titleFont, color: style.title, truncation: .byTruncatingMiddle,
-                          in: NSRect(x: textRect.minX, y: top, width: textRect.width, height: titleHeight))
-            Self.drawText(metadata, font: Self.metadataFont, color: style.detail, truncation: .byTruncatingTail,
-                          in: NSRect(x: textRect.minX, y: top + titleHeight + 1, width: textRect.width, height: metadataHeight))
-        }
-    }
-
-    /// The row thumbnail's layers, in the same geometry
-    /// (`PlaylistThumbnailView`): stack edges, then the tile, with the
-    /// badge's ring cut out of both.
-    private func drawThumbnail(
-        tile: NSRect, artwork: NSImage?, isStacked: Bool, warning: Bool, isRejected: Bool, in context: CGContext
-    ) {
-        typealias M = PlaylistRowMetrics
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        if isStacked {
-            let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
-            for (strip, color) in zip(strips, [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]) {
-                context.setFillColor(color.cgColor)
-                context.addPath(strip)
-                context.fillPath()
-            }
-        }
-        let tileShape = NSBezierPath(roundedRect: tile, xRadius: M.thumbnailRadius, yRadius: M.thumbnailRadius)
-        PlaylistRowPalette.thumbnailFill.setFill()
-        tileShape.fill()
-        if let image = PlaylistThumbnailView.tileImage(artwork: artwork, status: warning ? .warning("") : .none) {
-            let dims = isDimmed
-            context.saveGState()
-            tileShape.addClip()
-            if dims { context.setAlpha(PlaylistRowPalette.dimmedThumbnailOpacity) }
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
-            image.draw(in: tile, from: Self.aspectFillSource(image.size, in: tile.size),
-                       operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            if dims {
-                NSColor.gray.setFill()
-                tile.fill(using: .saturation)
-            }
-            context.endTransparencyLayer()
-            context.restoreGState()
-        }
-        if isRejected {
-            let badge = PlaylistThumbnailView.badgeFrame
-            // The badge frame is in the thumbnail view, whose tile is at
-            // `tileRect`.
-            let origin = CGPoint(x: tile.minX - PlaylistThumbnailView.tileRect.minX, y: tile.minY - PlaylistThumbnailView.tileRect.minY)
-            var transform = CGAffineTransform(translationX: origin.x, y: origin.y)
-            if let cutout = PlaylistThumbnailView.badgeCutout.copy(using: &transform) {
-                context.saveGState()
-                context.setBlendMode(.clear)
-                context.addPath(cutout)
-                context.fillPath()
-                context.restoreGState()
-            }
-            context.endTransparencyLayer()
-            RejectedMark.image(size: PlaylistThumbnailView.badgeSide).draw(in: badge.offsetBy(dx: origin.x, dy: origin.y))
-        } else {
-            context.endTransparencyLayer()
-        }
-        if warning, let glyph = PlaylistGlyph.warning(size: 16) {
-            let size = glyph.size
-            glyph.draw(in: NSRect(x: tile.midX - size.width / 2, y: tile.midY - size.height / 2, width: size.width, height: size.height),
-                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-    }
-
-    /// The centred source rect that fills `target` without distortion.
-    static func aspectFillSource(_ source: NSSize, in target: NSSize) -> NSRect {
-        guard source.width > 0, source.height > 0, target.width > 0, target.height > 0 else { return .zero }
-        let scale = max(target.width / source.width, target.height / source.height)
-        let width = target.width / scale, height = target.height / scale
-        return NSRect(x: (source.width - width) / 2, y: (source.height - height) / 2, width: width, height: height)
-    }
-
-    private static func attributes(font: NSFont, color: NSColor, truncation: NSLineBreakMode) -> [NSAttributedString.Key: Any] {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = truncation
-        return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-    }
-
-    private static func textWidth(_ text: String, font: NSFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
-
-    private static func lineHeight(_ font: NSFont) -> CGFloat {
-        ceil(font.ascender - font.descender + font.leading)
-    }
-
-    private static func drawText(_ text: String, font: NSFont, color: NSColor, truncation: NSLineBreakMode, in rect: NSRect) {
-        NSAttributedString(string: text, attributes: attributes(font: font, color: color, truncation: truncation))
-            .draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-    }
 }
 
 /// Item row, 46 pt (A2 §6): chevron slot, thumbnail, title over metadata, the
@@ -2523,6 +2113,26 @@ final class PlaylistThumbnailView: NSView {
         return RecordPlaceholder.thumbnail
     }
 
+    /// A dimmed tile's greyscale: the tile layer's filter, and the drag
+    /// card's (`desaturated`), so both grey the same way.
+    static func desaturationFilter() -> CIFilter? {
+        guard let filter = CIFilter(name: "CIColorControls") else { return nil }
+        filter.setDefaults()
+        filter.setValue(0, forKey: kCIInputSaturationKey)
+        return filter
+    }
+
+    /// `image` greyed as a dimmed tile shows it, for the drag card, which
+    /// draws in Core Graphics rather than through the tile's layer.
+    static func desaturated(_ image: NSImage) -> NSImage {
+        guard let filter = desaturationFilter(),
+              let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return image }
+        filter.setValue(CIImage(cgImage: source), forKey: kCIInputImageKey)
+        guard let output = filter.outputImage,
+              let grey = CIContext().createCGImage(output, from: output.extent) else { return image }
+        return NSImage(cgImage: grey, size: image.size)
+    }
+
     /// The image the tile is showing, for tests.
     var displayedImage: NSImage? { tile.contentsImage }
     private(set) var isDimmed = false
@@ -2635,8 +2245,7 @@ final class PlaylistThumbnailView: NSView {
         guard dimmed != isDimmed else { return }
         isDimmed = dimmed
         tile.alphaValue = dimmed ? PlaylistRowPalette.dimmedThumbnailOpacity : 1
-        tile.contentFilters = dimmed
-            ? [CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: 0])].compactMap { $0 } : []
+        tile.contentFilters = dimmed ? [Self.desaturationFilter()].compactMap { $0 } : []
     }
 }
 

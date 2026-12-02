@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import Takes
@@ -728,21 +729,178 @@ struct TrackDropHighlightTests {
     /// row's item stays even when it comes second.
     @Test @MainActor
     func playlistRowDragCarriesEachFileOnce() {
-        func row(_ file: String?) -> NSDraggingItem {
-            let item = NSPasteboardItem()
-            item.setString(UUID().uuidString, forType: PlaylistItemDrag.pasteboardType)
-            if let file { item.setString(URL(fileURLWithPath: file).absoluteString, forType: .fileURL) }
-            return NSDraggingItem(pasteboardWriter: item)
-        }
+        let row = RowDropFixture.draggingItem
         let itemRow = row("/a.wav"), versionA = row("/a.wav"), versionB = row("/b.wav")
         let missing = row(nil), otherMissing = row(nil)
         let rows = [itemRow, versionA, versionB, missing, otherMissing]
 
-        let kept = PlaylistOutlineController.removingDuplicateFiles(rows, keeping: nil)
+        let kept = PlaylistRowDrag.removingDuplicateFiles(rows, keeping: nil)
         #expect(kept.map(ObjectIdentifier.init) == [itemRow, versionB, missing, otherMissing].map(ObjectIdentifier.init))
 
-        let grabbedVersion = PlaylistOutlineController.removingDuplicateFiles(rows, keeping: versionA)
+        let grabbedVersion = PlaylistRowDrag.removingDuplicateFiles(rows, keeping: versionA)
         #expect(grabbedVersion.map(ObjectIdentifier.init) == [versionA, versionB, missing, otherMissing].map(ObjectIdentifier.init))
+    }
+
+    // MARK: Row drop resolution
+
+    /// For every set of rows a drag can carry and every proposal AppKit can
+    /// make, a drop resolves to a plan (the table never refuses its own
+    /// rows), and every plan other than `.noChange` changes the playlist.
+    @Test @MainActor
+    func playlistRowDropChangesThePlaylistUnlessItIsNoChange() throws {
+        let items = RowDropFixture.items()
+        let before = RowDropFixture.structure(items)
+        var outcomes: [Bool: Int] = [:]
+        for dragged in RowDropFixture.draggedSets(items) {
+            for proposal in RowDropFixture.proposals(items) {
+                let drop = PlaylistRowDrop.resolve(
+                    dragging: dragged, in: items, proposedRow: proposal.row, childIndex: proposal.childIndex,
+                    isExpanded: { _ in true }
+                )
+                let isNoChange = drop.plan == .noChange
+                outcomes[isNoChange, default: 0] += 1
+                #expect((drop.target == nil) == isNoChange)
+                guard !isNoChange else { continue }
+                let after = try RowDropFixture.apply(drop.plan, to: items)
+                #expect(after != before, "\(drop.plan) for \(dragged) at \(proposal)")
+            }
+        }
+        #expect(outcomes[true, default: 0] > 0 && outcomes[false, default: 0] > 0)
+    }
+
+    /// Drops that change nothing, including the two that used to refuse the
+    /// drag: versions on their own track's row, and a drag mixing tracks
+    /// and versions.
+    @Test @MainActor
+    func playlistRowDropsThatChangeNothing() {
+        let items = RowDropFixture.items()
+        let (a, b, c, d) = (items[0], items[1], items[2], items[3])
+        let onRow = NSOutlineViewDropOnItemIndex
+        func resolve(_ dragged: Set<PlaylistRowID>, _ row: PlaylistRowID?, _ index: Int) -> PlaylistRowDrop {
+            PlaylistRowDrop.resolve(dragging: dragged, in: items, proposedRow: row, childIndex: index, isExpanded: { _ in true })
+        }
+        // A track on its own row, just above or below itself, or on its
+        // own version rows.
+        #expect(resolve([.item(b.id)], .item(b.id), onRow) == .noChange)
+        #expect(resolve([.item(b.id)], nil, 1) == .noChange)
+        #expect(resolve([.item(b.id)], nil, 2) == .noChange)
+        #expect(resolve([.item(a.id)], .version(a.versions[1].id), onRow) == .noChange)
+        // Versions on their own track's row, on their own rows, or back
+        // between their neighbours.
+        let versions: Set<PlaylistRowID> = [.version(a.versions[1].id), .version(a.versions[2].id)]
+        #expect(resolve(versions, .item(a.id), onRow) == .noChange)
+        #expect(resolve(versions, .version(a.versions[1].id), onRow) == .noChange)
+        #expect(resolve(versions, .item(a.id), 1) == .noChange)
+        #expect(resolve(versions, .item(a.id), 3) == .noChange)
+        // A drag mixing tracks and versions drops nowhere.
+        #expect(resolve([.item(b.id), .version(c.versions[0].id)], .item(d.id), onRow) == .noChange)
+        #expect(resolve([.item(b.id), .version(c.versions[0].id)], nil, 0) == .noChange)
+
+        // The same drags elsewhere do something.
+        #expect(resolve([.item(b.id)], nil, 0).plan == .reorderItems([b.id, a.id, c.id, d.id]))
+        #expect(resolve(versions, .item(c.id), onRow) == PlaylistRowDrop(
+            plan: .moveVersions([a.versions[1].id, a.versions[2].id], to: c.id, before: nil),
+            target: .init(parent: c.id, childIndex: onRow)
+        ))
+        #expect(resolve(versions, .item(a.id), 0).plan == .moveVersions(
+            [a.versions[1].id, a.versions[2].id], to: a.id, before: a.versions[0].id
+        ))
+    }
+
+    /// A drag of the table's own rows validates as a move over every row
+    /// and between every pair, so AppKit never re-forms it or moves its
+    /// count badge. Validation alone changes nothing.
+    @MainActor
+    @Test
+    func playlistRowDragNeverValidatesAsNone() throws {
+        let items = RowDropFixture.items()
+        let fixture = try RowDropFixture.outline(items: items, expanded: [items[0].id, items[2].id])
+        let outline = fixture.outline, controller = fixture.controller
+        let rows = (0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? PlaylistNode }
+        #expect(rows.count == 9)
+        var proposals: [(item: PlaylistNode?, index: Int)] = (-1...items.count).map { (nil, $0) }
+        for node in rows {
+            proposals.append((node, NSOutlineViewDropOnItemIndex))
+            if outline.isItemExpanded(node) {
+                proposals += (0...outline.numberOfChildren(ofItem: node)).map { (node, $0) }
+            }
+        }
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.rowID, $0) })
+        func nodes(_ ids: [PlaylistRowID]) -> [PlaylistNode] { ids.compactMap { byID[$0] } }
+        let drags: [[PlaylistNode]] = [
+            nodes([.item(items[1].id)]),
+            nodes([.item(items[0].id), .item(items[2].id)]),
+            nodes([.version(items[0].versions[1].id), .version(items[0].versions[2].id)]),
+            nodes([.version(items[2].versions[0].id)]),
+            nodes([.item(items[1].id), .version(items[2].versions[0].id)]),
+        ]
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+        for dragged in drags {
+            controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: dragged)
+            for proposal in proposals {
+                let operation = controller.outlineView(
+                    outline, validateDrop: info, proposedItem: proposal.item, proposedChildIndex: proposal.index
+                )
+                #expect(operation == .move, "\(dragged.map(\.rowID)) at \(String(describing: proposal.item?.rowID)), \(proposal.index)")
+            }
+            controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: [])
+        }
+        #expect(RowDropFixture.structure(fixture.playlist.workspace.items) == RowDropFixture.structure(items))
+    }
+
+    /// A drop that changes nothing shows no feedback (no insertion line and
+    /// AppKit's feedback off, so no drop-on highlight), keeps the dragged
+    /// track collapsed, and is declined on release so AppKit slides the
+    /// card back. A drop on another track shows the drop-on highlight.
+    @MainActor
+    @Test
+    func playlistRowDropThatChangesNothingShowsNothingAndSlidesBack() throws {
+        let items = RowDropFixture.items()
+        // A collapsed; C expanded. Rows: A, B, C, c1, c2, D.
+        let fixture = try RowDropFixture.outline(items: items, expanded: [items[2].id])
+        let outline = fixture.outline, controller = fixture.controller
+        let a = try #require(outline.item(atRow: 0) as? PlaylistNode)
+        let b = try #require(outline.item(atRow: 1) as? PlaylistNode)
+        let info = PlaylistTestDraggingInfo(source: outline)
+        let session = NSDraggingSession()
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [a])
+
+        for (item, index) in [(a as PlaylistNode?, NSOutlineViewDropOnItemIndex), (nil, 0), (nil, 1)] {
+            #expect(controller.outlineView(outline, validateDrop: info, proposedItem: item, proposedChildIndex: index) == .move)
+            #expect(outline.dropInsertionLine == nil)
+            #expect(outline.draggingDestinationFeedbackStyle == .none)
+            #expect(!controller.outlineView(outline, acceptDrop: info, item: item, childIndex: index))
+        }
+        #expect(!controller.outlineView(outline, shouldExpandItem: a))
+        #expect(controller.outlineView(outline, shouldExpandItem: b))
+
+        #expect(controller.outlineView(outline, validateDrop: info, proposedItem: b, proposedChildIndex: NSOutlineViewDropOnItemIndex) == .move)
+        #expect(outline.dropInsertionLine == nil)
+        #expect(outline.draggingDestinationFeedbackStyle == .regular)
+
+        controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: [])
+        #expect(controller.outlineView(outline, shouldExpandItem: a))
+        #expect(outline.draggingDestinationFeedbackStyle == .regular)
+        #expect(RowDropFixture.structure(fixture.playlist.workspace.items) == RowDropFixture.structure(items))
+    }
+
+    /// Over the window outside its own list, a Takes row or lane drag
+    /// validates as a plain move and imports nothing; files from outside
+    /// import as a copy. `DropInfo` sees only registered types, so the
+    /// private ones are registered.
+    @Test
+    func windowDropDeclinesRowAndLaneDragsAsAMove() {
+        let rowDrag = WorkspaceDrop(hasFileURLs: true, hasInternalTypes: true)
+        #expect(rowDrag == .internalDrag)
+        #expect(rowDrag.validates && rowDrag.operation == .move && !rowDrag.importsFiles)
+        let files = WorkspaceDrop(hasFileURLs: true, hasInternalTypes: false)
+        #expect(files == .fileImport)
+        #expect(files.validates && files.operation == .copy && files.importsFiles)
+        #expect(!WorkspaceDrop(hasFileURLs: false, hasInternalTypes: false).validates)
+        for type in [UTType.fileURL, PlaylistItemDrag.type, TrackReorderDrag.contentType] {
+            #expect(WorkspaceDrop.registeredTypes.contains(type))
+        }
     }
 
     /// `NSImageView` registers for file drags even when it isn't editable.
@@ -819,6 +977,123 @@ struct TrackDropHighlightTests {
             #expect(!upper.intersects(lower))
         }
         #expect(RowDragFileLayout.frames(under: icon, count: 0).isEmpty)
+
+        // Laid out in drag order with the card skipped; a row without a
+        // file sits on the card's square.
+        let row = RowDropFixture.draggingItem
+        let card = row("/card.wav"), first = row("/1.wav"), fileless = row(nil), second = row("/2.wav")
+        PlaylistRowDrag.layOut([first, card, fileless, second], around: card, icon: icon)
+        #expect(first.draggingFrame == frames[0])
+        #expect(second.draggingFrame == frames[1])
+        #expect(fileless.draggingFrame == icon)
+        #expect(card.draggingFrame == .zero)
+    }
+}
+
+/// Four tracks for row drop tests: A with three versions, B with one, C
+/// with two, D with one.
+@MainActor
+private enum RowDropFixture {
+    struct Failed: Error {}
+
+    static func version(_ name: String) -> PlaylistVersion {
+        PlaylistVersion(
+            file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/\(name).wav")),
+            metadata: PlaylistMetadata(displayName: name)
+        )
+    }
+
+    static func items() -> [PlaylistItem] {
+        [
+            PlaylistItem(title: "A", versions: ["a1", "a2", "a3"].map(version)),
+            PlaylistItem(title: "B", versions: [version("b")]),
+            PlaylistItem(title: "C", versions: ["c1", "c2"].map(version)),
+            PlaylistItem(title: "D", versions: [version("d")]),
+        ]
+    }
+
+    /// The playlist's shape: each track's versions, in order.
+    static func structure(_ items: [PlaylistItem]) -> [[PlaylistVersion.ID]] {
+        items.map { $0.versions.map(\.id) }
+    }
+
+    /// Every proposal AppKit makes with every multi-version track expanded:
+    /// between tracks, on each track, between each expanded track's
+    /// versions, and on each version row.
+    static func proposals(_ items: [PlaylistItem]) -> [(row: PlaylistRowID?, childIndex: Int)] {
+        var result: [(row: PlaylistRowID?, childIndex: Int)] = (-1...items.count).map { (nil, $0) }
+        for item in items {
+            result.append((.item(item.id), NSOutlineViewDropOnItemIndex))
+            guard item.versions.count > 1 else { continue }
+            result += (0...item.versions.count).map { (.item(item.id), $0) }
+            result += item.versions.map { (.version($0.id), NSOutlineViewDropOnItemIndex) }
+        }
+        return result
+    }
+
+    /// Every set of rows a drag can carry: any tracks, any shown versions
+    /// (multi-version tracks' only), and some mixing the two.
+    static func draggedSets(_ items: [PlaylistItem]) -> [Set<PlaylistRowID>] {
+        func subsets(_ rows: [PlaylistRowID]) -> [Set<PlaylistRowID>] {
+            (1..<(1 << rows.count)).map { mask in
+                Set(rows.indices.filter { mask & (1 << $0) != 0 }.map { rows[$0] })
+            }
+        }
+        let tracks = items.map { PlaylistRowID.item($0.id) }
+        let versions = items.filter { $0.versions.count > 1 }.flatMap(\.versions).map { PlaylistRowID.version($0.id) }
+        let mixed: [Set<PlaylistRowID>] = [[tracks[0], versions[3]], [tracks[1], versions[0]]]
+        return subsets(tracks) + subsets(versions) + mixed
+    }
+
+    /// The playlist's shape after `plan`, applied through the same
+    /// operations a drop uses.
+    static func apply(_ plan: PlaylistRowDrop.Plan, to items: [PlaylistItem]) throws -> [[PlaylistVersion.ID]] {
+        var workspace = PlaylistWorkspace(items: items)
+        switch plan {
+        case .noChange:
+            break
+        case let .reorderItems(order):
+            try workspace.reorderItems(order)
+        case let .group(itemIDs, into: destination, before: anchor):
+            try workspace.groupItems(itemIDs, into: destination, before: anchor)
+        case let .moveVersions(versionIDs, to: destination, before: anchor):
+            try workspace.moveVersions(versionIDs, to: destination, before: anchor)
+        case let .separate(versionIDs, beforeItem: anchor):
+            let coordinator = PlaylistCoordinator(workspace: workspace)
+            guard coordinator.separateVersions(versionIDs, placement: .beforeItem(anchor), undoManager: nil) != nil else {
+                throw Failed()
+            }
+            workspace = coordinator.workspace
+        }
+        return structure(workspace.items)
+    }
+
+    /// A playlist table showing `items`, with `expanded` tracks open.
+    static func outline(
+        items: [PlaylistItem], expanded: Set<UUID>
+    ) throws -> (playlist: PlaylistCoordinator, controller: PlaylistOutlineController, outline: PlaylistNSOutlineView) {
+        let playlist = PlaylistCoordinator(workspace: PlaylistWorkspace(items: items))
+        let presentation = PlaylistPresentationState()
+        presentation.expanded = expanded
+        let controller = PlaylistOutlineController(
+            playlist: playlist, presentation: presentation, artworkStore: PlaylistArtworkStore()
+        )
+        let scroll = controller.makeScrollView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 360, height: 600)
+        guard let outline = scroll.documentView as? PlaylistNSOutlineView else { throw Failed() }
+        controller.update(
+            items: playlist.workspace.items, fileIssues: [:], currentItemID: nil, currentVersionID: nil,
+            isPlaying: false, isActive: true, moveRevision: 0, reduceMotion: true, metadataFields: []
+        )
+        return (playlist, controller, outline)
+    }
+
+    /// A row's dragging item, carrying `file` when given.
+    static func draggingItem(_ file: String?) -> NSDraggingItem {
+        let item = NSPasteboardItem()
+        item.setString(UUID().uuidString, forType: PlaylistItemDrag.pasteboardType)
+        if let file { item.setString(URL(fileURLWithPath: file).absoluteString, forType: .fileURL) }
+        return NSDraggingItem(pasteboardWriter: item)
     }
 }
 
