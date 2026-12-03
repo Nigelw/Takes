@@ -256,6 +256,7 @@ enum RowDragImage {
 
 /// A preview drawn above the window's contents without participating in hit testing.
 final class RowDragImageView: NSView {
+    private static let slideDuration: TimeInterval = 0.18
     private let image: NSImage
 
     init(frame: NSRect, image: NSImage) {
@@ -274,22 +275,27 @@ final class RowDragImageView: NSView {
     }
 
     func animateReturn(to origin: NSPoint, fadeAtEdge: Bool, onArrival: @escaping () -> Void = {}) {
-        let duration: TimeInterval = 0.18
         if fadeAtEdge {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = [1, 1, 0]
             fade.keyTimes = [0, 0.65, 1]
-            fade.duration = duration
+            fade.duration = Self.slideDuration
             fade.fillMode = .forwards
             fade.isRemovedOnCompletion = false
             layer?.add(fade, forKey: "cancelledDragFade")
         }
+        slide(to: origin) { [weak self] in
+            self?.removeFromSuperview()
+            onArrival()
+        }
+    }
+
+    func slide(to origin: NSPoint, onArrival: @escaping () -> Void) {
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
+            context.duration = Self.slideDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().setFrameOrigin(origin)
-        } completionHandler: { [weak self] in
-            self?.removeFromSuperview()
+        } completionHandler: {
             onArrival()
         }
     }

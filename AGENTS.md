@@ -764,9 +764,12 @@ These are here to prevent parallel implementations and subtle regressions:
   at pickup. The drag item has a square frame near the grab point for
   Finder's file icon. The drag source leaves the image in place as the
   pointer moves, to avoid cross-fades from reinstating it.
-  Neighboring lanes open a gap during reordering. After an accepted move,
-  the landing image moves from the release point to the slot. A drop on
-  the source slot is declined on release. AppKit carries a cancelled drag
+  Neighboring lanes open a gap during reordering. The lane list's AppKit
+  target registers the private reorder type and draws the landing image
+  before the native preview disappears. At drop commit the image slides
+  to the accepted slot. The live lane draws beneath it before the window
+  removes the snapshot. A drop on the source slot is declined on release.
+  AppKit carries a cancelled drag
   back to the source lane when it is still at its pickup position. If the
   lane moved, the window presents the replacement at the release point
   before the drag ends and animates it to the current position. It fades
@@ -937,8 +940,8 @@ these reintroduces the exact regressions it fixed):
 - `LoopingTests.swift`, `TimelineHeaderMarkerTests.swift`, and
   `TrackAlignerTests.swift`: their named subsystems.
 - `TrackDropHighlightTests.swift`: drop targeting, Compare's square Finder
-  frame, full-lane preview at the grab offset, and return after scrolling,
-  the playlist outline's
+  frame, full-lane preview at the grab offset, landing and return after
+  scrolling, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
   limit alerts for item and version row drops, import command routing,
   row drop resolution (every plan but `.noChange` changes the playlist,

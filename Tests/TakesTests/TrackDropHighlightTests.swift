@@ -90,6 +90,40 @@ struct TrackDropHighlightTests {
 
     @MainActor
     @Test
+    func successfulCompareDragLandsInTheScrolledLaneList() async throws {
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 200))
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        let scroll = NSScrollView(frame: host.bounds)
+        let laneList = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 600))
+        host.addSubview(scroll)
+        scroll.documentView = laneList
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 160))
+
+        let image = NSImage(size: NSSize(width: 360, height: CompareLaneLayout.laneStep))
+        let preview = LaneDragPreview(image: image, grab: NSPoint(x: 70, y: 11),
+                                      sourceBounds: NSRect(x: 0, y: 0, width: 150, height: 22))
+        let drop = CGPoint(x: 155, y: 320)
+        let slot = CGPoint(x: 0, y: 3 * CompareLaneLayout.laneStep)
+        let frames = try #require(preview.landingFrames(from: drop, to: slot, in: laneList))
+        let release = NSPoint(x: drop.x, y: laneList.bounds.height - drop.y)
+        let lane = NSRect(x: slot.x, y: laneList.bounds.height - slot.y - image.size.height,
+                          width: image.size.width, height: image.size.height)
+        #expect(frames.host === host)
+        #expect(frames.start == host.convert(preview.frame(at: release), from: laneList))
+        #expect(frames.destination == host.convert(lane, from: laneList))
+
+        let view = RowDragImageView(frame: frames.start, image: image)
+        host.addSubview(view)
+        await withCheckedContinuation { continuation in
+            view.slide(to: frames.destination.origin) { continuation.resume() }
+        }
+        #expect(view.frame == frames.destination)
+        #expect(view.superview === host)
+    }
+
+    @MainActor
+    @Test
     func cancelledCompareDragReturnsFromReleaseToTheScrolledSourceLane() throws {
         let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 200))
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

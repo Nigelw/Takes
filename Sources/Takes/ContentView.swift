@@ -598,7 +598,11 @@ private struct TrackListDropDelegate: DropDelegate {
     let isComparisonActive: () -> Bool
     let loadDroppedURLs: ([NSItemProvider]) -> Bool
     let reorderVersion: (UUID, UUID?) -> Bool
+    let preparePreview: (CGPoint, Int) -> Void
     let landPreview: (CGPoint, Int) -> Void
+    let discardPreview: () -> Void
+
+    var isReordering: Bool { isComparisonActive() && draggingID != nil }
 
     /// A reorder carries the file URL too (for dragging out of the window), so
     /// the marker type decides the kind, not the presence of a file URL.
@@ -618,7 +622,7 @@ private struct TrackListDropDelegate: DropDelegate {
     func dropEntered(info: DropInfo) {
         switch dropKind(info) {
         case .reorder:
-            updateGap(info: info)
+            updateGap(at: info.location)
         case .file:
             isImportTargeted = true
         case nil:
@@ -629,7 +633,7 @@ private struct TrackListDropDelegate: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? {
         switch dropKind(info) {
         case .reorder:
-            updateGap(info: info)
+            updateGap(at: info.location)
             return DropProposal(operation: .move)
         case .file:
             return DropProposal(operation: .copy)
@@ -640,6 +644,10 @@ private struct TrackListDropDelegate: DropDelegate {
 
     func dropExited(info: DropInfo) {
         isImportTargeted = false
+        closeGap()
+    }
+
+    func closeGap() {
         // The drag left the list (e.g. headed out of the window): close the gap so
         // the rows return to rest, but keep the row hidden so re-entering resumes
         // the reorder. The drag source's `endedAt` restores it if the drop lands
@@ -655,14 +663,21 @@ private struct TrackListDropDelegate: DropDelegate {
             guard dropKind(info) == .file else { return false }
             return loadDroppedURLs(info.itemProviders(for: [UTType.fileURL.identifier]))
         }
+        return performReorder(at: info.location)
+    }
+
+    func prepareReorder(at location: CGPoint) -> Bool {
+        guard let move = reorderDestination(at: location), move.destination != .noChange else { return false }
+        preparePreview(location, move.slot)
+        return true
+    }
+
+    func performReorder(at location: CGPoint) -> Bool {
         defer { targetIndex = nil }
         let tracks = controller.session.tracks
-        guard let draggingID, let sourceIndex = tracks.firstIndex(where: { $0.id == draggingID }) else {
-            return false
-        }
-        let slot = targetSlot(at: info.location.y)
+        guard let draggingID, let move = reorderDestination(at: location) else { return false }
         // The gap is open at the target. Commit without a second row move.
-        switch TrackReorderGeometry.destination(sourceIndex: sourceIndex, targetIndex: slot, count: tracks.count) {
+        switch move.destination {
         case .noChange:
             // Let AppKit's cancel animation carry the preview back to its source.
             return false
@@ -674,17 +689,26 @@ private struct TrackListDropDelegate: DropDelegate {
 
         revealingID = draggingID
         self.draggingID = nil
-        landPreview(info.location, slot)
+        landPreview(location, move.slot)
         return true
+    }
+
+    private func reorderDestination(at location: CGPoint)
+        -> (slot: Int, destination: TrackReorderGeometry.Destination)? {
+        let tracks = controller.session.tracks
+        guard isComparisonActive(), let draggingID,
+              let sourceIndex = tracks.firstIndex(where: { $0.id == draggingID }) else { return nil }
+        let slot = targetSlot(at: location.y)
+        return (slot, TrackReorderGeometry.destination(sourceIndex: sourceIndex, targetIndex: slot, count: tracks.count))
     }
 
     private func targetSlot(at y: CGFloat) -> Int {
         TrackReorderGeometry.slot(forContentY: y, rowStep: rowStep, count: controller.session.tracks.count)
     }
 
-    private func updateGap(info: DropInfo) {
-        guard draggingID != nil else { return }
-        let slot = targetSlot(at: info.location.y)
+    func updateGap(at location: CGPoint) {
+        guard isReordering else { return }
+        let slot = targetSlot(at: location.y)
         if targetIndex != slot {
             gapGeneration += 1
             targetIndex = slot
@@ -806,6 +830,19 @@ struct LaneDragPreview {
     /// Top-left origin in the flipped lane list, using the same mouse grab as AppKit.
     func origin(atDropLocation location: CGPoint) -> CGPoint {
         CGPoint(x: location.x + originOffset.x, y: location.y - originOffset.y - image.size.height)
+    }
+
+    @MainActor
+    func landingFrames(from location: CGPoint, to slot: CGPoint, in laneList: NSView)
+        -> (host: NSView, start: NSRect, destination: NSRect)? {
+        guard let host = laneList.window?.contentView else { return nil }
+        // SwiftUI measures the drop from the top of the list; the AppKit anchor measures from the bottom.
+        func frame(at origin: CGPoint) -> NSRect {
+            let rect = NSRect(x: origin.x, y: laneList.bounds.height - origin.y - image.size.height,
+                              width: image.size.width, height: image.size.height)
+            return host.convert(rect.offsetBy(dx: laneList.bounds.minX, dy: laneList.bounds.minY), from: laneList)
+        }
+        return (host, frame(at: origin(atDropLocation: location)), frame(at: slot))
     }
 
     @MainActor
@@ -1196,7 +1233,8 @@ struct ContentView: View {
     /// The native preview supplies the image and grab point for the landing or return.
     @State private var reorderDragPreview: LaneDragPreview?
     @State private var reorderDragPickupFrame: NSRect?
-    @State private var reorderLanding: LaneDropLanding?
+    @State private var laneDropAnchor = LaneReorderDropView()
+    @State private var reorderLanding: RowDragImageView?
     @State private var reorderReturningPreview: RowDragImageView?
     /// Kept hidden until the preview reaches the lane's position.
     @State private var reorderRevealingID: SessionTrack.ID?
@@ -1314,6 +1352,7 @@ struct ContentView: View {
                 waveformStore.sync(tracks: controller.session.tracks, context: controller.runtimeContext)
             }
             .onDisappear {
+                clearLandingLanePreview()
                 clearReturningLanePreview()
                 waveformStore.sync(tracks: [], context: nil)
                 mouseMonitor?.stop()
@@ -1465,6 +1504,25 @@ struct ContentView: View {
                     laneDivider
 
                     ScrollView(.vertical) {
+                        let dropTarget = TrackListDropDelegate(
+                            controller: controller,
+                            rowStep: laneStep,
+                            draggingID: $reorderDraggingID,
+                            targetIndex: $reorderTargetIndex,
+                            gapGeneration: $reorderGapGeneration,
+                            revealingID: $reorderRevealingID,
+                            isImportTargeted: $laneListIsDropTargeted,
+                            isComparisonActive: { isComparisonActive },
+                            loadDroppedURLs: importProviders,
+                            reorderVersion: { coordinator.reorderVersion($0, before: $1, undoManager: undoManager) },
+                            preparePreview: { location, slot in
+                                prepareLaneLanding(from: location, to: CGPoint(x: 0, y: CGFloat(slot) * laneStep))
+                            },
+                            landPreview: { location, slot in
+                                landDraggedLane(from: location, to: CGPoint(x: 0, y: CGFloat(slot) * laneStep))
+                            },
+                            discardPreview: clearLandingLanePreview
+                        )
                         ZStack(alignment: .topLeading) {
                             // Shared, zoom-varying lane window (window bounds +
                             // ticks), computed once for all lanes and pushed to
@@ -1519,20 +1577,10 @@ struct ContentView: View {
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: coordinator.rowMoveRevision)
                         }
                         .frame(width: proxy.size.width)
-                        .overlay(alignment: .topLeading) {
-                            // Start the landing after AppKit finishes showing the drag image.
-                            if reorderDragPreview == nil, let landing = reorderLanding {
-                                LaneDropLandingView(landing: landing) {
-                                    guard reorderLanding?.id == landing.id else { return }
-                                    reorderLanding = nil
-                                    reorderRevealingID = nil
-                                }
-                                .frame(width: landing.image.size.width, height: landing.image.size.height)
-                                .offset(x: landing.destination.x, y: landing.destination.y)
-                                .allowsHitTesting(false)
+                        .overlay {
+                            LaneDropAnchorView(view: laneDropAnchor, target: dropTarget)
+                                .allowsHitTesting(reorderDraggingID != nil)
                                 .accessibilityHidden(true)
-                                .id(landing.id)
-                            }
                         }
                         // Vertical visibility culling: track which row indices
                         // intersect the scroll viewport (± overscan) so
@@ -1564,28 +1612,7 @@ struct ContentView: View {
                         // shift, and lets the enclosing NSScrollView auto-scroll.
                         .onDrop(
                             of: TrackRowDropTarget.acceptedContentTypeIdentifiers,
-                            delegate: TrackListDropDelegate(
-                                controller: controller,
-                                rowStep: laneStep,
-                                draggingID: $reorderDraggingID,
-                                targetIndex: $reorderTargetIndex,
-                                gapGeneration: $reorderGapGeneration,
-                                revealingID: $reorderRevealingID,
-                                isImportTargeted: $laneListIsDropTargeted,
-                                isComparisonActive: { isComparisonActive },
-                                loadDroppedURLs: importProviders,
-                                reorderVersion: { coordinator.reorderVersion($0, before: $1, undoManager: undoManager) },
-                                landPreview: { location, slot in
-                                    guard !reduceMotion, let preview = reorderDragPreview else {
-                                        reorderRevealingID = nil
-                                        return
-                                    }
-                                    reorderLanding = LaneDropLanding(
-                                        image: preview.image, start: preview.origin(atDropLocation: location),
-                                        destination: CGPoint(x: 0, y: CGFloat(slot) * laneStep)
-                                    )
-                                }
-                            )
+                            delegate: dropTarget
                         )
                     }
                     .coordinateSpace(name: Self.trackScrollSpace)
@@ -1866,13 +1893,18 @@ struct ContentView: View {
             },
             onDragBegan: { source, preview in
                 clearReturningLanePreview()
-                reorderLanding = nil
+                clearLandingLanePreview()
                 reorderRevealingID = nil
                 reorderDraggingID = trackID
                 reorderDragPreview = preview
                 reorderDragPickupFrame = preview?.sourceFrameOnScreen(in: source)
+                laneDropAnchor.registerForDraggedTypes([
+                    NSPasteboard.PasteboardType(TrackReorderDrag.contentType.identifier)
+                ])
             },
             onDragEnded: { source, screenPoint, operation in
+                laneDropAnchor.unregisterDraggedTypes()
+                if operation.isEmpty { clearLandingLanePreview() }
                 let useNativeReturn = operation.isEmpty && reorderDraggingID == trackID
                     && returnDraggedLane(trackID, from: screenPoint, source: source)
                 reorderDragPreview = nil
@@ -1888,6 +1920,42 @@ struct ContentView: View {
                 laneDragImage(index: index, sessionTrack: sessionTrack, width: width, source: source)
             }
         )
+    }
+
+    private func prepareLaneLanding(from location: CGPoint, to slot: CGPoint) {
+        guard !reduceMotion, let preview = reorderDragPreview,
+              let frames = preview.landingFrames(from: location, to: slot, in: laneDropAnchor) else { return }
+        let view = RowDragImageView(frame: frames.start, image: preview.image)
+        clearLandingLanePreview()
+        reorderLanding = view
+        frames.host.addSubview(view, positioned: .above, relativeTo: nil)
+        // Paint the release frame while the native drag image is still present.
+        view.display()
+        CATransaction.flush()
+    }
+
+    private func landDraggedLane(from location: CGPoint, to slot: CGPoint) {
+        if reorderLanding == nil { prepareLaneLanding(from: location, to: slot) }
+        guard let view = reorderLanding, let preview = reorderDragPreview,
+              let frames = preview.landingFrames(from: location, to: slot, in: laneDropAnchor) else {
+            clearLandingLanePreview()
+            reorderRevealingID = nil
+            return
+        }
+        view.slide(to: frames.destination.origin) { [weak view] in
+            guard let view, reorderLanding === view else { return }
+            // Let the lane draw beneath the snapshot before removing it.
+            withAnimation(.linear(duration: 0.06), completionCriteria: .removed) {
+                reorderRevealingID = nil
+            } completion: {
+                if reorderLanding === view { clearLandingLanePreview() }
+            }
+        }
+    }
+
+    private func clearLandingLanePreview() {
+        reorderLanding?.removeFromSuperview()
+        reorderLanding = nil
     }
 
     /// Returns whether AppKit can animate the original image to the lane.
@@ -2391,44 +2459,68 @@ struct ContentView: View {
 
 }
 
-private struct LaneDropLanding: Identifiable {
-    let id = UUID()
-    let image: NSImage
-    let start: CGPoint
-    let destination: CGPoint
-}
+private struct LaneDropAnchorView: NSViewRepresentable {
+    let view: LaneReorderDropView
+    let target: TrackListDropDelegate
 
-private struct LaneDropLandingView: NSViewRepresentable {
-    let landing: LaneDropLanding
-    let onArrival: () -> Void
+    func makeNSView(context: Context) -> LaneReorderDropView { view }
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        let root = CALayer()
-        view.layer = root
-        view.wantsLayer = true
-
-        let image = CALayer()
-        image.anchorPoint = .zero
-        image.bounds = NSRect(origin: .zero, size: landing.image.size)
-        image.contents = landing.image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        root.addSublayer(image)
-
-        // The host is already at the destination. Animate from the release
-        // offset in AppKit coordinates on the layer's first display.
-        let slide = CABasicAnimation(keyPath: "position")
-        slide.fromValue = CGPoint(x: landing.start.x - landing.destination.x, y: landing.destination.y - landing.start.y)
-        slide.toValue = CGPoint.zero
-        slide.duration = 0.18
-        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock(onArrival)
-        image.add(slide, forKey: "dropLanding")
-        CATransaction.commit()
-        return view
+    func updateNSView(_ nsView: LaneReorderDropView, context: Context) {
+        nsView.target = target
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    static func dismantleNSView(_ nsView: LaneReorderDropView, coordinator: ()) {
+        nsView.unregisterDraggedTypes()
+        nsView.target = nil
+    }
+}
+
+/// AppKit offers preparation before it clears the native drag image.
+/// The existing SwiftUI target continues to handle file imports.
+private final class LaneReorderDropView: NSView {
+    var target: TrackListDropDelegate?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        target?.isReordering == true ? super.hitTest(point) : nil
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        updateGap(for: sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if let event = NSApp.currentEvent { _ = autoscroll(with: event) }
+        return updateGap(for: sender)
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        target?.closeGap()
+    }
+
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard target?.prepareReorder(at: dropLocation(for: sender)) == true else { return false }
+        sender.animatesToDestination = false
+        return true
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let target, target.performReorder(at: dropLocation(for: sender)) else {
+            target?.discardPreview()
+            return false
+        }
+        return true
+    }
+
+    private func updateGap(for sender: any NSDraggingInfo) -> NSDragOperation {
+        guard let target, target.isReordering else { return [] }
+        target.updateGap(at: dropLocation(for: sender))
+        return .move
+    }
+
+    private func dropLocation(for sender: any NSDraggingInfo) -> CGPoint {
+        let point = convert(sender.draggingLocation, from: nil)
+        return CGPoint(x: point.x - bounds.minX, y: bounds.maxY - point.y)
+    }
 }
 
 /// Where a lane sits during a reorder drag: hidden while it is lifted (the
