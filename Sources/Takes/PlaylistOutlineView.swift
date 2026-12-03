@@ -1491,7 +1491,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
         let (image, offset) = preview.compositedImage()
         let imageAtSource = NSRect(origin: rowFrame.origin, size: image.size).offsetBy(dx: offset.x, dy: offset.y)
         let start = preview.imageFrame(atIconOrigin: iconOrigin, imageSize: image.size, offset: offset)
-        let destination = PlaylistDragReturn.destination(row: rowFrame, image: imageAtSource, viewport: convert(clip.bounds, from: clip))
+        let destination = RowDragReturn.destination(row: rowFrame, image: imageAtSource, viewport: convert(clip.bounds, from: clip))
         let startInHost = host.convert(start, from: self)
         let destinationInHost = host.convert(destination.frame, from: self)
         // The window owns this image so it remains drawable after the
@@ -1499,23 +1499,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
         let view = RowDragImageView(frame: startInHost, image: image)
         host.addSubview(view, positioned: .above, relativeTo: nil)
         returningPreview = view
-        let duration: TimeInterval = 0.18
-        if destination.offscreen {
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [1, 1, 0]
-            fade.keyTimes = [0, 0.65, 1]
-            fade.duration = duration
-            fade.fillMode = .forwards
-            fade.isRemovedOnCompletion = false
-            view.layer?.add(fade, forKey: "cancelledDragFade")
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            view.animator().setFrameOrigin(destinationInHost.origin)
-        } completionHandler: { [weak view] in
-            view?.removeFromSuperview()
-        }
+        view.animateReturn(to: destinationInHost.origin, fadeAtEdge: destination.offscreen)
     }
 
     override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {

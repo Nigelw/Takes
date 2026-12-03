@@ -272,6 +272,27 @@ final class RowDragImageView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         image.draw(in: bounds)
     }
+
+    func animateReturn(to origin: NSPoint, fadeAtEdge: Bool, onArrival: @escaping () -> Void = {}) {
+        let duration: TimeInterval = 0.18
+        if fadeAtEdge {
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [1, 1, 0]
+            fade.keyTimes = [0, 0.65, 1]
+            fade.duration = duration
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer?.add(fade, forKey: "cancelledDragFade")
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().setFrameOrigin(origin)
+        } completionHandler: { [weak self] in
+            self?.removeFromSuperview()
+            onArrival()
+        }
+    }
 }
 
 /// AppKit lays out Finder's file icons from the dragging item's square.
@@ -389,7 +410,7 @@ struct PlaylistRowDragPreview {
 
 /// A cancelled preview travels toward the source in the scrolled document.
 /// If the source is outside the viewport, the visible part ends at that edge.
-enum PlaylistDragReturn {
+enum RowDragReturn {
     static func destination(row: NSRect, image: NSRect, viewport: NSRect) -> (frame: NSRect, offscreen: Bool) {
         if row.maxY <= viewport.minY {
             return (image.offsetBy(dx: 0, dy: viewport.minY - image.maxY), true)

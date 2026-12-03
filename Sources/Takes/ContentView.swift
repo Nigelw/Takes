@@ -664,7 +664,8 @@ private struct TrackListDropDelegate: DropDelegate {
         // The gap is open at the target. Commit without a second row move.
         switch TrackReorderGeometry.destination(sourceIndex: sourceIndex, targetIndex: slot, count: tracks.count) {
         case .noChange:
-            break
+            // Let AppKit's cancel animation carry the preview back to its source.
+            return false
         case .append:
             guard reorderVersion(draggingID, nil) else { return false }
         case .before(let destinationIndex):
@@ -725,13 +726,15 @@ struct LaneStripMenuActions {
 /// Covers the lane strip from its leading edge through the badge, title and
 /// format. The empty middle passes clicks through to the lane's seek and loop gestures.
 struct TrackRowDragSource: NSViewRepresentable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let fileURL: URL
     let trackID: SessionTrack.ID
     let toolTip: String?
     let menuActions: LaneStripMenuActions
     let onSelect: () -> Void
-    let onDragBegan: (LaneDragPreview?) -> Void
-    let onDragEnded: () -> Void
+    let onDragBegan: (NSView, LaneDragPreview?) -> Void
+    let onDragEnded: (NSView, NSPoint, NSDragOperation) -> Bool
     let makeDragImage: (NSView) -> NSImage?
 
     func makeNSView(context: Context) -> DragSourceNSView {
@@ -746,6 +749,7 @@ struct TrackRowDragSource: NSViewRepresentable {
         nsView.onSelect = onSelect
         nsView.onDragBegan = onDragBegan
         nsView.onDragEnded = onDragEnded
+        nsView.reduceMotion = reduceMotion
         nsView.makeDragImage = makeDragImage
     }
 }
@@ -755,6 +759,7 @@ struct LaneDragPreview {
     static let laneComponentKey = NSDraggingItem.ImageComponentKey("lanePreview")
 
     let image: NSImage
+    private let sourceFrame: NSRect
     private let originOffset: NSPoint
     private let icon: NSRect
     private let laneComponent: NSDraggingImageComponent
@@ -763,10 +768,13 @@ struct LaneDragPreview {
         self.image = image
         // The drag source starts at the lane's leading edge and is centred
         // vertically in its info strip. AppKit measures y from the bottom.
-        originOffset = NSPoint(
-            x: sourceBounds.minX - grab.x,
-            y: sourceBounds.midY + CompareLaneLayout.stripFrameHeight / 2 - image.size.height - grab.y
+        let sourceFrame = NSRect(
+            x: sourceBounds.minX,
+            y: sourceBounds.midY + CompareLaneLayout.stripFrameHeight / 2 - image.size.height,
+            width: image.size.width, height: image.size.height
         )
+        self.sourceFrame = sourceFrame
+        originOffset = NSPoint(x: sourceFrame.minX - grab.x, y: sourceFrame.minY - grab.y)
         // Keep Finder's square near the grab point within the lane snapshot.
         let side = min(Self.fileIconSide, image.size.width, image.size.height)
         let icon = NSRect(
@@ -799,6 +807,23 @@ struct LaneDragPreview {
     func origin(atDropLocation location: CGPoint) -> CGPoint {
         CGPoint(x: location.x + originOffset.x, y: location.y - originOffset.y - image.size.height)
     }
+
+    @MainActor
+    func sourceFrameOnScreen(in source: NSView) -> NSRect? {
+        source.window?.convertToScreen(source.convert(sourceFrame, to: nil))
+    }
+
+    @MainActor
+    func returnFrames(from screenPoint: NSPoint, source: NSView)
+        -> (host: NSView, start: NSRect, destination: NSRect, offscreen: Bool)? {
+        guard let window = source.window, let host = window.contentView else { return nil }
+        let start = host.convert(window.convertFromScreen(frame(at: screenPoint)), from: nil)
+        let lane = host.convert(sourceFrame, from: source)
+        let clip = source.enclosingScrollView?.contentView
+        let viewport = clip.map { host.convert($0.bounds, from: $0) } ?? host.bounds
+        let destination = RowDragReturn.destination(row: lane, image: lane, viewport: viewport)
+        return (host, start, destination.frame, destination.offscreen)
+    }
 }
 
 final class DragSourceNSView: NSView, NSDraggingSource {
@@ -806,8 +831,9 @@ final class DragSourceNSView: NSView, NSDraggingSource {
     var trackID: SessionTrack.ID?
     var menuActions: LaneStripMenuActions?
     var onSelect: (() -> Void)?
-    var onDragBegan: ((LaneDragPreview?) -> Void)?
-    var onDragEnded: (() -> Void)?
+    var onDragBegan: ((NSView, LaneDragPreview?) -> Void)?
+    var onDragEnded: ((NSView, NSPoint, NSDragOperation) -> Bool)?
+    var reduceMotion = false
     var makeDragImage: ((NSView) -> NSImage?)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -832,31 +858,33 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         return menu
     }
 
-    private var mouseDownPoint: NSPoint?
+    private var mouseDownEvent: NSEvent?
     private var isDragging = false
     private static let dragThreshold: CGFloat = 6
 
     override func mouseDown(with event: NSEvent) {
-        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        mouseDownEvent = event
         isDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard !isDragging, let start = mouseDownPoint else { return }
+        guard !isDragging, let mouseDownEvent else { return }
+        let grab = convert(mouseDownEvent.locationInWindow, from: nil)
         let point = convert(event.locationInWindow, from: nil)
-        guard abs(point.x - start.x) > Self.dragThreshold || abs(point.y - start.y) > Self.dragThreshold else {
+        guard abs(point.x - grab.x) > Self.dragThreshold || abs(point.y - grab.y) > Self.dragThreshold else {
             return
         }
         isDragging = true
-        beginDrag(with: event, grab: start, pointer: point)
+        // Anchor AppKit's return at the source frame before the drag threshold moved the cursor.
+        beginDrag(with: mouseDownEvent, grab: grab)
     }
 
     override func mouseUp(with event: NSEvent) {
         if !isDragging { onSelect?() }
-        mouseDownPoint = nil
+        mouseDownEvent = nil
     }
 
-    private func beginDrag(with event: NSEvent, grab: NSPoint, pointer: NSPoint) {
+    private func beginDrag(with event: NSEvent, grab: NSPoint) {
         guard let fileURL, let trackID else { return }
 
         let pasteboardItem = NSPasteboardItem()
@@ -872,19 +900,19 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         let preview: LaneDragPreview?
         if let image = makeDragImage?(self) {
             let lanePreview = LaneDragPreview(image: image, grab: grab, sourceBounds: bounds)
-            lanePreview.configure(draggingItem, at: pointer)
+            lanePreview.configure(draggingItem, at: grab)
             preview = lanePreview
         } else {
             let side = LaneDragPreview.fileIconSide
-            let icon = NSRect(x: pointer.x - side / 2, y: pointer.y - side / 2, width: side, height: side)
+            let icon = NSRect(x: grab.x - side / 2, y: grab.y - side / 2, width: side, height: side)
             draggingItem.setDraggingFrame(icon, contents: nil)
             preview = nil
         }
 
         // Keep the source image fixed throughout the drag. Replacing it during motion can trigger a cross-fade.
-        onDragBegan?(preview)
+        onDragBegan?(self, preview)
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
-        session.animatesToStartingPositionsOnCancelOrFail = false
+        session.animatesToStartingPositionsOnCancelOrFail = !reduceMotion && preview != nil
     }
 
     func draggingSession(
@@ -906,10 +934,10 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         endedAt screenPoint: NSPoint,
         operation: NSDragOperation
     ) {
-        // Reliable end-of-drag signal regardless of where the drop landed (a row,
-        // an external app, or nowhere): restore the row. An in-window reorder has
-        // already committed via the drop delegate's `performDrop`.
-        onDragEnded?()
+        // When scrolling moved the source, the window animates to its current position.
+        let useNativeReturn = onDragEnded?(self, screenPoint, operation) ?? false
+        session.animatesToStartingPositionsOnCancelOrFail = useNativeReturn
+        mouseDownEvent = nil
     }
 }
 
@@ -1165,10 +1193,12 @@ struct ContentView: View {
     /// Bumped only when the gap moves during a drag, so the offset animation fires
     /// on gap changes but not on the instant teardown at commit.
     @State private var reorderGapGeneration = 0
-    /// The native preview supplies the image and grab point for an in-list landing.
+    /// The native preview supplies the image and grab point for the landing or return.
     @State private var reorderDragPreview: LaneDragPreview?
+    @State private var reorderDragPickupFrame: NSRect?
     @State private var reorderLanding: LaneDropLanding?
-    /// Kept hidden until the landing preview reaches the row's new position.
+    @State private var reorderReturningPreview: RowDragImageView?
+    /// Kept hidden until the preview reaches the lane's position.
     @State private var reorderRevealingID: SessionTrack.ID?
     @State private var laneListIsDropTargeted = false
     @State private var focusedOffsetTrackID: SessionTrack.ID?
@@ -1284,6 +1314,7 @@ struct ContentView: View {
                 waveformStore.sync(tracks: controller.session.tracks, context: controller.runtimeContext)
             }
             .onDisappear {
+                clearReturningLanePreview()
                 waveformStore.sync(tracks: [], context: nil)
                 mouseMonitor?.stop()
             }
@@ -1833,24 +1864,62 @@ struct ContentView: View {
                     focusedOffsetTrackID = nil
                 }
             },
-            onDragBegan: { preview in
+            onDragBegan: { source, preview in
+                clearReturningLanePreview()
                 reorderLanding = nil
                 reorderRevealingID = nil
                 reorderDraggingID = trackID
                 reorderDragPreview = preview
+                reorderDragPickupFrame = preview?.sourceFrameOnScreen(in: source)
             },
-            onDragEnded: {
+            onDragEnded: { source, screenPoint, operation in
+                let useNativeReturn = operation.isEmpty && reorderDraggingID == trackID
+                    && returnDraggedLane(trackID, from: screenPoint, source: source)
                 reorderDragPreview = nil
+                reorderDragPickupFrame = nil
                 reorderDraggingID = nil
                 reorderTargetIndex = nil
-                if reorderLanding == nil {
+                if reorderLanding == nil, reorderReturningPreview == nil {
                     reorderRevealingID = nil
                 }
+                return useNativeReturn
             },
             makeDragImage: isDragPreview ? nil : { source in
                 laneDragImage(index: index, sessionTrack: sessionTrack, width: width, source: source)
             }
         )
+    }
+
+    /// Returns whether AppKit can animate the original image to the lane.
+    private func returnDraggedLane(_ trackID: SessionTrack.ID, from screenPoint: NSPoint, source: NSView) -> Bool {
+        guard !reduceMotion, isComparisonActive, reorderLanding == nil,
+              controller.session.tracks.contains(where: { $0.id == trackID }),
+              let preview = reorderDragPreview,
+              let frames = preview.returnFrames(from: screenPoint, source: source) else { return false }
+        if !frames.offscreen, let pickupFrame = reorderDragPickupFrame,
+           pickupFrame == preview.sourceFrameOnScreen(in: source) {
+            return true
+        }
+
+        // The window can draw the preview above controls outside the lane scroll view.
+        let view = RowDragImageView(frame: frames.start, image: preview.image)
+        frames.host.addSubview(view, positioned: .above, relativeTo: nil)
+        reorderReturningPreview = view
+        reorderRevealingID = trackID
+        // Present the replacement's first frame before AppKit removes its drag image.
+        view.display()
+        CATransaction.flush()
+        view.animateReturn(to: frames.destination.origin, fadeAtEdge: frames.offscreen) { [weak view] in
+            guard let view, reorderReturningPreview === view else { return }
+            reorderReturningPreview = nil
+            reorderRevealingID = nil
+        }
+        return false
+    }
+
+    private func clearReturningLanePreview() {
+        reorderReturningPreview?.removeFromSuperview()
+        reorderReturningPreview = nil
     }
 
     private func laneDragImage(index: Int, sessionTrack: SessionTrack, width: CGFloat, source: NSView) -> NSImage? {
@@ -3237,8 +3306,8 @@ private struct LaneStripView: View, Equatable {
     var onSelect: () -> Void
     var onSetOffsetMs: (Int) -> Void
     var onOffsetFocusChange: (Bool) -> Void
-    var onDragBegan: (LaneDragPreview?) -> Void
-    var onDragEnded: () -> Void
+    var onDragBegan: (NSView, LaneDragPreview?) -> Void
+    var onDragEnded: (NSView, NSPoint, NSDragOperation) -> Bool
     var makeDragImage: ((NSView) -> NSImage?)?
 
     /// Gap between the badge, title and format, and before the offset field.

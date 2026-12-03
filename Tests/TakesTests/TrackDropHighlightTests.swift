@@ -89,6 +89,46 @@ struct TrackDropHighlightTests {
     }
 
     @MainActor
+    @Test
+    func cancelledCompareDragReturnsFromReleaseToTheScrolledSourceLane() throws {
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 200))
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        let scroll = NSScrollView(frame: host.bounds)
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 600))
+        let source = NSView(frame: NSRect(x: 0, y: 270, width: 150, height: 22))
+        host.addSubview(scroll)
+        scroll.documentView = document
+        document.addSubview(source)
+
+        let image = NSImage(size: NSSize(width: 360, height: CompareLaneLayout.laneStep))
+        let grab = NSPoint(x: 70, y: 11)
+        let preview = LaneDragPreview(image: image, grab: grab, sourceBounds: source.bounds)
+        let release = NSPoint(x: 145, y: 175)
+        let screenPoint = window.convertPoint(toScreen: host.convert(release, to: nil))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 160))
+        let pickupFrame = try #require(preview.sourceFrameOnScreen(in: source))
+        let initial = try #require(preview.returnFrames(from: screenPoint, source: source))
+        #expect(initial.host === host)
+        #expect(initial.start == preview.frame(at: release))
+        #expect(initial.destination == host.convert(preview.frame(at: grab), from: source))
+        #expect(!initial.offscreen)
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        let scrolled = try #require(preview.returnFrames(from: screenPoint, source: source))
+        #expect(scrolled.start == initial.start)
+        #expect(scrolled.destination == initial.destination.offsetBy(dx: 0, dy: -40))
+        #expect(preview.sourceFrameOnScreen(in: source) == pickupFrame.offsetBy(dx: 0, dy: -40))
+        #expect(!scrolled.offscreen)
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 350))
+        let offscreen = try #require(preview.returnFrames(from: screenPoint, source: source))
+        #expect(offscreen.start == initial.start)
+        #expect(offscreen.destination.maxY == host.convert(scroll.contentView.bounds, from: scroll.contentView).minY)
+        #expect(offscreen.offscreen)
+    }
+
+    @MainActor
     @Test(arguments: [-1.0, 1.0])
     func playlistRowDragLimitsAutoscrollStep(direction: Double) async throws {
         let items = (0..<30).map { index in
@@ -1246,7 +1286,7 @@ struct TrackDropHighlightTests {
         for sourceY in [100.0, 480.0, 900.0] {
             let source = NSRect(x: 0, y: sourceY, width: 360, height: 46)
             let preview = source.insetBy(dx: -8, dy: -8)
-            let destination = PlaylistDragReturn.destination(row: source, image: preview, viewport: viewport)
+            let destination = RowDragReturn.destination(row: source, image: preview, viewport: viewport)
             #expect(destination.frame.size == preview.size)
             #expect(destination.frame.minX == preview.minX)
             if sourceY < viewport.minY {
