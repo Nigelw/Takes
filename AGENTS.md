@@ -760,7 +760,10 @@ These are here to prevent parallel implementations and subtle regressions:
   The full-size drag preview renders the same `TrackRowView` and
   `LaneStripView` at the lane's current width, with a static offset readout
   and the bottom divider. It keeps the pointer's original grab position.
-  AppKit carries the preview as one image in a frame the size of the lane.
+  AppKit draws the complete lane as a single custom image component set
+  at pickup. The drag item has a square frame near the grab point for
+  Finder's file icon. The drag source leaves the image in place as the
+  pointer moves, to avoid cross-fades from reinstating it.
   Neighboring lanes open a gap during reordering. An accepted drop records
   the release point and slot. When the native drag ends, the landing image
   moves between them before the lane reappears. The gap and landing animations
@@ -929,8 +932,8 @@ these reintroduces the exact regressions it fixed):
   finding.
 - `LoopingTests.swift`, `TimelineHeaderMarkerTests.swift`, and
   `TrackAlignerTests.swift`: their named subsystems.
-- `TrackDropHighlightTests.swift`: drop targeting, Compare's drag frame and
-  grab offset, the playlist outline's
+- `TrackDropHighlightTests.swift`: drop targeting, Compare's square Finder
+  frame and full-lane preview at the grab offset, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
   limit alerts for item and version row drops, import command routing,
   row drop resolution (every plan but `.noChange` changes the playlist,

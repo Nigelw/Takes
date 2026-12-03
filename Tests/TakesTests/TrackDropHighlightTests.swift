@@ -51,7 +51,7 @@ struct TrackDropHighlightTests {
 
     @MainActor
     @Test
-    func compareDragPreviewKeepsItsGrabOffset() {
+    func compareDragPreviewKeepsItsGrabOffset() throws {
         let bounds = NSRect(x: 0, y: 0, width: 340, height: 22)
         let image = NSImage(size: NSSize(width: 540, height: CompareLaneLayout.laneStep))
         let badge = NSPoint(x: 10, y: 11)
@@ -76,8 +76,16 @@ struct TrackDropHighlightTests {
         let nativeFrame = titlePreview.frame(at: CGPoint(x: dropLocation.x, y: listHeight - dropLocation.y))
         #expect(origin == CGPoint(x: nativeFrame.minX, y: listHeight - nativeFrame.maxY))
         let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
-        titlePreview.update(item, at: pointer)
-        #expect(item.draggingFrame == titlePreview.frame(at: pointer))
+        titlePreview.configure(item, at: pointer)
+        let iconFrame = item.draggingFrame
+        let components = try #require(item.imageComponents)
+        #expect(iconFrame.size == NSSize(width: 64, height: 64))
+        #expect(iconFrame.midX == pointer.x)
+        #expect(iconFrame.maxY == titlePreview.frame(at: pointer).maxY)
+        #expect(components.map(\.key) == [LaneDragPreview.laneComponentKey])
+        let laneComponent = try #require(components.first)
+        #expect(laneComponent.frame.offsetBy(dx: iconFrame.minX, dy: iconFrame.minY) == titlePreview.frame(at: pointer))
+        #expect((laneComponent.contents as? NSImage) === image)
     }
 
     @MainActor

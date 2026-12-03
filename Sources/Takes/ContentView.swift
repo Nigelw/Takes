@@ -751,8 +751,13 @@ struct TrackRowDragSource: NSViewRepresentable {
 }
 
 struct LaneDragPreview {
+    static let fileIconSide: CGFloat = 64
+    static let laneComponentKey = NSDraggingItem.ImageComponentKey("lanePreview")
+
     let image: NSImage
     private let originOffset: NSPoint
+    private let icon: NSRect
+    private let laneComponent: NSDraggingImageComponent
 
     init(image: NSImage, grab: NSPoint, sourceBounds: NSRect) {
         self.image = image
@@ -762,6 +767,19 @@ struct LaneDragPreview {
             x: sourceBounds.minX - grab.x,
             y: sourceBounds.midY + CompareLaneLayout.stripFrameHeight / 2 - image.size.height - grab.y
         )
+        // Keep Finder's square near the grab point within the lane snapshot.
+        let side = min(Self.fileIconSide, image.size.width, image.size.height)
+        let icon = NSRect(
+            x: min(max(-originOffset.x - side / 2, 0), image.size.width - side),
+            y: min(max(-originOffset.y - side / 2, 0), image.size.height - side),
+            width: side, height: side
+        )
+        self.icon = icon
+        // Finder uses the square item frame. A single custom component draws the lane.
+        let laneComponent = NSDraggingImageComponent(key: Self.laneComponentKey)
+        laneComponent.frame = NSRect(x: -icon.minX, y: -icon.minY, width: image.size.width, height: image.size.height)
+        laneComponent.contents = image
+        self.laneComponent = laneComponent
     }
 
     func frame(at pointer: NSPoint) -> NSRect {
@@ -771,8 +789,10 @@ struct LaneDragPreview {
         )
     }
 
-    func update(_ item: NSDraggingItem, at pointer: NSPoint) {
-        item.setDraggingFrame(frame(at: pointer), contents: image)
+    func configure(_ item: NSDraggingItem, at pointer: NSPoint) {
+        let row = frame(at: pointer)
+        item.draggingFrame = icon.offsetBy(dx: row.minX, dy: row.minY)
+        item.imageComponentsProvider = { [laneComponent] in [laneComponent] }
     }
 
     /// Top-left origin in the flipped lane list, using the same mouse grab as AppKit.
@@ -814,7 +834,6 @@ final class DragSourceNSView: NSView, NSDraggingSource {
 
     private var mouseDownPoint: NSPoint?
     private var isDragging = false
-    private var activeDragPreview: LaneDragPreview?
     private static let dragThreshold: CGFloat = 6
 
     override func mouseDown(with event: NSEvent) {
@@ -850,32 +869,22 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         )
 
         let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
+        let preview: LaneDragPreview?
         if let image = makeDragImage?(self) {
-            let preview = LaneDragPreview(image: image, grab: grab, sourceBounds: bounds)
-            preview.update(draggingItem, at: pointer)
-            activeDragPreview = preview
+            let lanePreview = LaneDragPreview(image: image, grab: grab, sourceBounds: bounds)
+            lanePreview.configure(draggingItem, at: pointer)
+            preview = lanePreview
         } else {
-            draggingItem.setDraggingFrame(NSRect(origin: pointer, size: .init(width: 1, height: 1)), contents: nil)
+            let side = LaneDragPreview.fileIconSide
+            let icon = NSRect(x: pointer.x - side / 2, y: pointer.y - side / 2, width: side, height: side)
+            draggingItem.setDraggingFrame(icon, contents: nil)
+            preview = nil
         }
 
-        onDragBegan?(activeDragPreview)
+        // Keep the source image fixed throughout the drag. Replacing it during motion can trigger a cross-fade.
+        onDragBegan?(preview)
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
-        session.draggingFormation = .none
         session.animatesToStartingPositionsOnCancelOrFail = false
-    }
-
-    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
-        // The in-window drop targets can replace the row with a smaller image.
-        guard let preview = activeDragPreview, window?.frame.contains(screenPoint) == true else { return }
-        let size = preview.image.size
-        session.enumerateDraggingItems(
-            options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]
-        ) { item, _, _ in
-            let frame = item.draggingFrame
-            if abs(frame.width - size.width) > 0.5 || abs(frame.height - size.height) > 0.5 {
-                preview.update(item, at: screenPoint)
-            }
-        }
     }
 
     func draggingSession(
@@ -900,7 +909,6 @@ final class DragSourceNSView: NSView, NSDraggingSource {
         // Reliable end-of-drag signal regardless of where the drop landed (a row,
         // an external app, or nowhere): restore the row. An in-window reorder has
         // already committed via the drop delegate's `performDrop`.
-        activeDragPreview = nil
         onDragEnded?()
     }
 }
