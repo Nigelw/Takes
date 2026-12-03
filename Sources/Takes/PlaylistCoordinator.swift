@@ -1042,6 +1042,36 @@ final class PlaylistCoordinator {
         }
     }
 
+    /// Commit the displayed lane order in the same event that closes the drag gap.
+    /// Save the relative version move separately so a shuffled display order stays transient.
+    @discardableResult
+    func reorderComparisonVersion(
+        _ versionID: PlaylistVersion.ID,
+        before destinationVersionID: PlaylistVersion.ID?,
+        undoManager: UndoManager? = nil
+    ) -> Bool {
+        guard let itemID = mode.itemID, runtimeContext?.itemID == itemID,
+              controller.runtimeContext == runtimeContext, pendingRuntimeRefreshTask == nil,
+              let item = workspace.items.first(where: { $0.id == itemID }) else { return false }
+        var displayedOrder = controller.session.tracks.map(\.id)
+        guard displayedOrder.count == item.versions.count,
+              Set(displayedOrder) == Set(item.versions.map(\.id)),
+              let sourceIndex = displayedOrder.firstIndex(of: versionID) else { return false }
+
+        displayedOrder.remove(at: sourceIndex)
+        let destinationIndex: Int
+        if let destinationVersionID {
+            guard let index = displayedOrder.firstIndex(of: destinationVersionID) else { return false }
+            destinationIndex = index
+        } else {
+            destinationIndex = displayedOrder.endIndex
+        }
+        displayedOrder.insert(versionID, at: destinationIndex)
+
+        return reorderVersion(versionID, before: destinationVersionID, undoManager: undoManager,
+                              displayedComparisonOrder: displayedOrder)
+    }
+
     /// Reorder a version within its item by stable ID. Passing nil places it at
     /// the end. The operation follows persisted version order and therefore
     /// cannot accidentally persist blind-listening runtime order.
@@ -1049,7 +1079,8 @@ final class PlaylistCoordinator {
     func reorderVersion(
         _ versionID: PlaylistVersion.ID,
         before destinationVersionID: PlaylistVersion.ID?,
-        undoManager: UndoManager? = nil
+        undoManager: UndoManager? = nil,
+        displayedComparisonOrder: [PlaylistVersion.ID]? = nil
     ) -> Bool {
         guard let item = workspace.items.first(where: { item in
             item.versions.contains(where: { $0.id == versionID })
@@ -1068,7 +1099,8 @@ final class PlaylistCoordinator {
         } else {
             destinationIndex = nil
         }
-        return mutateWorkspace(beforeAction: "Reorder Versions", undoManager: undoManager) {
+        return mutateWorkspace(beforeAction: "Reorder Versions", undoManager: undoManager,
+                               displayedComparisonOrder: displayedComparisonOrder) {
             try $0.moveVersion(
                 versionID,
                 from: item.id,

@@ -483,6 +483,34 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
+    @Test(arguments: [false, true])
+    func comparisonDragReordersTheLoadedLanesAtCommit(blind: Bool) async throws {
+        let urls = try ["drag-a.wav", "drag-b.wav", "drag-c.wav"].map { try makeTemporaryAudioFile(name: $0) }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        let versions = urls.map { makePlaylistVersion(url: $0, title: $0.lastPathComponent) }
+        let ids = versions.map(\.id)
+        let item = PlaylistItem(title: "Compare", versions: versions)
+        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [item]))
+        let controller = coordinator.controller
+        await coordinator.enterComparison(itemID: item.id)
+        if blind { controller.setBlindListeningMode(true) { Array($0.reversed()) } }
+        coordinator.seek(to: 1)
+        let context = try #require(coordinator.runtimeContext)
+        let activeVersion = controller.session.activeTrackID
+        let position = coordinator.snapshotForPersistence().listeningState?.filePosition
+        let displayed = controller.session.tracks.map(\.id)
+
+        #expect(coordinator.reorderComparisonVersion(displayed[0], before: displayed[2]))
+        #expect(controller.session.tracks.map(\.id) == [displayed[1], displayed[0], displayed[2]])
+        #expect(coordinator.workspace.items[0].versions.map(\.id) ==
+                (blind ? [ids[2], ids[0], ids[1]] : [ids[1], ids[0], ids[2]]))
+        #expect(coordinator.runtimeContext == context)
+        #expect(controller.runtimeContext == context)
+        #expect(controller.session.activeTrackID == activeVersion)
+        #expect(coordinator.snapshotForPersistence().listeningState?.filePosition == position)
+    }
+
+    @MainActor
     @Test func compareRemovesVersionsWithoutClearingTheSurvivingRuntime() async throws {
         let urls = try (0..<4).map { try makeTemporaryAudioFile(name: "compare-remove-\($0).wav", duration: 6) }
         defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }

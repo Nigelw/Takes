@@ -766,9 +766,11 @@ These are here to prevent parallel implementations and subtle regressions:
   pointer moves, to avoid cross-fades from reinstating it.
   Neighboring lanes open a gap during reordering. The lane list's AppKit
   target registers the private reorder type and draws the landing image
-  before the native preview disappears. At drop commit the image slides
-  to the accepted slot. The live lane draws beneath it before the window
-  removes the snapshot. A drop on the source slot is declined on release.
+  before the native preview disappears. The gap stays open until
+  `reorderComparisonVersion` moves the loaded lanes in place at commit.
+  The landing image slides to the accepted slot. The live lane draws
+  beneath it before the window removes the snapshot. A drop on the source
+  slot is declined on release.
   AppKit carries a cancelled drag
   back to the source lane when it is still at its pickup position. If the
   lane moved, the window presents the replacement at the release point

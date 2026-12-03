@@ -592,6 +592,7 @@ private struct TrackListDropDelegate: DropDelegate {
     let rowStep: CGFloat
     @Binding var draggingID: SessionTrack.ID?
     @Binding var targetIndex: Int?
+    @Binding var preparedSlot: Int?
     @Binding var gapGeneration: Int
     @Binding var revealingID: SessionTrack.ID?
     @Binding var isImportTargeted: Bool
@@ -652,7 +653,7 @@ private struct TrackListDropDelegate: DropDelegate {
         // the rows return to rest, but keep the row hidden so re-entering resumes
         // the reorder. The drag source's `endedAt` restores it if the drop lands
         // elsewhere.
-        guard targetIndex != nil else { return }
+        guard preparedSlot == nil, targetIndex != nil else { return }
         gapGeneration += 1
         targetIndex = nil
     }
@@ -668,12 +669,23 @@ private struct TrackListDropDelegate: DropDelegate {
 
     func prepareReorder(at location: CGPoint) -> Bool {
         guard let move = reorderDestination(at: location), move.destination != .noChange else { return false }
+        preparedSlot = move.slot
+        targetIndex = move.slot
         preparePreview(location, move.slot)
         return true
     }
 
     func performReorder(at location: CGPoint) -> Bool {
-        defer { targetIndex = nil }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        return withTransaction(transaction) { commitReorder(at: location) }
+    }
+
+    private func commitReorder(at location: CGPoint) -> Bool {
+        defer {
+            preparedSlot = nil
+            targetIndex = nil
+        }
         let tracks = controller.session.tracks
         guard let draggingID, let move = reorderDestination(at: location) else { return false }
         // The gap is open at the target. Commit without a second row move.
@@ -698,7 +710,7 @@ private struct TrackListDropDelegate: DropDelegate {
         let tracks = controller.session.tracks
         guard isComparisonActive(), let draggingID,
               let sourceIndex = tracks.firstIndex(where: { $0.id == draggingID }) else { return nil }
-        let slot = targetSlot(at: location.y)
+        let slot = preparedSlot ?? targetSlot(at: location.y)
         return (slot, TrackReorderGeometry.destination(sourceIndex: sourceIndex, targetIndex: slot, count: tracks.count))
     }
 
@@ -707,7 +719,7 @@ private struct TrackListDropDelegate: DropDelegate {
     }
 
     func updateGap(at location: CGPoint) {
-        guard isReordering else { return }
+        guard isReordering, preparedSlot == nil else { return }
         let slot = targetSlot(at: location.y)
         if targetIndex != slot {
             gapGeneration += 1
@@ -1227,6 +1239,8 @@ struct ContentView: View {
     @State private var reorderDraggingID: SessionTrack.ID?
     /// The slot the dragged row will land in, driving the gap the other rows open.
     @State private var reorderTargetIndex: Int?
+    /// Hold the released slot while AppKit finishes accepting the drop.
+    @State private var preparedReorderSlot: Int?
     /// Bumped only when the gap moves during a drag, so the offset animation fires
     /// on gap changes but not on the instant teardown at commit.
     @State private var reorderGapGeneration = 0
@@ -1509,12 +1523,13 @@ struct ContentView: View {
                             rowStep: laneStep,
                             draggingID: $reorderDraggingID,
                             targetIndex: $reorderTargetIndex,
+                            preparedSlot: $preparedReorderSlot,
                             gapGeneration: $reorderGapGeneration,
                             revealingID: $reorderRevealingID,
                             isImportTargeted: $laneListIsDropTargeted,
                             isComparisonActive: { isComparisonActive },
                             loadDroppedURLs: importProviders,
-                            reorderVersion: { coordinator.reorderVersion($0, before: $1, undoManager: undoManager) },
+                            reorderVersion: { coordinator.reorderComparisonVersion($0, before: $1, undoManager: undoManager) },
                             preparePreview: { location, slot in
                                 prepareLaneLanding(from: location, to: CGPoint(x: 0, y: CGFloat(slot) * laneStep))
                             },
@@ -1896,6 +1911,7 @@ struct ContentView: View {
                 clearLandingLanePreview()
                 reorderRevealingID = nil
                 reorderDraggingID = trackID
+                preparedReorderSlot = nil
                 reorderDragPreview = preview
                 reorderDragPickupFrame = preview?.sourceFrameOnScreen(in: source)
                 laneDropAnchor.registerForDraggedTypes([
@@ -1911,6 +1927,7 @@ struct ContentView: View {
                 reorderDragPickupFrame = nil
                 reorderDraggingID = nil
                 reorderTargetIndex = nil
+                preparedReorderSlot = nil
                 if reorderLanding == nil, reorderReturningPreview == nil {
                     reorderRevealingID = nil
                 }
