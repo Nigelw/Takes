@@ -285,7 +285,8 @@ Tests:
   short zigzag, larger sizes the long one, each starting with a straight
   drop from the notch; the horizontal gap at the notch is 1.25× the base
   gap and at the tip 0.45×; the halves never overlap and stay inside the
-  24-unit box at 12, 15, 16 and 32 pt. The Reject button's outline is
+  24-unit box at 12, 15, 16 and 32 pt. The badge ring ends in one point
+  below the split tip. The Reject button's outline is
   hollow, keeps its outer edge and draws the crack as a line from the
   inner heart's top centre to its bottom point.
 
@@ -359,10 +360,13 @@ refined", is on its Archive page.
     is `1.1 + 0.028 × size` px, so about 1.4 px at 12 pt. The gap is
     transparent and shows whatever is behind the glyph, the selection
     included.
-  - The badge ring is both halves widened by the ring width with mitred
-    joins (miter limit 1.5) and merged into one outline, so it is an even
-    offset that keeps the notch's V and a pointed tip and covers the
-    crack. It is cut out of the thumbnail, so the row (and its selection)
+  - The badge ring is the moved halves' outer outline closed into one
+    heart (`RejectedMark.gridSilhouette`: the gap is bridged where the
+    halves' edges, extended, meet at the tip and at the notch), widened by
+    the ring width with mitred joins. It is an even offset that ends in one
+    point below the split tip, keeps the notch's V and covers the crack.
+    Widening each half on its own bevelled each half's sharp corner at the
+    tip, so the ring ended in two points with a notch between them. It is cut out of the thumbnail, so the row (and its selection)
     shows around the badge and through the crack.
   - The Reject button's outline (`RejectedMark.templateImage(size:filled:)`
     with `filled: false`) is one heart, not two outlined halves. Its inner

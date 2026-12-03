@@ -423,7 +423,9 @@ These are here to prevent parallel implementations and subtle regressions:
   thumbnail goes greyscale at 45% (a Core Image filter on the tile layer),
   and a rejected track carries the 16 pt broken-heart badge at its
   artwork's bottom-right, its 2 pt heart-shaped ring
-  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`) cut out
+  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`: an
+  offset of the heart's silhouette, `gridSilhouette`, so it ends in one
+  point below the split tip) cut out
   of the tile and stack (`PlaylistCardsView`'s mask) so the row shows
   around it and through its crack. A version row's 34 pt mark column holds
   the speaker, the warning and the 12 pt heart, side by side.
@@ -835,7 +837,8 @@ these reintroduces the exact regressions it fixed):
   culling visuals (row text styles, the version mark column, the
   thumbnail's dimming and badge, the expanded now-playing split, the
   broken heart's geometry: turns per size, the gap at notch and tip,
-  halves that never overlap, and the Reject button's outline: one heart,
+  halves that never overlap, the badge ring ending in one point, and the
+  Reject button's outline: one heart,
   its crack running from the inner heart's top centre to its point),
   the beta update preference and Sparkle channel selection,
   persisted window visibility, compact heights, the artwork/player

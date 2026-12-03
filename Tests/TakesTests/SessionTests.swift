@@ -3185,6 +3185,18 @@ struct SessionTests {
     }
 
     @Test
+    func rejectedBadgeRingEndsInOnePointBelowTheSplitTip() {
+        let ring = RejectedMark.ringOutline(size: 16, ring: 2, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        let box = ring.boundingBox
+        #expect(abs((box.minX + box.maxX) / 2 - 8) < 0.01)
+        // Just above its lowest point only the centre is inside: a point, not
+        // the two halves' separate tips.
+        let y = box.maxY - 0.3
+        #expect(ring.contains(CGPoint(x: 8, y: y)))
+        #expect(!ring.contains(CGPoint(x: 7, y: y)) && !ring.contains(CGPoint(x: 9, y: y)))
+    }
+
+    @Test
     func rejectedMarkGapIsWidestAtTheNotchAndNarrowestAtTheTip() {
         for size in [CGFloat(12), 15, 16] {
             let separation = RejectedMark.separation(size: size)
