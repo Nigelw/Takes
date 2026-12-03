@@ -51,21 +51,66 @@ struct TrackDropHighlightTests {
 
     @MainActor
     @Test
-    func compareDragPreviewKeepsItsGrabOffset() {
+    func compareDragPreviewKeepsItsGrabOffset() throws {
         let bounds = NSRect(x: 0, y: 0, width: 340, height: 22)
-        let image = NSImage(size: NSSize(width: 368, height: 104))
+        let image = NSImage(size: NSSize(width: 540, height: CompareLaneLayout.laneStep))
         let badge = NSPoint(x: 10, y: 11)
         let title = NSPoint(x: 100, y: 15)
         let badgePreview = LaneDragPreview(image: image, grab: badge, sourceBounds: bounds)
         let titlePreview = LaneDragPreview(image: image, grab: title, sourceBounds: bounds)
         let initialFrame = badgePreview.frame(at: badge)
         #expect(initialFrame == titlePreview.frame(at: title))
-        #expect(initialFrame.minX + LaneDragPreview.shadowInsets.leading == bounds.minX)
-        #expect(initialFrame.minY + LaneDragPreview.shadowInsets.bottom + 23 == bounds.midY)
+        #expect(initialFrame.minX == bounds.minX)
+        #expect(initialFrame.maxY == bounds.midY + CompareLaneLayout.stripFrameHeight / 2)
+        #expect(initialFrame.size == image.size)
 
         let pointer = NSPoint(x: 150, y: 40)
         #expect(badgePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 140, dy: 29))
         #expect(titlePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 50, dy: 25))
+        let dropLocation = CGPoint(x: 150, y: 260)
+        let origin = titlePreview.origin(atDropLocation: dropLocation)
+        #expect(origin == CGPoint(x: 50, y: 251))
+        // Switching from the native preview to the landing image preserves
+        // both axes when the lane list's coordinates run down from its top.
+        let listHeight: CGFloat = 300
+        let nativeFrame = titlePreview.frame(at: CGPoint(x: dropLocation.x, y: listHeight - dropLocation.y))
+        #expect(origin == CGPoint(x: nativeFrame.minX, y: listHeight - nativeFrame.maxY))
+        let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
+        titlePreview.update(item, at: pointer)
+        let components = try #require(item.imageComponentsProvider?())
+        #expect(item.draggingFrame.size == NSSize(width: 64, height: 64))
+        #expect(components.map(\.key) == [.label, .icon])
+        #expect(components.last?.frame == NSRect(origin: .zero, size: item.draggingFrame.size))
+        let componentFrame = components.first?.frame.offsetBy(dx: item.draggingFrame.minX, dy: item.draggingFrame.minY)
+        #expect(componentFrame == titlePreview.frame(at: pointer))
+    }
+
+    @Test @MainActor
+    func compareDragMovesOneWindowPreviewUntilLanding() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = try #require(window.contentView)
+        let image = NSImage(size: NSSize(width: 300, height: CompareLaneLayout.laneStep))
+        let preview = LaneDragPreview(image: image, grab: .zero, sourceBounds: .zero)
+        let drag = LaneDragSession(preview: preview, window: window)
+        let point = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        drag.movePreview(to: point)
+        let view = try #require(host.subviews.first as? RowDragImageView)
+        let initialFrame = view.frame
+        drag.movePreview(to: NSPoint(x: point.x + 4, y: point.y + 8))
+        #expect(host.subviews.first === view)
+        #expect(view.frame == initialFrame.offsetBy(dx: 4, dy: 8))
+        #expect(view.alphaValue == 1)
+        #expect(view.hitTest(.zero) == nil)
+
+        drag.movePreview(to: NSPoint(x: window.frame.maxX + 1, y: point.y))
+        #expect(view.superview == nil)
+        drag.movePreview(to: point)
+        #expect(host.subviews.first is RowDragImageView)
+        drag.handOffPreview()
+        #expect(drag.hasHandedOff)
+        drag.movePreview(to: point)
+        #expect(host.subviews.isEmpty)
     }
 
     @MainActor
@@ -103,13 +148,19 @@ struct TrackDropHighlightTests {
         controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [row])
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect(outline.adjustScroll(proposed).minY == visible.minY + 30 * direction)
+        let maximumStep = PlaylistRowDragScroll.maximumStep(elapsed: 0.05, distanceFromEdge: 0)
+        #expect(outline.adjustScroll(proposed).minY == visible.minY + maximumStep * direction)
+        let speeds = [48.0, 36, 24, 12, 0].map {
+            PlaylistRowDragScroll.maximumStep(elapsed: 0.05, distanceFromEdge: $0)
+        }
+        #expect(zip(speeds, speeds.dropFirst()).allSatisfy { pair in pair.0 < pair.1 })
+        #expect(speeds[1] - speeds[0] < speeds[2] - speeds[1])
 
         let center = NotificationCenter.default
         center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         #expect(outline.adjustScroll(proposed) == baseline)
         center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        #expect(direction * (outline.adjustScroll(proposed).minY - visible.minY) <= 30)
+        #expect(direction * (outline.adjustScroll(proposed).minY - visible.minY) <= maximumStep)
 
         controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: [])
         #expect(outline.adjustScroll(proposed) == baseline)
@@ -223,6 +274,9 @@ struct TrackDropHighlightTests {
 
         #expect(controller.outlineView(outline, validateDrop: info, proposedItem: target, proposedChildIndex: insertion) == .move)
         let versionLine = try #require(outline.dropInsertionLine)
+        let targetRowView = try #require(outline.rowView(atRow: 0, makeIfNecessary: true) as? PlaylistRowView)
+        #expect(outline.insertionGroupTarget === target as? PlaylistNode)
+        #expect(targetRowView.isVersionInsertionParent)
         let versionRow = outline.rect(ofRow: min(insertion + 1, destination.versions.count))
         #expect(versionLine.frame.height == 8)
         #expect(versionLine.frame.minX + versionLine.frame.height / 2 == versionRow.minX + PlaylistRowMetrics.versionMarkCenterX)
@@ -230,6 +284,8 @@ struct TrackDropHighlightTests {
         #expect(controller.outlineView(outline, acceptDrop: info, item: target, childIndex: insertion))
         controller.outlineView(outline, draggingSession: session, endedAt: .zero, operation: .move)
         #expect(outline.dropInsertionLine == nil)
+        #expect(outline.insertionGroupTarget == nil)
+        #expect(!targetRowView.isVersionInsertionParent)
 
         var expected = destination.versions
         expected.insert(contentsOf: source.versions + single.versions, at: insertion)
@@ -1018,12 +1074,18 @@ struct TrackDropHighlightTests {
         let selection = try drawSamples(on: row) { row.drawSelection(in: row.bounds) }
         #expect(selection.fill.alphaComponent > 0)
         let groupedHover = try drawSamples(on: row) { row.drawDraggingDestinationFeedback(in: row.bounds) }
-        #expect(groupedHover.fill == selection.fill)
+        #expect(groupedHover.fill != selection.fill)
         #expect(groupedHover.outline.alphaComponent > 0)
         let singleRow = try #require(outline.rowView(atRow: 3, makeIfNecessary: true) as? PlaylistRowView)
         singleRow.draggingDestinationFeedbackStyle = .regular
         let singleHover = try drawSamples(on: singleRow) { singleRow.drawDraggingDestinationFeedback(in: singleRow.bounds) }
         #expect(groupedHover.outline == singleHover.outline)
+        #expect(groupedHover.fill == singleHover.fill)
+        row.isVersionInsertionParent = true
+        let insertion = try drawSamples(on: row) { row.drawBackground(in: row.bounds) }
+        #expect(insertion.fill == singleHover.fill)
+        #expect(insertion.outline == singleHover.outline)
+        row.isVersionInsertionParent = false
 
         let hoverRequestTime = CACurrentMediaTime()
         outline.expandItem(target)
@@ -1034,20 +1096,19 @@ struct TrackDropHighlightTests {
         let pulse = try #require(flash.animation(forKey: "dropHighlightFlash") as? CAKeyframeAnimation)
         #expect(pulse.beginTime - flash.convertTime(hoverRequestTime, from: nil) >= 0.6)
         #expect(pulse.calculationMode == .discrete)
-        #expect(flash.opacity == 1)
-        #expect(pulse.values as? [Int] == [0, 1, 0, 1])
+        #expect(flash.opacity == 0)
+        #expect(pulse.values as? [Int] == [1, 0, 1, 0])
         #expect(pulse.duration == 0.32)
         let blinkBackground = try drawSamples(on: row) {
             if initiallySelected { row.drawSelection(in: row.bounds) }
             row.drawDraggingDestinationFeedback(in: row.bounds)
         }
-        #expect(blinkBackground.fill.alphaComponent == 0)
+        #expect(blinkBackground.fill.alphaComponent > 0)
         #expect(blinkBackground.outline == groupedHover.outline)
         let flashPath = try #require(flash.path)
         #expect(flashPath.boundingBox.minX == PlaylistRowMetrics.highlightRect(in: row.bounds).minX + 2)
         row.effectiveAppearance.performAsCurrentDrawingAppearance {
-            let selection: NSColor = row.isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
-            #expect(flash.fillColor == selection.cgColor)
+            #expect(flash.fillColor == NSColor.selectedContentBackgroundColor.withAlphaComponent(0.55).cgColor)
         }
 
         if !staysOverTarget {
@@ -1111,36 +1172,203 @@ struct TrackDropHighlightTests {
         #expect(PlaylistGlyphView().registeredDraggedTypes.isEmpty)
     }
 
-    /// The card is three components so Finder can put a file icon in the
-    /// thumbnail's square. The dragging item is that square alone, like
-    /// every other file's; the card and label hang outside it, at their
-    /// flipped rects given with the origin at the square's bottom left.
     @Test @MainActor
-    func playlistDragCardSplitsIntoCardIconAndLabel() {
-        var card = PlaylistDragCard(
-            title: "Song", metadata: "Artist", artwork: nil,
-            isStacked: true, warning: false, isRejected: true, isDimmed: true
-        )
-        card.stackDepth = 2
-        let width: CGFloat = 180
-        let size = card.imageSize(width: width)
-        let components = card.imageComponents(width: width, appearance: NSAppearance(named: .aqua)!)
-        #expect(components.map(\.key) == [PlaylistDragCard.cardComponentKey, .icon, .label])
-
-        let icon = card.iconRect
-        #expect(icon.size == PlaylistThumbnailView.size)
-        #expect(icon.width == icon.height)
-        #expect(components[1].frame == NSRect(origin: .zero, size: icon.size))
-        #expect(components[0].frame == NSRect(x: -icon.minX, y: icon.maxY - size.height, width: size.width, height: size.height))
-
-        let label = card.labelRect(width: width)
-        #expect(components[2].frame == NSRect(
-            x: label.minX - icon.minX, y: icon.maxY - label.maxY, width: label.width, height: label.height
-        ))
-        #expect(label.minX >= icon.maxX)
-        for component in components {
-            #expect((component.contents as? NSImage)?.size == component.frame.size)
+    func playlistDragPreviewKeepsRowDimensionsAroundFinderIcon() {
+        for height in [PlaylistRowMetrics.itemHeight, PlaylistRowMetrics.versionHeight] {
+            let size = NSSize(width: 540, height: height)
+            let row = NSImage(size: size)
+            let iconSize = PlaylistThumbnailView.size
+            let icon = NSRect(x: 36, y: 7, width: iconSize.width, height: iconSize.height)
+            let appearance = NSAppearance(named: .aqua)!
+            let components = PlaylistRowDragPreview.imageComponents(row: row, icon: icon, appearance: appearance)
+            #expect(components.map(\.key) == [.label, .icon])
+            #expect(components[0].frame == NSRect(
+                x: -icon.minX, y: icon.maxY - height, width: size.width, height: height
+            ))
+            #expect(components[1].frame == NSRect(origin: .zero, size: iconSize))
+            for additionalRowCount in [1, 2, 5, 20] {
+                let stacked = PlaylistRowDragPreview.imageComponents(
+                    row: row, icon: icon, additionalRowCount: additionalRowCount, appearance: appearance
+                )
+                #expect(stacked.map(\.key) == [PlaylistRowDragPreview.stackComponentKey, .label, .icon])
+                #expect(Array(stacked.dropFirst()).map(\.frame) == components.map(\.frame))
+                let extent = CGFloat(min(additionalRowCount * 3, 24))
+                let padding = PlaylistRowDragPreview.stackShadowPadding
+                #expect(stacked[0].frame.height == height + extent + 2 * padding)
+                #expect(stacked[0].frame.minY == components[0].frame.minY - extent - padding)
+            }
+            for component in components {
+                #expect((component.contents as? NSImage)?.size == component.frame.size)
+            }
         }
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func unselectedPlaylistDragPreviewHasAnOpaqueSurface(dark: Bool) throws {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        let row = NSImage(size: NSSize(width: 180, height: 46))
+        let icon = NSRect(x: 30, y: 5, width: 38, height: 38)
+        let components = PlaylistRowDragPreview.imageComponents(
+            row: row, icon: icon, appearance: appearance, opaqueBackground: true
+        )
+        let body = try #require(components.first?.contents as? NSImage)
+        let tiff = try #require(body.tiffRepresentation)
+        let bitmap = try #require(NSBitmapImageRep(data: tiff))
+        let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB))
+        #expect(center.alphaComponent > 0.95)
+        #expect(dark ? center.brightnessComponent < 0.4 : center.brightnessComponent > 0.8)
+    }
+
+    @Test @MainActor
+    func playlistDragKeepsSelectedRowsInactiveEvenAtTheInsertionParent() throws {
+        let row = PlaylistRowView()
+        let cell = PlaylistItemCellView()
+        row.addSubview(cell)
+        cell.configure(.init(
+            title: "Group", metadata: "Artist", duration: "3:00", hasVersions: true, isExpanded: true,
+            nowPlaying: nil, warning: nil, isDimmed: false, thumbnail: nil
+        ))
+        let title = try #require(cell.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Group" })
+
+        row.isSelected = true
+        row.isPlaylistDragActive = true
+        row.isEmphasized = true
+        cell.backgroundStyle = .emphasized
+        #expect(row.interiorBackgroundStyle == .normal)
+        #expect(title.textColor == PlaylistRowTextStyle.resolve(emphasized: false, nowPlaying: false, dimmed: false).title)
+
+        row.isVersionInsertionParent = true
+        cell.backgroundStyle = .normal
+        #expect(row.interiorBackgroundStyle == .normal)
+        #expect(title.textColor == PlaylistRowTextStyle.resolve(emphasized: false, nowPlaying: false, dimmed: false).title)
+
+        row.isVersionInsertionParent = false
+        #expect(row.interiorBackgroundStyle == .normal)
+        #expect(title.textColor == PlaylistRowTextStyle.resolve(emphasized: false, nowPlaying: false, dimmed: false).title)
+    }
+
+    @Test @MainActor
+    func playlistDragClearsAndSuppressesRowHover() throws {
+        let row = PlaylistRowView()
+        let entered = try #require(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        row.mouseEntered(with: entered)
+        #expect(row.isHovered)
+        row.isPlaylistDragActive = true
+        #expect(!row.isHovered)
+        row.mouseEntered(with: entered)
+        #expect(!row.isHovered)
+        row.isPlaylistDragActive = false
+        row.mouseEntered(with: entered)
+        #expect(row.isHovered)
+    }
+
+    @Test
+    func playlistCancelledDragHeadsTowardTheOffscreenSource() {
+        let viewport = NSRect(x: 0, y: 400, width: 360, height: 220)
+        for sourceY in [100.0, 480.0, 900.0] {
+            let source = NSRect(x: 0, y: sourceY, width: 360, height: 46)
+            let preview = source.insetBy(dx: -8, dy: -8)
+            let destination = PlaylistDragReturn.destination(row: source, image: preview, viewport: viewport)
+            #expect(destination.frame.size == preview.size)
+            #expect(destination.frame.minX == preview.minX)
+            if sourceY < viewport.minY {
+                #expect(destination.offscreen && destination.frame.maxY == viewport.minY)
+            } else if sourceY > viewport.maxY {
+                #expect(destination.offscreen && destination.frame.minY == viewport.maxY)
+            } else {
+                #expect(!destination.offscreen && destination.frame == preview)
+            }
+        }
+    }
+
+    @Test @MainActor
+    func playlistDragOfSelectedGroupAndVersionsKeepsTheGrabbedVersionInFront() throws {
+        let group = RowDropFixture.items()[2]
+        let fixture = try RowDropFixture.outline(items: [group], expanded: [group.id])
+        let outline = fixture.outline
+        let window = NSWindow(contentRect: fixture.scroll.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = fixture.scroll
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+
+        let nodes = try (0...2).map { row in try #require(outline.item(atRow: row) as? PlaylistNode) }
+        outline.selectRowIndexes(IndexSet(0...2), byExtendingSelection: false)
+        _ = outline.rowView(atRow: 1, makeIfNecessary: true)
+        let rows = zip(nodes, ["/one.wav", "/one.wav", "/two.wav"]).map { node, file in
+            let pasteboard = NSPasteboardItem()
+            pasteboard.setString((node.itemID ?? node.versionID)!.uuidString, forType: PlaylistItemDrag.pasteboardType)
+            pasteboard.setString(URL(fileURLWithPath: file).absoluteString, forType: .fileURL)
+            return NSDraggingItem(pasteboardWriter: pasteboard)
+        }
+
+        let sourceFrame = outline.rect(ofRow: 1)
+        let grab = NSPoint(x: 150, y: sourceFrame.midY)
+        let pointer = NSPoint(x: grab.x + 6, y: grab.y + 9)
+        let drag = fixture.controller.draggingItems(for: rows, pointer: pointer, grabbed: grab)
+        let preview = try #require(drag.preview)
+        #expect(drag.items.count == 2)
+        #expect(drag.items.first === rows[1])
+        #expect(preview.source === nodes[1])
+        #expect(preview.components[0].frame.height == sourceFrame.height + 3 + 2 * PlaylistRowDragPreview.stackShadowPadding)
+        #expect(drag.items[0].draggingFrame == preview.icon.offsetBy(dx: sourceFrame.minX + 6, dy: sourceFrame.minY + 9))
+        let (returnImage, offset) = preview.compositedImage()
+        let returnFrame = preview.imageFrame(atIconOrigin: drag.items[0].draggingFrame.origin,
+                                             imageSize: returnImage.size, offset: offset)
+        #expect(returnFrame.origin == NSPoint(x: sourceFrame.minX + 6 + offset.x, y: sourceFrame.minY + 9 + offset.y))
+        #expect(returnImage.size.height >= preview.components[0].frame.height)
+    }
+
+    @Test @MainActor
+    func playlistDragSnapshotIncludesLayerBackedArtwork() throws {
+        let items = RowDropFixture.items()
+        let fixture = try RowDropFixture.outline(items: items, expanded: [items[0].id])
+        let outline = fixture.outline
+        let window = NSWindow(contentRect: fixture.scroll.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = fixture.scroll
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        let row = try #require(outline.rowView(atRow: 0, makeIfNecessary: true) as? PlaylistRowView)
+        let cell = try #require(outline.view(atColumn: 0, row: 0, makeIfNecessary: true) as? PlaylistItemCellView)
+        let redTile = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor.systemRed.setFill()
+            rect.fill()
+            return true
+        }
+        cell.configure(.init(
+            title: "Song", metadata: "Artist", duration: "3:00", hasVersions: true, isExpanded: true,
+            nowPlaying: nil, warning: nil, isDimmed: false, thumbnail: redTile
+        ))
+
+        let snapshot = try #require(row.dragImage())
+        #expect(snapshot.size == row.bounds.size)
+        let bitmap = try #require(snapshot.representations.first as? NSBitmapImageRep)
+        let artwork = try #require(bitmap.colorAt(
+            x: Int((PlaylistRowMetrics.thumbnailX + 12) * CGFloat(bitmap.pixelsWide) / snapshot.size.width),
+            y: bitmap.pixelsHigh / 2
+        )?.usingColorSpace(.deviceRGB))
+        #expect(artwork.alphaComponent > 0.9)
+        #expect(artwork.redComponent > artwork.greenComponent + 0.3)
+
+        cell.configure(.init(
+            title: "Song", metadata: "Artist", duration: "3:00", hasVersions: true, isExpanded: true,
+            nowPlaying: nil, warning: nil, isDimmed: true, isRejected: true, thumbnail: redTile
+        ))
+        let dimmedBitmap = try #require(row.dragImage()?.representations.first as? NSBitmapImageRep)
+        let dimmedArtwork = try #require(dimmedBitmap.colorAt(
+            x: Int((PlaylistRowMetrics.thumbnailX + 12) * CGFloat(bitmap.pixelsWide) / snapshot.size.width),
+            y: bitmap.pixelsHigh / 2
+        )?.usingColorSpace(.deviceRGB))
+        #expect(dimmedArtwork.alphaComponent > 0.3)
+        #expect(abs(dimmedArtwork.redComponent - dimmedArtwork.greenComponent) < 0.05)
+
+        let version = try #require(outline.rowView(atRow: 1, makeIfNecessary: true) as? PlaylistRowView)
+        #expect(version.dragImage()?.size == version.bounds.size)
+        #expect(version.bounds.height == PlaylistRowMetrics.versionHeight)
     }
 
     /// Each file other than the card's gets its own square the size of the

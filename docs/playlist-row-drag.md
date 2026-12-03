@@ -2,7 +2,7 @@
 
 How dragging playlist rows works, and the AppKit and Finder behaviour it
 depends on. The code is in `Sources/Takes/PlaylistRowDrag.swift` (drop
-resolution, drag state, the card and the file layout) and
+resolution, drag state, the preview and the file layout) and
 `PlaylistOutlineView.swift` (the table's data source and delegate callbacks,
 `PlaylistNSOutlineView.beginDraggingSession` and `showDropFeedback`, and
 `PlaylistRowView`'s drawing). The window's drop target is `WorkspaceDrop` in
@@ -28,41 +28,37 @@ of their own) and carries files out to Finder or another app.
 
 ## What a drag shows
 
-- One card for the grabbed row (`PlaylistDragCard`): the item row's
-  thumbnail, title and metadata, without the chevron or duration, at most
-  240 pt wide. Track and version rows make the same card. With more rows
-  dragged, up to two cards stack below and right of it (`CardStack`, the
-  grouped thumbnail's rule). The other rows' items carry no image.
-- The card is drawn in Core Graphics, because a view snapshot misses the
-  thumbnail's layer content and Core Image filter. It shares the row
-  thumbnail's geometry, colours, badge cutout and greyscale filter
-  (`PlaylistThumbnailView.desaturationFilter`).
-- A version's own artwork may not be decoded yet (rows load key versions
-  only). The drag requests it ahead of the visible rows and redraws the card
-  when it arrives (`refreshDragCard`).
-- The dragged rows stay in place at 30% (`PlaylistRowView.isDragSource`),
-  with no selection or hover background and unselected text.
+- The grabbed track or version row is captured at its laid-out width and
+  height before it dims. The preview includes the row's selection, artwork,
+  labels, controls and marks as displayed at pickup. An unselected row has
+  a nearly opaque surface behind those contents. For multiple tracks or
+  versions, the stack uses the original backing-card shades and a shared
+  soft shadow. The backing cards have no rims. The deduplicated payload
+  determines the stack and badge, and cards sit closer together for large
+  selections.
+- The grabbed row leads the drag from the start, including a version that
+  shares its file with a selected parent. The outline leaves the session's
+  preview in place when AppKit asks the destination to update its images.
+- The preview keeps the pointer's original position within the row. The
+  source rows stay in place at 30% (`PlaylistRowView.isDragSource`), with
+  unselected text and their selection and hover backgrounds hidden. On
+  cancellation, the window animates from the release point toward the row's
+  current position and fades at the viewport edge if the row is offscreen.
+  The return respects Reduce Motion. Selected rows keep their inactive
+  appearance, and rows under the pointer suppress hover until the drag ends.
 
 ### Finder
 
-Finder draws a file icon in place of each dragging item's image when the
-pointer rests over it, placing each icon by scaling from its item's frame.
-To keep those icons readable:
+Finder places its file icons using the dragging items' frames. The
+grabbed row uses a square in the artwork column as its dragging frame.
+`PlaylistRowDragPreview` draws that square as the `.icon` component and
+the rest of the snapshot as `.label`, extending outside the square.
 
-- The card is three image components: the card itself
-  (`PlaylistDragCard.cardComponentKey`), the thumbnail square as `.icon`, and
-  the text as `.label`. As one image, the whole card was the icon and
-  Finder's file icon was cropped to the card's shape.
-- The card's dragging frame is the thumbnail square alone; the card and
-  label hang outside it. A card-sized frame put the card's file icon out of
-  line with the others.
 - Every other file gets an image-less square of the same size in a column
-  under the card, 64 pt apart (`RowDragFileLayout`, laid out by
-  `PlaylistRowDrag.layOut`). At Finder's default 64 pt icons, that leaves
-  room for two-line names. Without it, the icons piled up, left gaps or
-  strayed from the column.
-- The card is the session's `draggingLeaderIndex`, since the pointer may
-  be over its title rather than its frame.
+  under the grabbed row's square, 64 pt apart (`RowDragFileLayout`). At
+  Finder's default 64 pt icon size, that leaves room for two-line names.
+- The grabbed row leads the drag (`draggingLeaderIndex`), so the pointer
+  can stay on its title or duration outside the square.
 
 ## The count badge
 
@@ -78,7 +74,7 @@ takes four rules:
    rows where the order stays the same, of versions on their own track's
    row, or of a drag that mixes tracks and versions. It validates as a move,
    keeps AppKit's proposed target, shows no feedback and is declined on
-   release, which makes AppKit slide the card back.
+   release, which makes AppKit slide the preview back.
 2. **The window's drop target never refuses them.** `WorkspaceDrop`
    registers the private row and lane types (`DropInfo` sees only registered
    types), validates those drags as a move, which shows the plain pointer,
@@ -102,18 +98,18 @@ that refuses row drags and brings the badge movement back.
 - **Hidden**, for `.noChange`: AppKit's feedback style is `.none` and there
   is no insertion line.
 - **On a row**, for grouping into a track or moving versions onto it: the
-  style is `.regular`, and `PlaylistRowView` draws the same ring around a
-  group’s selection fill or a single track’s tinted fill. The row draws
-  this feedback only while the style isn't `.none`.
+  style is `.regular`. `PlaylistRowView` draws a purple ring and tinted
+  fill for both groups and single tracks.
 - **Insertion**, between rows: the style is `.none` and the table draws its
   own line (`PlaylistDropInsertionLine`), starting at the selection inset
   between tracks and with its circle centred in the mark column between
-  versions. The bottom edge of an expanded parent row inserts before its
-  first version. The gap after its last version still accepts track reordering.
+  versions. A version insertion also highlights its parent with the
+  same purple ring and fill. The bottom edge of an expanded parent row
+  inserts before its first version. The gap after its last version still accepts track reordering.
 
 After AppKit's hover delay, a collapsed target track pauses for another
-650 ms, then blinks its selection fill off and back on twice over 320 ms
-before opening. The ring stays visible through both blinks. Leaving the
+650 ms, then flashes the selection color twice over the purple fill
+during a 320 ms pulse before opening. The ring stays visible. Leaving the
 target or releasing the drag before the second flash finishes cancels the
 pending expansion. A dragged track that starts collapsed stays collapsed
 (`outlineView(_:shouldExpandItem:)`).
@@ -138,19 +134,34 @@ This design relies on the following, observed on macOS 15:
 
 A macOS or Finder update can change any of them.
 
+## Autoscroll
+
+AppKit chooses the scroll zone and direction. `PlaylistRowDragScroll`
+eases the speed as the pointer moves toward the viewport edge and caps the
+step by elapsed time. Trackpad and wheel scrolling bypass the cap.
+
 ## Checking by hand
 
-Unit tests cover drop resolution, validation and the card's geometry, but
+Unit tests cover drop resolution, validation and the preview's geometry, but
 they can't drive AppKit's drag loop. After changing drag code, check:
 
+- Drag an item and a version row from their titles and durations. Check that
+  each preview keeps its source width, height, and contents. Drag multiple
+  selected tracks, then multiple selected versions, and check that both
+  previews show the stack. Select an expanded group and both versions,
+  then grab its first version. Check that the two-card preview stays
+  under the pointer and matches the badge.
 - Drag a grouped track over its own row, then just above and below it. The
-  badge doesn't move, nothing highlights, and releasing slides the card
+  badge doesn't move, nothing highlights, and releasing slides the preview
   back.
 - Rest over the dragged track's row for two seconds while it is collapsed.
   It stays collapsed.
 - Rest over another collapsed group. Its highlight flashes twice before
   the versions appear. Move to the lower edge of the parent row and check that
-  the insertion line sits directly under it.
+  the insertion line sits directly under it and the parent stays highlighted.
+- Scroll with a row drag until the source goes offscreen, then cancel. Check
+  that hover stays off while scrolling and the preview travels from the
+  release point toward the source and fades at the viewport edge.
 - Drop a track between tracks or a version between siblings. Check that
   the dragged rows pass above other rows.
 - Drag two versions over their own track's row. The badge doesn't move.

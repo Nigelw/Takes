@@ -1,8 +1,7 @@
 import AppKit
-import CoreImage
 
 // Playlist row drags: where a drop lands (`PlaylistRowDrop`), the drag in
-// flight (`PlaylistRowDrag`), and what it shows (`PlaylistDragCard`,
+// flight (`PlaylistRowDrag`), and what it shows (`PlaylistRowDragPreview`,
 // `RowDragFileLayout`, `PlaylistDropInsertionLine`). The table's own
 // callbacks live in `PlaylistOutlineController`; the design and the AppKit
 // and Finder behaviour it works around are in docs/playlist-row-drag.md.
@@ -16,7 +15,7 @@ import CoreImage
 /// never refuses it. Over a destination that refuses a drag, AppKit
 /// re-forms the drag and moves its count badge, so a drop that would change
 /// nothing is `.noChange`, validated as a move with no feedback and
-/// declined on release, which slides the card back.
+/// declined on release, which slides the preview back.
 struct PlaylistRowDrop: Equatable {
     enum Plan: Equatable {
         /// Leaves the playlist as it is: a drop on a dragged row, between
@@ -145,29 +144,10 @@ struct PlaylistRowDrop: Equatable {
 
 // MARK: - Drag source
 
-/// A playlist row drag in flight from the table: the rows it carries and
-/// the card it shows.
+/// The rows AppKit reports for an in-flight drag. In-app drops read these
+/// rows directly.
 struct PlaylistRowDrag {
-    /// The grabbed row's card (`PlaylistDragCard`), kept so artwork decoded
-    /// mid-drag can replace the placeholder.
-    struct Card {
-        /// The grabbed row's item or version ID.
-        let id: UUID
-        var card: PlaylistDragCard
-        let width: CGFloat
-        /// The card's thumbnail square, its dragging frame, in the
-        /// outline's coordinates.
-        let icon: NSRect
-        /// Artwork not decoded when the drag began: possibly a version's,
-        /// which no row shows.
-        var pendingArtwork: (id: UUID, url: URL)?
-    }
-
-    /// The dragged rows, as AppKit reports them. In-app drops read these,
-    /// never the pasteboard.
     var nodes: [PlaylistNode] = []
-    var card: Card?
-    weak var session: NSDraggingSession?
 
     var rowIDs: Set<PlaylistRowID> { Set(nodes.map(\.rowID)) }
 
@@ -184,24 +164,24 @@ struct PlaylistRowDrag {
             .flatMap(UUID.init(uuidString:))
     }
 
-    /// Drops dragging items whose file an earlier one (or `card`, which
+    /// Drops dragging items whose file an earlier one (or `leader`, which
     /// always stays) already carries. AppKit's count badge counts dragging
     /// items, so a track dragged with its key version's row would otherwise
     /// count that file twice. Rows without a file all stay.
-    static func removingDuplicateFiles(_ items: [NSDraggingItem], keeping card: NSDraggingItem?) -> [NSDraggingItem] {
+    static func removingDuplicateFiles(_ items: [NSDraggingItem], keeping leader: NSDraggingItem?) -> [NSDraggingItem] {
         var claimed = Set<String>()
-        if let card, let url = file(of: card) { claimed.insert(url) }
+        if let leader, let url = file(of: leader) { claimed.insert(url) }
         return items.filter { item in
-            guard item !== card, let url = file(of: item) else { return true }
+            guard item !== leader, let url = file(of: item) else { return true }
             return claimed.insert(url).inserted
         }
     }
 
-    /// Places every dragging item but the card, none with an image: each
-    /// file in its own square under the card (`RowDragFileLayout`), and rows
-    /// without a file on the card's square. `icon` is the card's frame.
-    static func layOut(_ items: [NSDraggingItem], around card: NSDraggingItem, icon: NSRect) {
-        let others = items.filter { $0 !== card }
+    /// Places every dragging item but the leader, none with an image: each
+    /// file in its own square under the leader (`RowDragFileLayout`), and rows
+    /// without a file on the leader's square. `icon` is the leader's frame.
+    static func layOut(_ items: [NSDraggingItem], around leader: NSDraggingItem, icon: NSRect) {
+        let others = items.filter { $0 !== leader }
         let files = others.filter { file(of: $0) != nil }
         for (item, frame) in zip(files, RowDragFileLayout.frames(under: icon, count: files.count)) {
             item.setDraggingFrame(frame, contents: nil)
@@ -214,15 +194,8 @@ struct PlaylistRowDrag {
 
 // MARK: - Drag image
 
-enum RowDragCardPlacement {
-    static func leadingEdge(sourceLeading: CGFloat, grabX: CGFloat, width: CGFloat) -> CGFloat {
-        let trailingMargin: CGFloat = 24
-        return max(sourceLeading, grabX - width + trailingMargin)
-    }
-}
-
-/// Where a row drag's other files sit: a square the size of the card's
-/// thumbnail each, in a column under it, in drag order. They draw nothing
+/// Where a row drag's other files sit: a square the size of the leader's
+/// icon each, in a column under it, in drag order. They draw nothing
 /// over Takes. Finder draws a file icon for each item when the pointer
 /// pauses over it, so each file needs a square of its own: row-shaped
 /// frames cropped the icons to strips, the versions an item row brings
@@ -236,7 +209,7 @@ enum RowDragFileLayout {
     /// next icon.
     static let pitch: CGFloat = 64
 
-    /// `icon` is the card's thumbnail square, the card's dragging frame.
+    /// `icon` is the leader's square dragging frame.
     static func frames(under icon: NSRect, count: Int) -> [NSRect] {
         (0..<max(count, 0)).map { index in
             icon.offsetBy(dx: 0, dy: CGFloat(index + 1) * pitch)
@@ -244,264 +217,198 @@ enum RowDragFileLayout {
     }
 }
 
-/// The drag image of a playlist row: an item-row-height card with the
-/// item row's look but no chevron or duration, so it stays narrow. Track
-/// and version rows make the same card: the thumbnail (stack, greyscale
-/// dimming, broken-heart badge and warning as on the item row) beside the
-/// title over the metadata line. A multi-row drag shows one card, the
-/// grabbed row's, with up to `maximumStackDepth` cards behind it. Drawn in
-/// Core Graphics because the row's thumbnail is layer content (and a Core
-/// Image filter) that a view snapshot doesn't capture; it shares the row's
-/// geometry, colours, badge cutout and greyscale filter.
-struct PlaylistDragCard {
-    var title: String
-    var metadata: String
-    var artwork: NSImage?
-    /// The item has several versions: the thumbnail's stacked edges.
-    var isStacked: Bool
-    var warning: Bool
-    var isRejected: Bool
-    var isDimmed: Bool
-    /// Cards stacked behind this one, for the other dragged rows.
-    var stackDepth = 0
-
-    /// Room around the card for its shadow.
-    static let shadowPadding: CGFloat = 10
-    static let maximumWidth: CGFloat = 240
-    /// Thumbnail inset from the card's leading edge, matching its top inset.
-    static let thumbnailX: CGFloat = 6
-    static let textPadding: CGFloat = 10
-    static let maximumStackDepth = 2
-    static let stack = CardStack(shrink: 1, step: 4)
-    static let height = PlaylistRowMetrics.itemHeight
-
-    private static var titleFont: NSFont { .systemFont(ofSize: 13, weight: .semibold) }
-    private static var metadataFont: NSFont { .systemFont(ofSize: 11) }
-    private static var textX: CGFloat { thumbnailX + PlaylistRowMetrics.thumbnailSide + PlaylistRowMetrics.gap }
-
-    /// Fits the title and metadata, within `maximum` and `maximumWidth`.
-    func width(maximum: CGFloat) -> CGFloat {
-        let textWidth = max(
-            Self.textWidth(title, font: Self.titleFont),
-            metadata.isEmpty ? 0 : Self.textWidth(metadata, font: Self.metadataFont)
-        )
-        return min(Self.textX + textWidth + Self.textPadding, Self.maximumWidth, maximum).rounded(.up)
-    }
-
-    /// The front card's top-left corner in the image, past the shadow
-    /// padding.
-    var cardOrigin: NSPoint {
-        NSPoint(x: Self.shadowPadding, y: Self.shadowPadding)
-    }
-
-    /// The key of the card component: the shadow, the cards behind and the
-    /// front card's fill, under the icon and label.
-    static let cardComponentKey = NSDraggingItem.ImageComponentKey("card")
-
-    /// The whole drag image: the card and the cards behind it, with room
-    /// for the shadow.
-    func imageSize(width: CGFloat) -> NSSize {
-        let extent = Self.stack.extent(depth: stackDepth)
-        return NSSize(
-            width: cardOrigin.x + width + extent + Self.shadowPadding,
-            height: cardOrigin.y + Self.height + extent + Self.shadowPadding
-        )
-    }
-
-    /// The thumbnail's square in the image (flipped): the tile with room
-    /// for its stack edges and badge, as in `PlaylistThumbnailView`.
-    var iconRect: NSRect {
-        NSRect(
-            origin: NSPoint(
-                x: cardOrigin.x + Self.thumbnailX,
-                y: cardOrigin.y + (Self.height - PlaylistRowMetrics.thumbnailSide) / 2
-            ),
-            size: PlaylistThumbnailView.size
-        )
-    }
-
-    /// The title and metadata's rect in the image (flipped).
-    func labelRect(width: CGFloat) -> NSRect {
-        NSRect(x: cardOrigin.x + Self.textX, y: cardOrigin.y, width: width - Self.textX - Self.textPadding, height: Self.height)
-    }
-
-    /// The drag image in three components, painted in order: the card
-    /// (`cardComponentKey`), the thumbnail as the icon and the title and
-    /// metadata as the label. A destination may restyle the parts: Finder
-    /// draws a file's icon in place of the item's image when the pointer
-    /// pauses over it. Drawn as one image, the whole card was the icon
-    /// component, and Finder cropped the file icon to the card's shape.
-    ///
-    /// The dragging item's frame is the thumbnail's square (`iconRect`)
-    /// alone, the same square every other file gets (`RowDragFileLayout`);
-    /// the card and label hang outside it, since AppKit doesn't clip
-    /// components. Finder scales each item's place from its frame when it
-    /// swaps in file icons, so a card-sized frame set the card's icon off
-    /// the column of the others.
-    ///
-    /// Component frames are in the dragging item's bounds with the origin
-    /// at the bottom left, as AppKit's own table rows give them, although
-    /// the outline is flipped.
-    func imageComponents(width: CGFloat, appearance: NSAppearance) -> [NSDraggingImageComponent] {
-        let size = imageSize(width: width)
-        let bounds = iconRect
-        func component(
-            _ key: NSDraggingItem.ImageComponentKey, _ rect: NSRect, draw: @escaping () -> Void
-        ) -> NSDraggingImageComponent {
-            let component = NSDraggingImageComponent(key: key)
-            component.frame = NSRect(
-                x: rect.minX - bounds.minX, y: bounds.maxY - rect.maxY, width: rect.width, height: rect.height
-            )
-            component.contents = NSImage(size: rect.size, flipped: true) { _ in
-                appearance.performAsCurrentDrawingAppearance(draw)
-                return true
-            }
-            return component
+/// AppKit components use bottom-left coordinates relative to the file
+/// icon square. Finder can replace that square without cropping its icon.
+enum RowDragImage {
+    static func component(
+        _ key: NSDraggingItem.ImageComponentKey, frame: NSRect, relativeTo icon: NSRect,
+        draw: @escaping () -> Void
+    ) -> NSDraggingImageComponent {
+        let component = NSDraggingImageComponent(key: key)
+        component.frame = frame.offsetBy(dx: -icon.minX, dy: -icon.minY)
+        component.contents = NSImage(size: frame.size, flipped: false) { _ in
+            draw()
+            return true
         }
-        let card = NSRect(origin: cardOrigin, size: NSSize(width: width, height: Self.height))
-        let label = labelRect(width: width)
-        let side = PlaylistRowMetrics.thumbnailSide
-        return [
-            component(Self.cardComponentKey, NSRect(origin: .zero, size: size)) { self.drawCard(card) },
-            component(.icon, bounds) {
-                guard let context = NSGraphicsContext.current?.cgContext else { return }
-                self.drawThumbnail(
-                    tile: NSRect(x: 0, y: 0, width: side, height: side), artwork: self.artwork,
-                    isStacked: self.isStacked, warning: self.warning, isRejected: self.isRejected, in: context
-                )
+        return component
+    }
+
+    static func components(
+        rowBounds: NSRect, icon: NSRect, drawRow: @escaping () -> Void
+    ) -> [NSDraggingImageComponent] {
+        [
+            component(.label, frame: rowBounds, relativeTo: icon) {
+                let outside = NSBezierPath(rect: rowBounds)
+                outside.appendRect(icon)
+                outside.windingRule = .evenOdd
+                outside.addClip()
+                drawRow()
             },
-            component(.label, label) { self.drawLabel(in: NSRect(origin: .zero, size: label.size)) },
+            component(.icon, frame: icon, relativeTo: icon) {
+                let transform = NSAffineTransform()
+                transform.translateX(by: -icon.minX, yBy: -icon.minY)
+                transform.concat()
+                drawRow()
+            },
         ]
     }
+}
 
-    private func drawCard(_ card: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let radius = PlaylistRowMetrics.highlightRadius
-        // One shadow under the stack and the card together.
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 8, color: PlaylistRowPalette.dragCardShadow.cgColor)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        let fills = [PlaylistRowPalette.dragCardStackNear, PlaylistRowPalette.dragCardStackFar]
-        let behind = Self.stack.rects(behind: card, depth: stackDepth).enumerated().map { index, rect in
-            (rect, fills[min(index, fills.count - 1)], Self.stack.cornerRadius(radius, behind: index + 1))
-        }
-        for (rect, fill, radius) in behind.reversed() + [(card, PlaylistRowPalette.dragCardFill, radius)] {
-            fill.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
-            border.lineWidth = 1
-            PlaylistRowPalette.dragCardBorder.setStroke()
-            border.stroke()
-        }
-        context.endTransparencyLayer()
-        context.restoreGState()
+/// A preview drawn above the window's contents without participating in hit testing.
+final class RowDragImageView: NSView {
+    private let image: NSImage
+
+    init(frame: NSRect, image: NSImage) {
+        self.image = image
+        super.init(frame: frame)
+        wantsLayer = true
     }
 
-    /// The title over the metadata line, centred in `textRect`.
-    private func drawLabel(in textRect: NSRect) {
-        let height = textRect.height
-        let style = PlaylistRowTextStyle.resolve(emphasized: false, nowPlaying: false, dimmed: isDimmed)
-        let titleFont = Self.titleFont
-        let titleHeight = Self.lineHeight(titleFont)
-        if metadata.isEmpty {
-            Self.drawText(title, font: titleFont, color: style.title, truncation: .byTruncatingMiddle,
-                          in: NSRect(x: textRect.minX, y: textRect.minY + (height - titleHeight) / 2, width: textRect.width, height: titleHeight))
-        } else {
-            let metadataHeight = Self.lineHeight(Self.metadataFont)
-            let top = textRect.minY + ((height - titleHeight - 1 - metadataHeight) / 2).rounded()
-            Self.drawText(title, font: titleFont, color: style.title, truncation: .byTruncatingMiddle,
-                          in: NSRect(x: textRect.minX, y: top, width: textRect.width, height: titleHeight))
-            Self.drawText(metadata, font: Self.metadataFont, color: style.detail, truncation: .byTruncatingTail,
-                          in: NSRect(x: textRect.minX, y: top + titleHeight + 1, width: textRect.width, height: metadataHeight))
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        image.draw(in: bounds)
+    }
+}
+
+/// AppKit lays out Finder's file icons from the dragging item's square.
+/// The full row extends outside that square in a separate image component.
+struct PlaylistRowDragPreview {
+    let source: PlaylistNode
+    private let rowOffset: NSPoint
+    let icon: NSRect
+    let components: [NSDraggingImageComponent]
+
+    init(source: PlaylistNode, row: NSImage, sourceFrame: NSRect, grab: NSPoint,
+         additionalRowCount: Int, appearance: NSAppearance, opaqueBackground: Bool) {
+        self.source = source
+        rowOffset = NSPoint(x: sourceFrame.minX - grab.x, y: sourceFrame.minY - grab.y)
+        let iconSize = PlaylistThumbnailView.size
+        let columnHeight = source.itemID != nil ? PlaylistRowMetrics.thumbnailSide : iconSize.height
+        icon = NSRect(x: PlaylistRowMetrics.thumbnailX, y: (row.size.height - columnHeight) / 2,
+                      width: iconSize.width, height: iconSize.height)
+        components = Self.imageComponents(
+            row: row, icon: icon, additionalRowCount: additionalRowCount,
+            appearance: appearance, opaqueBackground: opaqueBackground
+        )
     }
 
-    /// The row thumbnail's layers, in the same geometry
-    /// (`PlaylistThumbnailView`): stack edges, then the tile, with the
-    /// badge's ring cut out of both.
-    private func drawThumbnail(
-        tile: NSRect, artwork: NSImage?, isStacked: Bool, warning: Bool, isRejected: Bool, in context: CGContext
-    ) {
-        typealias M = PlaylistRowMetrics
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        if isStacked {
-            let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
-            for (strip, color) in zip(strips, [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]) {
-                context.setFillColor(color.cgColor)
-                context.addPath(strip)
-                context.fillPath()
+    func iconFrame(at pointer: NSPoint) -> NSRect {
+        icon.offsetBy(dx: pointer.x + rowOffset.x, dy: pointer.y + rowOffset.y)
+    }
+
+    /// Position of the composited preview when the native icon is at this
+    /// point. Both frames use the outline's flipped coordinates.
+    func imageFrame(atIconOrigin origin: NSPoint, imageSize: NSSize, offset: NSPoint) -> NSRect {
+        NSRect(x: origin.x - icon.minX + offset.x, y: origin.y - icon.minY + offset.y,
+               width: imageSize.width, height: imageSize.height)
+    }
+
+    /// Flatten the native drag components for the return animation. The
+    /// image's flipped origin is relative to the source row's top left.
+    func compositedImage() -> (NSImage, NSPoint) {
+        let bounds = components.reduce(NSRect.null) { $0.union($1.frame) }
+        let components = self.components
+        let image = NSImage(size: bounds.size, flipped: false) { _ in
+            for component in components {
+                (component.contents as? NSImage)?.draw(in: component.frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY))
             }
+            return true
         }
-        // The tile and its image, as the row's tile layer draws them: a
-        // dimmed tile goes to 45% with its image greyed by the same filter
-        // (`PlaylistThumbnailView.desaturated`), and a missing file's empty
-        // tile stays at full strength.
-        let image = PlaylistThumbnailView.tileImage(artwork: artwork, status: warning ? .warning("") : .none)
-        let dims = isDimmed && image != nil
-        context.saveGState()
-        NSBezierPath(roundedRect: tile, xRadius: M.thumbnailRadius, yRadius: M.thumbnailRadius).addClip()
-        if dims { context.setAlpha(PlaylistRowPalette.dimmedThumbnailOpacity) }
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        PlaylistRowPalette.thumbnailFill.setFill()
-        tile.fill()
-        if let image {
-            (dims ? PlaylistThumbnailView.desaturated(image) : image).draw(
-                in: tile, from: Self.aspectFillSource(image.size, in: tile.size),
-                operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-            )
+        return (image, NSPoint(x: icon.minX + bounds.minX, y: icon.maxY - bounds.maxY))
+    }
+
+    static let stackComponentKey = NSDraggingItem.ImageComponentKey("rowStack")
+    static let stackShadowPadding: CGFloat = 10
+
+    static func imageComponents(
+        row: NSImage, icon: NSRect, additionalRowCount: Int = 0,
+        appearance: NSAppearance, opaqueBackground: Bool = false
+    ) -> [NSDraggingImageComponent] {
+        let rowBounds = NSRect(origin: .zero, size: row.size)
+        // The outline measures from the top; image components measure from the bottom.
+        let iconBounds = NSRect(x: icon.minX, y: row.size.height - icon.maxY,
+                                width: icon.width, height: icon.height)
+        var components: [NSDraggingImageComponent] = []
+        let depth = max(additionalRowCount, 0)
+        if depth > 0 {
+            // The row snapshot's selection fill is inset. Extend the stack
+            // from that fill so the exposed edges follow the front row.
+            let front = PlaylistRowMetrics.highlightRect(in: rowBounds)
+            // Keep one edge per payload item while limiting how far a
+            // large selection extends beyond the grabbed row.
+            let extent = min(3 * CGFloat(depth), 24)
+            let scale = extent / (3 * CGFloat(depth))
+            let stack = CardStack(shrink: scale, step: 4 * scale)
+            let backingRows = stack.rects(behind: front, depth: depth)
+            let padding = stackShadowPadding
+            let frame = NSRect(x: 0, y: -extent, width: row.size.width + extent, height: row.size.height + extent)
+                .insetBy(dx: -padding, dy: -padding)
+            components.append(RowDragImage.component(stackComponentKey, frame: frame, relativeTo: iconBounds) {
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
+                context.translateBy(x: padding, y: frame.height - padding)
+                context.scaleBy(x: 1, y: -1)
+                let radius = PlaylistRowMetrics.highlightRadius
+                let clip = CGMutablePath()
+                clip.addRect(NSRect(x: -padding, y: -padding, width: frame.width, height: frame.height))
+                clip.addRoundedRect(in: front, cornerWidth: radius, cornerHeight: radius)
+                context.addPath(clip)
+                context.clip(using: .evenOdd)
+                context.setShadow(offset: CGSize(width: 0, height: -2), blur: 8, color: PlaylistRowPalette.dragCardShadow.cgColor)
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                appearance.performAsCurrentDrawingAppearance {
+                    let near = PlaylistRowPalette.dragCardStackNear.cgColor
+                    let far = PlaylistRowPalette.dragCardStackFar.cgColor
+                    for index in backingRows.indices.reversed() {
+                        let card = backingRows[index]
+                        let corner = stack.cornerRadius(radius, behind: index + 1)
+                        context.setFillColor(index == 0 ? near : far)
+                        context.addPath(CGPath(roundedRect: card, cornerWidth: corner, cornerHeight: corner, transform: nil))
+                        context.fillPath()
+                    }
+                }
+                context.endTransparencyLayer()
+            })
         }
-        context.endTransparencyLayer()
-        context.restoreGState()
-        if isRejected {
-            let badge = PlaylistThumbnailView.badgeFrame
-            // The badge frame is in the thumbnail view, whose tile is at
-            // `tileRect`.
-            let origin = CGPoint(x: tile.minX - PlaylistThumbnailView.tileRect.minX, y: tile.minY - PlaylistThumbnailView.tileRect.minY)
-            var transform = CGAffineTransform(translationX: origin.x, y: origin.y)
-            if let cutout = PlaylistThumbnailView.badgeCutout.copy(using: &transform) {
-                context.saveGState()
-                context.setBlendMode(.clear)
-                context.addPath(cutout)
-                context.fillPath()
-                context.restoreGState()
+        components += RowDragImage.components(rowBounds: rowBounds, icon: iconBounds) {
+            if opaqueBackground {
+                appearance.performAsCurrentDrawingAppearance {
+                    let radius = PlaylistRowMetrics.highlightRadius
+                    PlaylistRowPalette.dragRowSurface.setFill()
+                    NSBezierPath(roundedRect: PlaylistRowMetrics.highlightRect(in: rowBounds), xRadius: radius, yRadius: radius).fill()
+                }
             }
-            context.endTransparencyLayer()
-            RejectedMark.image(size: PlaylistThumbnailView.badgeSide).draw(in: badge.offsetBy(dx: origin.x, dy: origin.y))
-        } else {
-            context.endTransparencyLayer()
+            row.draw(in: rowBounds)
         }
-        if warning, let glyph = PlaylistGlyph.warning(size: 16) {
-            let size = glyph.size
-            glyph.draw(in: NSRect(x: tile.midX - size.width / 2, y: tile.midY - size.height / 2, width: size.width, height: size.height),
-                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        return components
+    }
+}
+
+/// A cancelled preview travels toward the source in the scrolled document.
+/// If the source is outside the viewport, the visible part ends at that edge.
+enum PlaylistDragReturn {
+    static func destination(row: NSRect, image: NSRect, viewport: NSRect) -> (frame: NSRect, offscreen: Bool) {
+        if row.maxY <= viewport.minY {
+            return (image.offsetBy(dx: 0, dy: viewport.minY - image.maxY), true)
         }
+        if row.minY >= viewport.maxY {
+            return (image.offsetBy(dx: 0, dy: viewport.maxY - image.minY), true)
+        }
+        return (image, false)
     }
+}
 
-    /// The centred source rect that fills `target` without distortion.
-    static func aspectFillSource(_ source: NSSize, in target: NSSize) -> NSRect {
-        guard source.width > 0, source.height > 0, target.width > 0, target.height > 0 else { return .zero }
-        let scale = max(target.width / source.width, target.height / source.height)
-        let width = target.width / scale, height = target.height / scale
-        return NSRect(x: (source.width - width) / 2, y: (source.height - height) / 2, width: width, height: height)
-    }
-
-    private static func attributes(font: NSFont, color: NSColor, truncation: NSLineBreakMode) -> [NSAttributedString.Key: Any] {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = truncation
-        return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-    }
-
-    private static func textWidth(_ text: String, font: NSFont) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
-
-    private static func lineHeight(_ font: NSFont) -> CGFloat {
-        ceil(font.ascender - font.descender + font.leading)
-    }
-
-    private static func drawText(_ text: String, font: NSFont, color: NSColor, truncation: NSLineBreakMode, in rect: NSRect) {
-        NSAttributedString(string: text, attributes: attributes(font: font, color: color, truncation: truncation))
-            .draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+enum PlaylistRowDragScroll {
+    static func maximumStep(elapsed: TimeInterval, distanceFromEdge: CGFloat) -> CGFloat {
+        // AppKit decides when and in which direction to autoscroll. Ease
+        // the speed across its edge zone rather than jumping to the cap.
+        let penetration = 1 - min(max(distanceFromEdge / 48, 0), 1)
+        let eased = penetration * penetration * (3 - 2 * penetration)
+        let speed = 72 + 288 * eased
+        return speed * min(max(elapsed, 0), 1.0 / 20)
     }
 }
 

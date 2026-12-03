@@ -115,8 +115,8 @@ Key ownership:
 - `PlaylistRowDrag.swift`: playlist row drags
   ([docs/playlist-row-drag.md](docs/playlist-row-drag.md)): where a drop
   lands (`PlaylistRowDrop`, pure over playlist values), the drag in flight
-  and its dragging items (`PlaylistRowDrag`), the drag card
-  (`PlaylistDragCard`), the file column (`RowDragFileLayout`) and the
+  and its dragging items (`PlaylistRowDrag`), the drag image
+  (`PlaylistRowDragPreview`), the file column (`RowDragFileLayout`) and the
   insertion line (`PlaylistDropInsertionLine`).
 - `ContentView.swift`: the compare control bar's buttons, the compare title
   bar (`CompareInfoBar`: `CompareInfoBarMetrics`, the version count and
@@ -325,32 +325,41 @@ These are here to prevent parallel implementations and subtle regressions:
   - Nothing in the main window refuses a row or lane drag: AppKit re-forms
     a refused drag and moves its count badge. `PlaylistRowDrop.resolve`
     returns a plan for every proposal; `.noChange` validates as a move,
-    shows no feedback and is declined on release, so the card slides back.
+    shows no feedback and is declined on release, so the preview slides back.
     The window's drop target validates row and lane drags as a move and
     declines them (`WorkspaceDrop`). No view inside a row registers for
     drag types (row glyphs are `PlaylistGlyphView`). The formation stays
     `.none`. A new view in the window that registers for file URLs breaks
     this.
   - Drop feedback goes through `PlaylistNSOutlineView.showDropFeedback`:
-    AppKit's style is `.none` except for a drop on a row, `PlaylistRowView`
-    draws the drop-on highlight only while it isn't, and the table draws
-    its own insertion line. The lower edge of an expanded parent inserts
-    before its first version. Grouped targets show the row selection fill
-    inside the same drop-target ring as single tracks. A collapsed target
-    pauses after AppKit's hover delay, then blinks its fill twice before it
-    opens. The ring stays visible. A dragged track never expands mid-drag.
-  - The drag image is one card for the grabbed row (`PlaylistDragCard`),
-    drawn with the row thumbnail's geometry, colours and greyscale filter.
-    Its frame is the thumbnail square, and every other file gets a square
-    in a column under it (`RowDragFileLayout`), for Finder's icons. Dragged
-    rows stay in place at 30% with no selection or hover background.
+    AppKit's style is `.none` except for a drop on a row. The table draws
+    its own insertion line, and `PlaylistRowView` highlights the parent
+    when the line falls between versions. Individual tracks and groups use
+    the same purple fill and ring. Selected rows stay inactive throughout
+    the drag.
+    The lower edge of an expanded parent inserts
+    before its first version. A collapsed target pauses after AppKit's hover
+    delay, then pulses the selection color twice over the purple fill before
+    it opens. The ring stays visible. A dragged track never expands mid-drag.
+  - The preview snapshots the grabbed row (`PlaylistRowView.dragImage`) at
+    its displayed width and height, aligned to the original grab point.
+    Unselected previews have a nearly opaque surface. Multi-row drags show
+    the original backing-card shades with a shared shadow and no rims, sized from the
+    deduplicated payload. The grabbed row leads even if it shares a file with a selected
+    parent. The leading item's frame is a square in the artwork column,
+    and its image components extend across the row. Every other file gets
+    a square below it (`RowDragFileLayout`) for Finder's icons. Dragged rows
+    stay in place at 30% with their selection and hover backgrounds hidden.
+    The window animates a cancelled preview from the release point toward the
+    grabbed row's current position. It fades at the viewport edge when the
+    row is offscreen. Other rows suppress hover until the drag ends.
   - Drops that reorder siblings use `NSOutlineView.moveItem` with the
     dragged rows and their visible children above the other rows. The
     animation respects Reduce Motion. Drops that change group membership
     refresh the outline directly.
 - During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
-  vertical autoscroll step by elapsed time and bypasses that cap during
-  trackpad and wheel scrolling. The scroll view has zero vertical content
+  vertical autoscroll step by elapsed time and eases the speed toward the
+  viewport edge. Trackpad and wheel scrolling bypass that cap. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
 - Finder file drops are position
   independent: they go through the shared import path, which merges into a
@@ -748,9 +757,15 @@ These are here to prevent parallel implementations and subtle regressions:
   enabled values with ` • ` for the strip, tooltip, and drag preview. Blind Listening Mode
   shows `Track n`, hides the format, tooltip and offset field, and disables
   Reveal in Finder.
-  The drag preview starts aligned to the strip at the grab point and
-  keeps that offset as the pointer moves, using the playlist drag card's
-  horizontal placement rule.
+  The full-size drag preview renders the same `TrackRowView` and
+  `LaneStripView` at the lane's current width, with a static offset readout
+  and the bottom divider. It keeps the pointer's original grab position.
+  The source window draws the preview at a fixed opacity. AppKit carries
+  it beyond the window edges with a square icon component for Finder.
+  Neighboring lanes open a gap during reordering. The landing animation
+  starts at drop commit. The source window clears the cursor image as the
+  landing image moves from the release point to the slot before the lane
+  reappears. The gap and landing animations respect Reduce Motion.
 - A rejected lane (culling §5.4, §9.1) shows the 15 pt grey broken heart
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive
