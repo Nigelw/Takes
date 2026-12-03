@@ -51,7 +51,7 @@ struct TrackDropHighlightTests {
 
     @MainActor
     @Test
-    func compareDragPreviewKeepsItsGrabOffset() throws {
+    func compareDragPreviewKeepsItsGrabOffset() {
         let bounds = NSRect(x: 0, y: 0, width: 340, height: 22)
         let image = NSImage(size: NSSize(width: 540, height: CompareLaneLayout.laneStep))
         let badge = NSPoint(x: 10, y: 11)
@@ -77,40 +77,7 @@ struct TrackDropHighlightTests {
         #expect(origin == CGPoint(x: nativeFrame.minX, y: listHeight - nativeFrame.maxY))
         let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
         titlePreview.update(item, at: pointer)
-        let components = try #require(item.imageComponentsProvider?())
-        #expect(item.draggingFrame.size == NSSize(width: 64, height: 64))
-        #expect(components.map(\.key) == [.label, .icon])
-        #expect(components.last?.frame == NSRect(origin: .zero, size: item.draggingFrame.size))
-        let componentFrame = components.first?.frame.offsetBy(dx: item.draggingFrame.minX, dy: item.draggingFrame.minY)
-        #expect(componentFrame == titlePreview.frame(at: pointer))
-    }
-
-    @Test @MainActor
-    func compareDragMovesOneWindowPreviewUntilLanding() throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        let host = try #require(window.contentView)
-        let image = NSImage(size: NSSize(width: 300, height: CompareLaneLayout.laneStep))
-        let preview = LaneDragPreview(image: image, grab: .zero, sourceBounds: .zero)
-        let drag = LaneDragSession(preview: preview, window: window)
-        let point = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        drag.movePreview(to: point)
-        let view = try #require(host.subviews.first as? RowDragImageView)
-        let initialFrame = view.frame
-        drag.movePreview(to: NSPoint(x: point.x + 4, y: point.y + 8))
-        #expect(host.subviews.first === view)
-        #expect(view.frame == initialFrame.offsetBy(dx: 4, dy: 8))
-        #expect(view.alphaValue == 1)
-        #expect(view.hitTest(.zero) == nil)
-
-        drag.movePreview(to: NSPoint(x: window.frame.maxX + 1, y: point.y))
-        #expect(view.superview == nil)
-        drag.movePreview(to: point)
-        #expect(host.subviews.first is RowDragImageView)
-        drag.handOffPreview()
-        #expect(drag.hasHandedOff)
-        drag.movePreview(to: point)
-        #expect(host.subviews.isEmpty)
+        #expect(item.draggingFrame == titlePreview.frame(at: pointer))
     }
 
     @MainActor

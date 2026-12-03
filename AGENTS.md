@@ -760,12 +760,11 @@ These are here to prevent parallel implementations and subtle regressions:
   The full-size drag preview renders the same `TrackRowView` and
   `LaneStripView` at the lane's current width, with a static offset readout
   and the bottom divider. It keeps the pointer's original grab position.
-  The source window draws the preview at a fixed opacity. AppKit carries
-  it beyond the window edges with a square icon component for Finder.
-  Neighboring lanes open a gap during reordering. The landing animation
-  starts at drop commit. The source window clears the cursor image as the
-  landing image moves from the release point to the slot before the lane
-  reappears. The gap and landing animations respect Reduce Motion.
+  AppKit carries the preview as one image in a frame the size of the lane.
+  Neighboring lanes open a gap during reordering. An accepted drop records
+  the release point and slot. When the native drag ends, the landing image
+  moves between them before the lane reappears. The gap and landing animations
+  respect Reduce Motion.
 - A rejected lane (culling §5.4, §9.1) shows the 15 pt grey broken heart
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive
@@ -930,7 +929,8 @@ these reintroduces the exact regressions it fixed):
   finding.
 - `LoopingTests.swift`, `TimelineHeaderMarkerTests.swift`, and
   `TrackAlignerTests.swift`: their named subsystems.
-- `TrackDropHighlightTests.swift`: drop targeting, the playlist outline's
+- `TrackDropHighlightTests.swift`: drop targeting, Compare's drag frame and
+  grab offset, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
   limit alerts for item and version row drops, import command routing,
   row drop resolution (every plan but `.noChange` changes the playlist,
