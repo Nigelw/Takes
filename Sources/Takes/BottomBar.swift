@@ -111,8 +111,11 @@ struct BottomBarAddRemoveControl: NSViewRepresentable {
 }
 
 /// Reject / Clear Rejection (culling §4.1) as a bar button: the broken
-/// heart, running the same command as the menus and ⌘R. Its tooltip and
-/// VoiceOver label carry the command's current title.
+/// heart, running the same command as the menus and ⌘R. Like Photos'
+/// Favorite button, the heart is filled when every target is already
+/// rejected (the command reads Clear Rejection) and an outline otherwise,
+/// a mixed selection included. Its tooltip and VoiceOver label carry the
+/// command's current title.
 struct BottomBarRejectButton: View {
     static let glyphSize: CGFloat = 12
     var clears: Bool
@@ -122,7 +125,7 @@ struct BottomBarRejectButton: View {
     var body: some View {
         let title = PlaylistRejectionCommand.title(clears: clears)
         Button(action: action) {
-            Image(nsImage: RejectedMark.templateImage(size: Self.glyphSize))
+            Image(nsImage: RejectedMark.templateImage(size: Self.glyphSize, filled: clears))
                 .frame(width: 16, height: 14)
         }
         .disabled(!isEnabled)

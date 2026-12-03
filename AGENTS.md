@@ -163,7 +163,12 @@ Key ownership:
   existing-item admission from pairwise metadata evidence.
 - `RejectedMark.swift`: the rejection mark, a broken heart drawn in code
   (culling §9.1): its geometry on the 24-unit grid (the zigzag per size,
-  the halves moved apart), its image, and the badge's ring outline.
+  starting with a short drop from the notch, and the halves moved apart),
+  its image, the bar button's filled and outline template images
+  (`templateImage(size:filled:)`; the outline is one heart whose inner edge
+  is a smaller heart, `innerHeart`, with a crack line from that heart's top
+  centre to its bottom point, `outlineCrack`), and the badge's ring
+  outline.
 - `WaveformStore.swift`: in-memory (process-lifetime) waveform generation —
   bounded to 2 concurrent decodes in session (top-first) order — plus the
   multi-resolution peak pyramid (`Waveform.reducedLevels`) the lanes draw
@@ -436,7 +441,9 @@ These are here to prevent parallel implementations and subtle regressions:
   back. The outline gets the current version (`currentVersionID`) for this.
 - The playlist has no header bar. Its bottom bar (A2 §7) has Add Files…
   (⌘O's dialog) and Remove Selected (Delete's selection-aware removal),
-  Reject (`BottomBarRejectButton`, the menu's targets), the
+  Reject (`BottomBarRejectButton`, the menu's targets; its heart is
+  filled when every target is rejected, an outline otherwise, mixed
+  selections included, like Photos' Favorite button), the
   `…` pull-down with the Playlist menu's organization commands except
   Reject, and the
   `N tracks · m:ss` summary (one track per item, at its key version's
@@ -827,8 +834,9 @@ these reintroduces the exact regressions it fixed):
   `hasMultipleTracks`), the rejected/missing lane hatching, the playlist
   culling visuals (row text styles, the version mark column, the
   thumbnail's dimming and badge, the expanded now-playing split, the
-  broken heart's geometry: turns per size, the gap at notch and tip, and
-  halves that never overlap),
+  broken heart's geometry: turns per size, the gap at notch and tip,
+  halves that never overlap, and the Reject button's outline: one heart,
+  its crack running from the inner heart's top centre to its point),
   the beta update preference and Sparkle channel selection,
   persisted window visibility, compact heights, the artwork/player
   invariant, retired control-bar preferences loading as defaults, the

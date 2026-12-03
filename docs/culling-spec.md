@@ -97,7 +97,9 @@ always available to explicit play.
 - Where it appears: the Playlist menu (built by
   `playlistOrganizationMenuItems`), the row context menu, and the Reject
   button in both bottom bars (`BottomBarRejectButton`; in compare it
-  targets the active lane). The playlist bar's `…` pull-down shares the
+  targets the active lane). The button's heart is filled when the command
+  reads Clear Rejection and an outline otherwise, so a mixed selection
+  shows the outline. The playlist bar's `…` pull-down shares the
   menu's builder but leaves Reject out, since the button sits beside it.
   Enablement comes from `PlaylistOrganizationAvailability`: enabled when
   there is at least one target.
@@ -280,9 +282,12 @@ Tests:
   normal and blind order, `canSwitchPlayback`, Switch & Repeat with only
   rejected others, number hotkeys select rejected lanes.
 - `SessionTests`: `RejectedMark` geometry. Sizes of 18 pt and below use the
-  three-turn zigzag, larger sizes the six-turn one; the horizontal gap at
-  the notch is 1.5× the base gap and at the tip 0.45×; the halves never
-  overlap and stay inside the 24-unit box at 12, 15 and 16 pt.
+  short zigzag, larger sizes the long one, each starting with a straight
+  drop from the notch; the horizontal gap at the notch is 1.25× the base
+  gap and at the tip 0.45×; the halves never overlap and stay inside the
+  24-unit box at 12, 15, 16 and 32 pt. The Reject button's outline is
+  hollow, keeps its outer edge and draws the crack as a line from the
+  inner heart's top centre to its bottom point.
 
 ## 8. Open questions
 
@@ -340,15 +345,17 @@ refined", is on its Archive page.
   - Outline: full lobes, a deep notch at (12, 6.4), convex sides curving
     into the tip at (12, 21.2); 20 × 18.4 units. Path
     `M12 21.2C9.5 19.6 2 14.8 2 8.6C2 5.3 4.5 2.8 7.5 2.8C9.5 2.8 11.2 4 12 6.4C12.8 4 14.5 2.8 16.5 2.8C19.5 2.8 22 5.3 22 8.6C22 14.8 14.5 19.6 12 21.2Z`.
-  - Split along a zigzag from the notch to the tip, with no straight run
-    at either end: (10.6, 9.4), (13.2, 12.1), (10.9, 15), (12.9, 17.9),
-    (11.7, 19.6) at 32 pt and up; (10.3, 10.4), (13.6, 13.5), (11.4, 17.3)
-    at 18 pt and below.
+  - Split along a zigzag from the notch to the tip. It starts with a short
+    straight drop from the notch, which gives the right lobe a corner where
+    it meets the crack, and has no straight run at the tip: (12, 7.2),
+    (10.6, 9.6), (13.2, 12.1), (10.9, 15), (12.9, 17.9), (11.7, 19.6) at
+    32 pt and up; (12, 7.5), (10.3, 10.6), (13.6, 13.5), (11.4, 17.3) at
+    18 pt and below.
   - Each half is its own closed path (its side of the outline, then back
     along the zigzag). The gap comes from moving the halves apart, never
     from cutting a shape out: each half shifts sideways by half the
     tip gap and tilts outward about the tip, so the gap is widest at the
-    notch (1.5× a base gap) and narrowest at the tip (0.45×). The base gap
+    notch (1.25× a base gap) and narrowest at the tip (0.45×). The base gap
     is `1.1 + 0.028 × size` px, so about 1.4 px at 12 pt. The gap is
     transparent and shows whatever is behind the glyph, the selection
     included.
@@ -357,6 +364,16 @@ refined", is on its Archive page.
     offset that keeps the notch's V and a pointed tip and covers the
     crack. It is cut out of the thumbnail, so the row (and its selection)
     shows around the badge and through the crack.
+  - The Reject button's outline (`RejectedMark.templateImage(size:filled:)`
+    with `filled: false`) is one heart, not two outlined halves. Its inner
+    edge is a smaller heart (`RejectedMark.innerHeart`): the silhouette
+    inset by 2 units (1 pt at 12 pt), with a sharp V at the top centre
+    2.2 units below the notch, its arms tangent to the lobes, and a point at
+    the bottom centre. The crack is a 2-unit line from that V: straight down
+    0.4 units, then (10.4, 11.2), (13.6, 13.8) at 18 pt and below or
+    (10.6, 10.9), (13.2, 13.3), (10.9, 15.9) above, and into the bottom
+    point (`RejectedMark.outlineCrack`). Studies:
+    https://claude.ai/artifact/YbaKib3Panuvego25oLHDw.
   - Draw it in code (`RejectedMark`, a new `RejectedMark.swift`), not as an
     asset or a custom SF Symbol. It appears at three fixed sizes only:
     12 pt in the version mark column, 15 pt in the compare strip and 16 pt
