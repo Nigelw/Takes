@@ -764,13 +764,13 @@ These are here to prevent parallel implementations and subtle regressions:
   at pickup. The drag item has a square frame near the grab point for
   Finder's file icon. The drag source leaves the image in place as the
   pointer moves, to avoid cross-fades from reinstating it.
-  Neighboring lanes open a gap during reordering. The lane list's AppKit
-  target registers the private reorder type and draws the landing image
-  before the native preview disappears. The gap stays open until
-  `reorderComparisonVersion` moves the loaded lanes in place at commit.
-  The landing image slides to the accepted slot. The live lane draws
-  beneath it before the window removes the snapshot. A drop on the source
-  slot is declined on release.
+  Neighboring lanes open a gap during reordering. During a lane drag, the
+  window places an AppKit receiver for the private reorder type above the
+  visible lane list. The gap stays open until `reorderComparisonVersion`
+  moves the loaded lanes in place at commit. AppKit animates its existing
+  drag item to the accepted slot. At arrival the window holds the image
+  over the live lane while it draws. A drop on the source slot is declined
+  on release.
   AppKit carries a cancelled drag
   back to the source lane when it is still at its pickup position. If the
   lane moved, the window presents the replacement at the release point

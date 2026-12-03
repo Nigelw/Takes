@@ -67,14 +67,6 @@ struct TrackDropHighlightTests {
         let pointer = NSPoint(x: 150, y: 40)
         #expect(badgePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 140, dy: 29))
         #expect(titlePreview.frame(at: pointer) == initialFrame.offsetBy(dx: 50, dy: 25))
-        let dropLocation = CGPoint(x: 150, y: 260)
-        let origin = titlePreview.origin(atDropLocation: dropLocation)
-        #expect(origin == CGPoint(x: 50, y: 251))
-        // Switching from the native preview to the landing image preserves
-        // both axes when the lane list's coordinates run down from its top.
-        let listHeight: CGFloat = 300
-        let nativeFrame = titlePreview.frame(at: CGPoint(x: dropLocation.x, y: listHeight - dropLocation.y))
-        #expect(origin == CGPoint(x: nativeFrame.minX, y: listHeight - nativeFrame.maxY))
         let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
         titlePreview.configure(item, at: pointer)
         let iconFrame = item.draggingFrame
@@ -90,7 +82,7 @@ struct TrackDropHighlightTests {
 
     @MainActor
     @Test
-    func successfulCompareDragLandsInTheScrolledLaneList() async throws {
+    func successfulCompareDragMovesTheNativePreviewToTheScrolledSlot() throws {
         let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 200))
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
@@ -103,23 +95,19 @@ struct TrackDropHighlightTests {
         let image = NSImage(size: NSSize(width: 360, height: CompareLaneLayout.laneStep))
         let preview = LaneDragPreview(image: image, grab: NSPoint(x: 70, y: 11),
                                       sourceBounds: NSRect(x: 0, y: 0, width: 150, height: 22))
-        let drop = CGPoint(x: 155, y: 320)
-        let slot = CGPoint(x: 0, y: 3 * CompareLaneLayout.laneStep)
-        let frames = try #require(preview.landingFrames(from: drop, to: slot, in: laneList))
-        let release = NSPoint(x: drop.x, y: laneList.bounds.height - drop.y)
-        let lane = NSRect(x: slot.x, y: laneList.bounds.height - slot.y - image.size.height,
-                          width: image.size.width, height: image.size.height)
-        #expect(frames.host === host)
-        #expect(frames.start == host.convert(preview.frame(at: release), from: laneList))
-        #expect(frames.destination == host.convert(lane, from: laneList))
+        let release = NSPoint(x: 155, y: 280)
+        let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
+        preview.configure(item, at: release)
+        let iconSize = item.draggingFrame.size
 
-        let view = RowDragImageView(frame: frames.start, image: image)
-        host.addSubview(view)
-        await withCheckedContinuation { continuation in
-            view.slide(to: frames.destination.origin) { continuation.resume() }
-        }
-        #expect(view.frame == frames.destination)
-        #expect(view.superview === host)
+        let destination = preview.landingFrame(for: 3, rowStep: CompareLaneLayout.laneStep, in: laneList.bounds)
+        #expect(host.convert(destination, from: laneList) == NSRect(x: 0, y: 56, width: 360, height: 96))
+        preview.place(item, atLaneOrigin: destination.origin)
+
+        let component = try #require(item.imageComponents?.first)
+        #expect(item.draggingFrame.size == iconSize)
+        #expect((component.contents as? NSImage) === image)
+        #expect(component.frame.offsetBy(dx: item.draggingFrame.minX, dy: item.draggingFrame.minY) == destination)
     }
 
     @MainActor
