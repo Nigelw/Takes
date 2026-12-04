@@ -573,8 +573,12 @@ None open. The version check for a missing file was decided in milestone 3
   (`BottomBarRejectButton`): in the playlist between the +/− control and
   the `…` pull-down, in compare after Align. It runs Reject / Clear
   Rejection (culling §4.1) with the menu's targets and validation: the
-  selection in the playlist, the active lane in compare. Its tooltip and
-  VoiceOver label carry the command's current title.
+  selection in the playlist, the active lane in compare. The heart is
+  filled when every target is rejected (the command reads Clear Rejection)
+  and an outline otherwise, a mixed selection included, as Photos' Favorite
+  button fills its heart (`RejectedMark.templateImage(size:filled:)`; the
+  outline is one 1 pt heart with the crack drawn as a line, culling §9.1).
+  Its tooltip and VoiceOver label carry the command's current title.
 - **Remove Active Version** (milestone 5, decided in review). Follows the
   lane strip's Remove Version and File ▸ Remove Version: enabled whenever a
   version is active, including an item's last version, whose removal removes

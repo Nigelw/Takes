@@ -102,21 +102,6 @@ enum Theme {
         dark: (0.235, 0.235, 0.251, 1)
     )
 
-    /// Opaque surface of a track row lifted for reordering — a raised card that
-    /// floats above the rows sliding beneath it. White in light mode, a step
-    /// above the well in dark mode.
-    static let reorderCardFill = dynamic(
-        light: (1.0, 1.0, 1.0),
-        dark: (0.16, 0.16, 0.18)
-    )
-
-    /// Drop shadow cast by the lifted reorder card. Much stronger in dark mode,
-    /// where a light shadow would disappear against the dark surface and kill the
-    /// sense of the card floating.
-    static let reorderCardShadow = Color(nsColor: NSColor(name: nil) { appearance in
-        NSColor(srgbRed: 0, green: 0, blue: 0, alpha: appearance.isDark ? 0.7 : 0.28)
-    })
-
     /// Neutral fill for the index badge on an inactive row (the active row uses
     /// `primary`). Kept subtle so the number reads without competing with the title.
     static let indexBadgeInactiveFill = dynamic(
@@ -304,6 +289,8 @@ enum PlaylistRowPalette {
     static let rejectionBadge = dynamic(light: (0.557, 0.557, 0.576, 1), dark: (0.780, 0.780, 0.800, 1))
     /// Behind the hovered row.
     static let hoverFill = dynamic(light: (0, 0, 0, 0.04), dark: (1, 1, 1, 0.05))
+    /// The unselected lifted row's surface.
+    static let dragRowSurface = dynamic(light: (0.96, 0.96, 0.97, 0.98), dark: (0.18, 0.18, 0.19, 0.98))
     /// Drop-on-item target: a tinted fill inside a 2 pt primary ring.
     static let dropTargetFill = primary(lightAlpha: 0.14, darkAlpha: 0.18)
     static let dropTargetRing = primary(lightAlpha: 1, darkAlpha: 1)
@@ -312,9 +299,13 @@ enum PlaylistRowPalette {
     /// placeholder) and behind loaded artwork.
     static let thumbnailFill = dynamic(light: (0.863, 0.863, 0.882, 1), dark: (0.227, 0.227, 0.243, 1))
     /// Stacked-card edges behind a multi-version item's thumbnail: the near
-    /// card (3, −3) and the far card (6, −6).
-    static let stackNearEdge = dynamic(light: (0.725, 0.725, 0.753, 1), dark: (0.353, 0.353, 0.376, 1))
-    static let stackFarEdge = dynamic(light: (0.835, 0.835, 0.855, 1), dark: (0.243, 0.243, 0.263, 1))
+    /// card (3, 3) and the far card (6, 6). Translucent, the far one more
+    /// so, so a selected row's colour shows through. Over the unselected
+    /// playlist (the window background under the well's shade: #E3E3E3
+    /// light, #292929 dark) they give near #9696A3 / #6E6E76 and far
+    /// #BABAC9 / #4B4B54.
+    static let stackNearEdge = dynamic(light: (0, 0, 0.152, 0.34), dark: (0.910, 0.910, 1, 0.36))
+    static let stackFarEdge = dynamic(light: (0, 0, 0.332, 0.18), dark: (0.836, 0.836, 1, 0.20))
     /// Scrim over a thumbnail carrying the speaker or warning glyph.
     static let playingScrim = NSColor.black.withAlphaComponent(0.45)
     static let missingScrim = NSColor.black.withAlphaComponent(0.5)

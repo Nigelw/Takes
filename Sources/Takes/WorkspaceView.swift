@@ -257,7 +257,7 @@ struct WorkspaceView: View {
                 if !mainWindowIsKey { InactiveWindowInteractionShield(window: mainWindow).ignoresSafeArea() }
             }
             .environment(\.isFileDropTargeted, isDropTargeted)
-            .onDrop(of: [UTType.fileURL], delegate: WorkspaceFileDropDelegate(
+            .onDrop(of: WorkspaceDrop.registeredTypes, delegate: WorkspaceFileDropDelegate(
                 isTargeted: $isDropTargeted, perform: importProviders
             ))
     }
@@ -1077,26 +1077,62 @@ private struct PlaylistTransportView: View {
     }
 }
 
-/// Window-wide file drop. Takes rows and lanes also carry file URLs for
-/// dragging out to Finder. Their private types reserve them for reordering.
+/// What the window does with a drag (`WorkspaceFileDropDelegate`). Takes
+/// rows and lanes also carry file URLs, for dragging out to Finder; their
+/// private types reserve them for reordering, so they import nothing here.
+enum WorkspaceDrop: Equatable {
+    /// Files from outside: file URLs without a Takes row or lane.
+    case fileImport
+    /// A Takes row or lane, over the window outside its own list.
+    case internalDrag
+    case unsupported
+
+    /// Takes's private row and lane types. They are registered too, since
+    /// `DropInfo` sees only the registered types: without them a row drag
+    /// over the cover or control bar read as a file import.
+    static let internalTypes = [PlaylistItemDrag.type, TrackReorderDrag.contentType]
+    static let registeredTypes = [UTType.fileURL] + internalTypes
+
+    init(hasFileURLs: Bool, hasInternalTypes: Bool) {
+        self = hasInternalTypes ? .internalDrag : hasFileURLs ? .fileImport : .unsupported
+    }
+
+    /// A row or lane drag validates as a move and is declined on release,
+    /// so AppKit slides it back. A move shows the plain pointer, where a
+    /// copy showed the green plus; refusing it would make the window a
+    /// refusing destination, where AppKit re-forms the drag and moves its
+    /// count badge.
+    var validates: Bool { self != .unsupported }
+    var operation: DropOperation { self == .fileImport ? .copy : .move }
+    /// Lights the window's drop highlight, and imports on release.
+    var importsFiles: Bool { self == .fileImport }
+}
+
+/// Window-wide file drop (`WorkspaceDrop`).
 private struct WorkspaceFileDropDelegate: DropDelegate {
     @Binding var isTargeted: Bool
     let perform: ([NSItemProvider]) -> Bool
 
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.fileURL.identifier])
-            && !info.hasItemsConforming(to: [PlaylistItemDrag.type.identifier])
-            && !info.hasItemsConforming(to: [TrackReorderDrag.contentType.identifier])
+    private static func drop(_ info: DropInfo) -> WorkspaceDrop {
+        WorkspaceDrop(
+            hasFileURLs: info.hasItemsConforming(to: [UTType.fileURL]),
+            hasInternalTypes: info.hasItemsConforming(to: WorkspaceDrop.internalTypes)
+        )
     }
 
-    func dropEntered(info: DropInfo) { isTargeted = true }
+    func validateDrop(info: DropInfo) -> Bool { Self.drop(info).validates }
+
+    func dropEntered(info: DropInfo) { isTargeted = Self.drop(info).importsFiles }
     func dropExited(info: DropInfo) { isTargeted = false }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: Self.drop(info).operation)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
-        guard validateDrop(info: info) else { return false }
-        return perform(info.itemProviders(for: [UTType.fileURL.identifier]))
+        guard Self.drop(info).importsFiles else { return false }
+        return perform(info.itemProviders(for: [UTType.fileURL]))
     }
 }
 

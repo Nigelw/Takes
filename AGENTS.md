@@ -55,7 +55,8 @@ Key ownership:
   the shared Open and Locate file picker,
   startup restoration ordering, the playlist control bar
   (`PlaylistTransportView`) with the playlist bottom bar placed below the
-  list, window-wide file drops (`WorkspaceFileDropDelegate`), the shared
+  list, window-wide file drops (`WorkspaceFileDropDelegate`, its policy
+  `WorkspaceDrop`), the shared
   `FileImportEmptyState` badge and `FileImportHighlight` glow, keyboard focus
   handling (including Esc clearing compare's loop), when the
   window fits its tracks (`scheduleContentFit`), and the
@@ -105,11 +106,18 @@ Key ownership:
   in `NSViewRepresentable` (items with versions as children), the A2 rows
   (`PlaylistRowMetrics`, `PlaylistRowView`, `PlaylistItemCellView`,
   `PlaylistVersionCellView` and its mark column, the thumbnail with its
-  rejection badge, chevron and Compare pill views), the row text colours
-  (`PlaylistRowTextStyle`),
+  rejection badge, chevron and Compare pill views, and `PlaylistGlyphView`
+  for their glyphs), the row text colours (`PlaylistRowTextStyle`),
   visible-row thumbnail requests, context menu, keyboard
-  handling, and row drag and drop. Row colors are `PlaylistRowPalette` in
-  `Theme.swift`.
+  handling, and the table's drag-and-drop callbacks (`PlaylistOutlineController`)
+  and drop feedback (`PlaylistNSOutlineView.showDropFeedback`). Row colors
+  are `PlaylistRowPalette` in `Theme.swift`.
+- `PlaylistRowDrag.swift`: playlist row drags
+  ([docs/playlist-row-drag.md](docs/playlist-row-drag.md)): where a drop
+  lands (`PlaylistRowDrop`, pure over playlist values), the drag in flight
+  and its dragging items (`PlaylistRowDrag`), the drag image
+  (`PlaylistRowDragPreview`), the file column (`RowDragFileLayout`) and the
+  insertion line (`PlaylistDropInsertionLine`).
 - `ContentView.swift`: the compare control bar's buttons, the compare title
   bar (`CompareInfoBar`: `CompareInfoBarMetrics`, the version count and
   `CompareInfoBarText`, the centring `CompareInfoBarRow`, and
@@ -163,7 +171,13 @@ Key ownership:
   existing-item admission from pairwise metadata evidence.
 - `RejectedMark.swift`: the rejection mark, a broken heart drawn in code
   (culling §9.1): its geometry on the 24-unit grid (the zigzag per size,
-  the halves moved apart), its image, and the badge's ring outline.
+  starting with a short drop from the notch, and the halves moved apart),
+  its image, the bar button's filled and outline template images
+  (`templateImage(size:filled:)`; the outline is one heart whose inner edge
+  is a smaller heart, `innerHeart`, with a crack line from that heart's top
+  centre to its bottom point, `outlineCrack`; its point, `outlineTip`, is
+  shorter and blunter than the filled mark's `tip`, and the crack narrows
+  into it, `outlineCrackShape`), and the badge's ring outline.
 - `WaveformStore.swift`: in-memory (process-lifetime) waveform generation —
   bounded to 2 concurrent decodes in session (top-first) order — plus the
   multi-resolution peak pyramid (`Waveform.reducedLevels`) the lanes draw
@@ -306,17 +320,58 @@ These are here to prevent parallel implementations and subtle regressions:
   expansion; the outline controller mirrors it in both directions.
   Imports preserve playlist selection and expansion. Newly imported groups
   start collapsed, including those opened in Compare by Shift-drop.
-- Playlist row drags are in-app only for organization (reorder, drop on an
-  item to group, drag versions between items or out to separate) and carry a
-  file URL for dragging out to Finder. An item row dragged out copies every
-  version whose file is there: `PlaylistNSOutlineView.beginDraggingSession`
-  adds the other versions as image-less, file-URL-only dragging items
-  (`extraDraggingItems`); in-app drops read `draggedNodes`, never those.
-  During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
-  vertical autoscroll step by elapsed time and bypasses that cap during
-  trackpad and wheel scrolling. The scroll view has zero vertical content
+- Playlist row drags ([docs/playlist-row-drag.md](docs/playlist-row-drag.md),
+  `PlaylistRowDrag.swift`) organize the playlist in-app (reorder, drop on a
+  track to group, move versions between tracks, drop versions between
+  tracks to separate them) and carry file URLs out to Finder. A dragged
+  track carries every version whose file is there, each file once. Read
+  the doc before changing drag code; the rules:
+  - In-app drops read the dragged rows (`PlaylistRowDrag.nodes`), never the
+    pasteboard.
+  - Nothing in the main window refuses a row or lane drag: AppKit re-forms
+    a refused drag and moves its count badge. `PlaylistRowDrop.resolve`
+    returns a plan for every proposal; `.noChange` validates as a move,
+    shows no feedback and is declined on release, so the preview slides back.
+    The window's drop target validates row and lane drags as a move and
+    declines them (`WorkspaceDrop`). No view inside a row registers for
+    drag types (row glyphs are `PlaylistGlyphView`). The formation stays
+    `.none`. A new view in the window that registers for file URLs breaks
+    this.
+  - Drop feedback goes through `PlaylistNSOutlineView.showDropFeedback`:
+    AppKit's style is `.none` except for a drop on a row. The table draws
+    its own insertion line, and `PlaylistRowView` highlights the parent
+    when the line falls between versions. Individual tracks and groups use
+    the same purple fill and ring. Selected rows stay inactive throughout
+    the drag.
+    The lower edge of an expanded parent inserts
+    before its first version. A collapsed target pauses after AppKit's hover
+    delay, then pulses the selection color twice over the purple fill before
+    it opens. The ring stays visible. A dragged track never expands mid-drag.
+  - The preview snapshots the grabbed row (`PlaylistRowView.dragImage`) at
+    its displayed width and height, aligned to the original grab point.
+    Unselected previews have a nearly opaque surface. Multi-row drags use
+    the grouped artwork's translucent backing-card colors on 3 pt strips,
+    with a 24 pt limit for the stack. The deduplicated payload sizes the stack.
+    The grabbed row leads even if it shares a file with a selected
+    parent. The leading item's frame is a square in the artwork column.
+    One custom image component draws the whole row and stack. Every other file gets
+    a square below it (`RowDragFileLayout`) for Finder's icons. Dragged rows
+    stay in place at 30% with their hover backgrounds hidden. Their selection
+    fill fades out at pickup. The window animates a cancelled preview toward
+    the grabbed row's current position and fades it at the viewport edge when
+    the row is offscreen. The source rows stay dimmed and hover stays
+    suppressed through the return slide. A visible selected preview fades out
+    over the restored row, while the other dragged rows fade their selection
+    fills back in. The selection fade and preview return respect Reduce Motion.
+  - Drops that reorder siblings use `NSOutlineView.moveItem` with the
+    dragged rows and their visible children above the other rows. The
+    animation respects Reduce Motion. Drops that change group membership
+    refresh the outline directly.
+- During playlist row drags, `PlaylistNSOutlineView.adjustScroll` caps AppKit's
+  vertical autoscroll step by elapsed time and eases the speed toward the
+  viewport edge. Trackpad and wheel scrolling bypass that cap. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
-  Finder file drops are position
+- Finder file drops are position
   independent: they go through the shared import path, which merges into a
   metadata match or appends. Holding Shift at drop time creates one new
   comparison in drop order, even for a single audio file and with automatic
@@ -343,11 +398,14 @@ These are here to prevent parallel implementations and subtle regressions:
   would leave the order unchanged. A selected track covers its child rows.
   The commands animate playlist rows through `NSOutlineView.moveItem`, with
   selected rows and their expanded children above the rows they pass, and
-  animate the active lane in Compare. Compare keeps the audio runtime in place, and
+  animate the active lane in Compare. Playlist Undo and Redo reuse the
+  original move’s row IDs for the same native animation. Compare keeps the audio runtime in place, and
   a Blind Listening move changes only the displayed order. Both animations
   respect Reduce Motion.
   Group Versions uses the first selected track as the destination and selects
-  its collapsed group row. Grouping via row drops also starts collapsed.
+  its collapsed group row. A drop on a track row appends and selects the
+  collapsed group. A drop between versions of an expanded group inserts
+  there and selects the group row while keeping it expanded.
   Ungroup Versions splits all versions of each selected track and any
   individually selected versions into standalone tracks, then selects the
   resulting track rows.
@@ -361,7 +419,13 @@ These are here to prevent parallel implementations and subtle regressions:
   background. Item and version
   titles truncate in the middle; item metadata truncates at the tail.
   Item rows use their key version's title tag or filename stem, duration,
-  thumbnail, and metadata. The Metadata tab in Settings controls which fields
+  thumbnail, and metadata. A multi-version item's thumbnail shows two
+  card edges below and right of the tile (`PlaylistRowMetrics.thumbnailStack`:
+  each 1 pt smaller per side and 3 pt further down and right, a 2 pt strip).
+  The edges are translucent (`PlaylistRowPalette.stackNearEdge`/`stackFarEdge`,
+  the far one fainter) so a selected row's colour shows through. Each draws only
+  its visible strip (`CardStack.visibleStrips`, a `PlaylistShapeView`), so
+  the fills never add up where cards overlap. The Metadata tab in Settings controls which fields
   appear on the second line (`TrackMetadataField`, Artist by default).
   `PlaylistRowText.metadataLine` joins enabled, available values with ` • `.
 - The key version is derived, never stored ([docs/culling-spec.md](docs/culling-spec.md)
@@ -418,7 +482,9 @@ These are here to prevent parallel implementations and subtle regressions:
   thumbnail goes greyscale at 45% (a Core Image filter on the tile layer),
   and a rejected track carries the 16 pt broken-heart badge at its
   artwork's bottom-right, its 2 pt heart-shaped ring
-  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`) cut out
+  (`RejectedMark.ringOutline`, `PlaylistThumbnailView.badgeCutout`: an
+  offset of the heart's silhouette, `gridSilhouette`, so it ends in one
+  point below the split tip) cut out
   of the tile and stack (`PlaylistCardsView`'s mask) so the row shows
   around it and through its crack. A version row's 34 pt mark column holds
   the speaker, the warning and the 12 pt heart, side by side.
@@ -436,7 +502,9 @@ These are here to prevent parallel implementations and subtle regressions:
   back. The outline gets the current version (`currentVersionID`) for this.
 - The playlist has no header bar. Its bottom bar (A2 §7) has Add Files…
   (⌘O's dialog) and Remove Selected (Delete's selection-aware removal),
-  Reject (`BottomBarRejectButton`, the menu's targets), the
+  Reject (`BottomBarRejectButton`, the menu's targets; its heart is
+  filled when every target is rejected, an outline otherwise, mixed
+  selections included, like Photos' Favorite button), the
   `…` pull-down with the Playlist menu's organization commands except
   Reject, and the
   `N tracks · m:ss` summary (one track per item, at its key version's
@@ -680,10 +748,10 @@ These are here to prevent parallel implementations and subtle regressions:
   the timeline starts at 0:00.
 - Each lane's 21 pt info strip (`LaneStripView`) is its own layer ABOVE the
   lanes' seek/loop gesture surface and the playhead line, with the lane
-  visuals below them; it has no background. Only the badge, title and format
-  (the drag source: reorder, drag-out to Finder, and the context menu —
-  Remove Version, Reveal in Finder, Reset Offset) and the offset field take
-  clicks; the strip's empty middle passes clicks through. The context menu
+  visuals below them; it has no background. The leading inset, badge, title,
+  and format form the drag source for reordering, dragging out to Finder,
+  and opening the context menu. The offset field takes clicks for editing.
+  The strip's empty middle passes clicks through. The context menu
   starts with Reject / Clear Rejection for that lane. Don't fold the
   strip into `TrackRowView` or put it under the gesture surface: its controls
   would stop receiving clicks and the playhead line would cross them. The
@@ -701,6 +769,25 @@ These are here to prevent parallel implementations and subtle regressions:
   enabled values with ` • ` for the strip, tooltip, and drag preview. Blind Listening Mode
   shows `Track n`, hides the format, tooltip and offset field, and disables
   Reveal in Finder.
+  The full-size drag preview renders the same `TrackRowView` and
+  `LaneStripView` at the lane's current width, with a static offset readout
+  and the bottom divider. It keeps the pointer's original grab position.
+  AppKit draws the complete lane as a single custom image component set
+  at pickup. The drag item has a square frame near the grab point for
+  Finder's file icon. The drag source leaves the image in place as the
+  pointer moves, to avoid cross-fades from reinstating it.
+  Neighboring lanes open a gap during reordering. During a lane drag, the
+  window places an AppKit receiver for the private reorder type above the
+  visible lane list. The gap stays open until `reorderComparisonVersion`
+  moves the loaded lanes in place at commit. AppKit animates its existing
+  drag item to the accepted slot. At arrival the window holds the image
+  over the live lane while it draws. A drop on the source slot is declined
+  on release.
+  On cancellation the window presents the preview at the release point
+  before the drag ends and animates it to the source lane's current position.
+  The lane stays hidden until arrival, then draws beneath the preview as
+  it fades out. An offscreen return fades at the scroll viewport edge.
+  The gap, landing, and return animations respect Reduce Motion.
 - A rejected lane (culling §5.4, §9.1) shows the 15 pt grey broken heart
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive
@@ -827,8 +914,12 @@ these reintroduces the exact regressions it fixed):
   `hasMultipleTracks`), the rejected/missing lane hatching, the playlist
   culling visuals (row text styles, the version mark column, the
   thumbnail's dimming and badge, the expanded now-playing split, the
-  broken heart's geometry: turns per size, the gap at notch and tip, and
-  halves that never overlap),
+  broken heart's geometry: turns per size, the gap at notch and tip,
+  halves that never overlap, the badge ring ending in one point, and the
+  Reject button's outline: one heart,
+  its crack running from the inner heart's top centre to its point, a
+  shorter, blunter point than the filled mark's, the crack narrowing into
+  it),
   the beta update preference and Sparkle channel selection,
   persisted window visibility, compact heights, the artwork/player
   invariant, retired control-bar preferences loading as defaults, the
@@ -865,9 +956,20 @@ these reintroduces the exact regressions it fixed):
   finding.
 - `LoopingTests.swift`, `TimelineHeaderMarkerTests.swift`, and
   `TrackAlignerTests.swift`: their named subsystems.
-- `TrackDropHighlightTests.swift`: drop targeting, the playlist outline's
+- `TrackDropHighlightTests.swift`: drop targeting, Compare's square Finder
+  frame, full-lane preview at the grab offset, landing and return after
+  scrolling, the playlist outline's
   row-drag autoscroll cap and manual scrolling during a drag, 32-version
-  limit alerts for item and version row drops, and import command routing.
+  limit alerts for item and version row drops, import command routing,
+  row drop resolution (every plan but `.noChange` changes the playlist,
+  over every dragged set and proposal; the drops that change nothing), a
+  row drag never validating as none, a no-change drop showing nothing,
+  declining and keeping the dragged track collapsed, insertion before an
+  expanded group's first version, flash timing and cancellation, native
+  reorder animation and stacking, empty group removal, Reduce Motion, the window
+  drop policy (`WorkspaceDrop`), and row drag items (each file carried once, no
+  row subview registered for drags, one image component for the full row and
+  stack, and square frames for Finder icons).
 - `TrackMetadataMatcherTests.swift` and
   `TrackSimilarityClusteringTests.swift`: title normalization and matching,
   and deterministic grouping. Coordinator integration
