@@ -1036,11 +1036,8 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             additionalRowCount: rows.count > 1 ? items.count - 1 : 0,
             appearance: row.effectiveAppearance, opaqueBackground: !row.isSelected
         )
-        let icon = preview.iconFrame(at: pointer)
-        leader.draggingFrame = icon
-        let components = preview.components
-        leader.imageComponentsProvider = { components }
-        PlaylistRowDrag.layOut(items, around: leader, icon: icon)
+        preview.configure(leader, at: pointer)
+        PlaylistRowDrag.layOut(items, around: leader, icon: leader.draggingFrame)
         // AppKit initially chooses a leader during beginDraggingSession.
         // Put the only visible item first, including when it replaced a
         // duplicate parent file, before AppKit uses the other item frames.
@@ -1510,16 +1507,14 @@ final class PlaylistNSOutlineView: NSOutlineView {
         guard row >= 0 else { return false }
         let rowFrame = rect(ofRow: row)
         let pointer = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
-        let iconOrigin = preview.iconFrame(at: pointer).origin
-        let (image, offset) = preview.compositedImage()
-        let imageAtSource = NSRect(origin: rowFrame.origin, size: image.size).offsetBy(dx: offset.x, dy: offset.y)
-        let start = preview.imageFrame(atIconOrigin: iconOrigin, imageSize: image.size, offset: offset)
+        let imageAtSource = NSRect(origin: rowFrame.origin, size: preview.image.size)
+        let start = preview.imageFrame(at: pointer)
         let destination = RowDragReturn.destination(row: rowFrame, image: imageAtSource, viewport: convert(clip.bounds, from: clip))
         let startInHost = host.convert(start, from: self)
         let destinationInHost = host.convert(destination.frame, from: self)
         // The window owns this image so it remains drawable after the
         // outline recycles the source row or clips its document subviews.
-        let view = RowDragImageView(frame: startInHost, image: image)
+        let view = RowDragImageView(frame: startInHost, image: preview.image)
         host.addSubview(view, positioned: .above, relativeTo: nil)
         returningPreview = view
         view.animateReturn(to: destinationInHost.origin, fadeAtEdge: destination.offscreen) { [weak self, weak view] in

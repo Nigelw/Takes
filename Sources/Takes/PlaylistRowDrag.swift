@@ -217,43 +217,6 @@ enum RowDragFileLayout {
     }
 }
 
-/// AppKit components use bottom-left coordinates relative to the file
-/// icon square. Finder can replace that square without cropping its icon.
-enum RowDragImage {
-    static func component(
-        _ key: NSDraggingItem.ImageComponentKey, frame: NSRect, relativeTo icon: NSRect,
-        draw: @escaping () -> Void
-    ) -> NSDraggingImageComponent {
-        let component = NSDraggingImageComponent(key: key)
-        component.frame = frame.offsetBy(dx: -icon.minX, dy: -icon.minY)
-        component.contents = NSImage(size: frame.size, flipped: false) { _ in
-            draw()
-            return true
-        }
-        return component
-    }
-
-    static func components(
-        rowBounds: NSRect, icon: NSRect, drawRow: @escaping () -> Void
-    ) -> [NSDraggingImageComponent] {
-        [
-            component(.label, frame: rowBounds, relativeTo: icon) {
-                let outside = NSBezierPath(rect: rowBounds)
-                outside.appendRect(icon)
-                outside.windingRule = .evenOdd
-                outside.addClip()
-                drawRow()
-            },
-            component(.icon, frame: icon, relativeTo: icon) {
-                let transform = NSAffineTransform()
-                transform.translateX(by: -icon.minX, yBy: -icon.minY)
-                transform.concat()
-                drawRow()
-            },
-        ]
-    }
-}
-
 /// A preview drawn above the window's contents without participating in hit testing.
 final class RowDragImageView: NSView {
     private static let slideDuration: TimeInterval = 0.18
@@ -308,14 +271,18 @@ final class RowDragImageView: NSView {
 }
 
 /// AppKit lays out Finder's file icons from the dragging item's square.
-/// The full row extends outside that square in a separate image component.
+/// A single custom component keeps the full row together as destinations change.
 struct PlaylistRowDragPreview {
+    static let rowComponentKey = NSDraggingItem.ImageComponentKey("rowPreview")
+
     let source: PlaylistNode
     let includesSelection: Bool
+    let image: NSImage
     private let rowOffset: NSPoint
-    let icon: NSRect
-    let components: [NSDraggingImageComponent]
+    private let icon: NSRect
+    private let rowComponent: NSDraggingImageComponent
 
+    @MainActor
     init(source: PlaylistNode, row: NSImage, sourceFrame: NSRect, grab: NSPoint,
          additionalRowCount: Int, appearance: NSAppearance, opaqueBackground: Bool) {
         self.source = source
@@ -325,88 +292,67 @@ struct PlaylistRowDragPreview {
         let columnHeight = source.itemID != nil ? PlaylistRowMetrics.thumbnailSide : iconSize.height
         icon = NSRect(x: PlaylistRowMetrics.thumbnailX, y: (row.size.height - columnHeight) / 2,
                       width: iconSize.width, height: iconSize.height)
-        components = Self.imageComponents(
-            row: row, icon: icon, additionalRowCount: additionalRowCount,
+        image = Self.makeImage(
+            row: row, additionalRowCount: additionalRowCount,
             appearance: appearance, opaqueBackground: opaqueBackground
         )
+        // AppKit measures the component relative to the bottom left of the file square.
+        let component = NSDraggingImageComponent(key: Self.rowComponentKey)
+        component.frame = NSRect(x: -icon.minX, y: icon.maxY - image.size.height,
+                                 width: image.size.width, height: image.size.height)
+        component.contents = image
+        rowComponent = component
     }
 
-    func iconFrame(at pointer: NSPoint) -> NSRect {
-        icon.offsetBy(dx: pointer.x + rowOffset.x, dy: pointer.y + rowOffset.y)
+    func configure(_ item: NSDraggingItem, at pointer: NSPoint) {
+        let origin = imageFrame(at: pointer).origin
+        item.draggingFrame = icon.offsetBy(dx: origin.x, dy: origin.y)
+        item.imageComponentsProvider = { [rowComponent] in [rowComponent] }
     }
 
-    /// Position of the composited preview when the native icon is at this
-    /// point. Both frames use the outline's flipped coordinates.
-    func imageFrame(atIconOrigin origin: NSPoint, imageSize: NSSize, offset: NSPoint) -> NSRect {
-        NSRect(x: origin.x - icon.minX + offset.x, y: origin.y - icon.minY + offset.y,
-               width: imageSize.width, height: imageSize.height)
+    /// The preview in the outline's flipped coordinates.
+    func imageFrame(at pointer: NSPoint) -> NSRect {
+        NSRect(x: pointer.x + rowOffset.x, y: pointer.y + rowOffset.y, width: image.size.width, height: image.size.height)
     }
 
-    /// Flatten the native drag components for the return animation. The
-    /// image's flipped origin is relative to the source row's top left.
-    func compositedImage() -> (NSImage, NSPoint) {
-        let bounds = components.reduce(NSRect.null) { $0.union($1.frame) }
-        let components = self.components
-        let image = NSImage(size: bounds.size, flipped: false) { _ in
-            for component in components {
-                (component.contents as? NSImage)?.draw(in: component.frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY))
+    static func makeImage(
+        row: NSImage, additionalRowCount: Int = 0,
+        appearance: NSAppearance, opaqueBackground: Bool = false
+    ) -> NSImage {
+        let front = PlaylistRowMetrics.highlightRect(in: NSRect(origin: .zero, size: row.size))
+        let radius = PlaylistRowMetrics.highlightRadius
+        let depth = max(additionalRowCount, 0)
+        // Keep one edge per payload item, with a 24 pt cap on the stack.
+        let previewStack = CardStack(shrink: 1, step: 4)
+        let fullExtent = previewStack.extent(depth: depth)
+        let extent = min(fullExtent, 24)
+        let scale = fullExtent > 0 ? extent / fullExtent : 1
+        let stack = CardStack(shrink: previewStack.shrink * scale, step: previewStack.step * scale)
+        let strips = stack.visibleStrips(behind: front, depth: depth, radius: radius)
+        let size = NSSize(width: row.size.width + extent, height: row.size.height + extent)
+        return NSImage(size: size, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            context.translateBy(x: 0, y: size.height)
+            context.scaleBy(x: 1, y: -1)
+            appearance.performAsCurrentDrawingAppearance {
+                let near = PlaylistRowPalette.stackNearEdge.cgColor
+                let far = PlaylistRowPalette.stackFarEdge.cgColor
+                for (index, strip) in strips.enumerated() {
+                    context.setFillColor(index == 0 ? near : far)
+                    context.addPath(strip)
+                    context.fillPath()
+                }
+                if opaqueBackground {
+                    context.setFillColor(PlaylistRowPalette.dragRowSurface.cgColor)
+                    context.addPath(CGPath(roundedRect: front, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                    context.fillPath()
+                }
             }
+            context.restoreGState()
+            row.draw(in: NSRect(origin: NSPoint(x: 0, y: extent), size: row.size))
             return true
         }
-        return (image, NSPoint(x: icon.minX + bounds.minX, y: icon.maxY - bounds.maxY))
-    }
-
-    static let stackComponentKey = NSDraggingItem.ImageComponentKey("rowStack")
-
-    static func imageComponents(
-        row: NSImage, icon: NSRect, additionalRowCount: Int = 0,
-        appearance: NSAppearance, opaqueBackground: Bool = false
-    ) -> [NSDraggingImageComponent] {
-        let rowBounds = NSRect(origin: .zero, size: row.size)
-        // The outline measures from the top; image components measure from the bottom.
-        let iconBounds = NSRect(x: icon.minX, y: row.size.height - icon.maxY,
-                                width: icon.width, height: icon.height)
-        var components: [NSDraggingImageComponent] = []
-        let depth = max(additionalRowCount, 0)
-        if depth > 0 {
-            // The row snapshot's selection fill is inset. Extend the stack
-            // from that fill so the exposed edges follow the front row.
-            let front = PlaylistRowMetrics.highlightRect(in: rowBounds)
-            // Keep one edge per payload item while limiting how far a
-            // large selection extends beyond the grabbed row.
-            let previewStack = CardStack(shrink: 1, step: 4)
-            let fullExtent = previewStack.extent(depth: depth)
-            let extent = min(fullExtent, 24)
-            let scale = extent / fullExtent
-            let stack = CardStack(shrink: previewStack.shrink * scale, step: previewStack.step * scale)
-            let strips = stack.visibleStrips(behind: front, depth: depth, radius: PlaylistRowMetrics.highlightRadius)
-            let frame = NSRect(x: 0, y: -extent, width: row.size.width + extent, height: row.size.height + extent)
-            components.append(RowDragImage.component(stackComponentKey, frame: frame, relativeTo: iconBounds) {
-                guard let context = NSGraphicsContext.current?.cgContext else { return }
-                context.translateBy(x: 0, y: frame.height)
-                context.scaleBy(x: 1, y: -1)
-                appearance.performAsCurrentDrawingAppearance {
-                    let near = PlaylistRowPalette.stackNearEdge.cgColor
-                    let far = PlaylistRowPalette.stackFarEdge.cgColor
-                    for (index, strip) in strips.enumerated() {
-                        context.setFillColor(index == 0 ? near : far)
-                        context.addPath(strip)
-                        context.fillPath()
-                    }
-                }
-            })
-        }
-        components += RowDragImage.components(rowBounds: rowBounds, icon: iconBounds) {
-            if opaqueBackground {
-                appearance.performAsCurrentDrawingAppearance {
-                    let radius = PlaylistRowMetrics.highlightRadius
-                    PlaylistRowPalette.dragRowSurface.setFill()
-                    NSBezierPath(roundedRect: PlaylistRowMetrics.highlightRect(in: rowBounds), xRadius: radius, yRadius: radius).fill()
-                }
-            }
-            row.draw(in: rowBounds)
-        }
-        return components
     }
 }
 

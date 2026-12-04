@@ -1208,32 +1208,38 @@ struct TrackDropHighlightTests {
     }
 
     @Test @MainActor
-    func playlistDragPreviewKeepsRowDimensionsAroundFinderIcon() {
+    func playlistDragPreviewUsesOneImageAroundTheFinderSquare() throws {
         for height in [PlaylistRowMetrics.itemHeight, PlaylistRowMetrics.versionHeight] {
             let size = NSSize(width: 540, height: height)
             let row = NSImage(size: size)
             let iconSize = PlaylistThumbnailView.size
-            let icon = NSRect(x: 36, y: 7, width: iconSize.width, height: iconSize.height)
-            let appearance = NSAppearance(named: .aqua)!
-            let components = PlaylistRowDragPreview.imageComponents(row: row, icon: icon, appearance: appearance)
-            #expect(components.map(\.key) == [.label, .icon])
-            #expect(components[0].frame == NSRect(
-                x: -icon.minX, y: icon.maxY - height, width: size.width, height: height
-            ))
-            #expect(components[1].frame == NSRect(origin: .zero, size: iconSize))
-            for additionalRowCount in [1, 2, 5, 20] {
-                let stacked = PlaylistRowDragPreview.imageComponents(
-                    row: row, icon: icon, additionalRowCount: additionalRowCount, appearance: appearance
+            let isItem = height == PlaylistRowMetrics.itemHeight
+            let source = PlaylistNode(isItem ? .item(UUID()) : .version(UUID()))
+            let sourceFrame = NSRect(origin: NSPoint(x: 4, y: 60), size: size)
+            let grab = NSPoint(x: 140, y: sourceFrame.midY)
+            let pointer = NSPoint(x: grab.x + 20, y: grab.y - 5)
+            let origin = NSPoint(x: sourceFrame.minX + 20, y: sourceFrame.minY - 5)
+            let iconHeight = isItem ? PlaylistRowMetrics.thumbnailSide : iconSize.height
+            let icon = NSRect(x: PlaylistRowMetrics.thumbnailX, y: (height - iconHeight) / 2,
+                              width: iconSize.width, height: iconSize.height)
+            let appearance = try #require(NSAppearance(named: .aqua))
+            for additionalRowCount in [0, 1, 2, 5, 20] {
+                let preview = PlaylistRowDragPreview(
+                    source: source, row: row, sourceFrame: sourceFrame, grab: grab,
+                    additionalRowCount: additionalRowCount, appearance: appearance, opaqueBackground: false
                 )
-                #expect(stacked.map(\.key) == [PlaylistRowDragPreview.stackComponentKey, .label, .icon])
-                #expect(Array(stacked.dropFirst()).map(\.frame) == components.map(\.frame))
+                let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
+                preview.configure(item, at: pointer)
                 let extent = CGFloat(min(additionalRowCount * 3, 24))
-                #expect(stacked[0].frame.width == size.width + extent)
-                #expect(stacked[0].frame.height == height + extent)
-                #expect(stacked[0].frame.minY == components[0].frame.minY - extent)
-            }
-            for component in components {
-                #expect((component.contents as? NSImage)?.size == component.frame.size)
+                let imageSize = NSSize(width: size.width + extent, height: size.height + extent)
+                #expect(item.draggingFrame == icon.offsetBy(dx: origin.x, dy: origin.y))
+                #expect(preview.imageFrame(at: pointer) == NSRect(origin: origin, size: imageSize))
+                let components = try #require(item.imageComponents)
+                #expect(components.map(\.key) == [PlaylistRowDragPreview.rowComponentKey])
+                let component = try #require(components.first)
+                #expect(component.frame == NSRect(origin: NSPoint(x: -icon.minX, y: icon.maxY - imageSize.height),
+                                                  size: imageSize))
+                #expect((component.contents as? NSImage) === preview.image)
             }
         }
     }
@@ -1242,11 +1248,7 @@ struct TrackDropHighlightTests {
     func playlistDragStackUsesTheGroupedArtworkShades(dark: Bool) throws {
         let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
         let row = NSImage(size: NSSize(width: 180, height: 46))
-        let icon = NSRect(x: 30, y: 5, width: 38, height: 38)
-        let components = PlaylistRowDragPreview.imageComponents(
-            row: row, icon: icon, additionalRowCount: 2, appearance: appearance
-        )
-        let stack = try #require(components.first?.contents as? NSImage)
+        let stack = PlaylistRowDragPreview.makeImage(row: row, additionalRowCount: 2, appearance: appearance)
         let tiff = try #require(stack.tiffRepresentation)
         let bitmap = try #require(NSBitmapImageRep(data: tiff))
         let x = bitmap.pixelsWide / 2
@@ -1279,11 +1281,7 @@ struct TrackDropHighlightTests {
     func unselectedPlaylistDragPreviewHasAnOpaqueSurface(dark: Bool) throws {
         let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
         let row = NSImage(size: NSSize(width: 180, height: 46))
-        let icon = NSRect(x: 30, y: 5, width: 38, height: 38)
-        let components = PlaylistRowDragPreview.imageComponents(
-            row: row, icon: icon, appearance: appearance, opaqueBackground: true
-        )
-        let body = try #require(components.first?.contents as? NSImage)
+        let body = PlaylistRowDragPreview.makeImage(row: row, appearance: appearance, opaqueBackground: true)
         let tiff = try #require(body.tiffRepresentation)
         let bitmap = try #require(NSBitmapImageRep(data: tiff))
         let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB))
@@ -1445,13 +1443,12 @@ struct TrackDropHighlightTests {
         #expect(drag.items.count == 2)
         #expect(drag.items.first === rows[1])
         #expect(preview.source === nodes[1])
-        #expect(preview.components[0].frame.height == sourceFrame.height + 3)
-        #expect(drag.items[0].draggingFrame == preview.icon.offsetBy(dx: sourceFrame.minX + 6, dy: sourceFrame.minY + 9))
-        let (returnImage, offset) = preview.compositedImage()
-        let returnFrame = preview.imageFrame(atIconOrigin: drag.items[0].draggingFrame.origin,
-                                             imageSize: returnImage.size, offset: offset)
-        #expect(returnFrame.origin == NSPoint(x: sourceFrame.minX + 6 + offset.x, y: sourceFrame.minY + 9 + offset.y))
-        #expect(returnImage.size.height >= preview.components[0].frame.height)
+        #expect(preview.image.size.height == sourceFrame.height + 3)
+        #expect(preview.imageFrame(at: pointer).origin == NSPoint(x: sourceFrame.minX + 6, y: sourceFrame.minY + 9))
+        let icon = drag.items[0].draggingFrame
+        #expect(icon.minX == sourceFrame.minX + 6 + PlaylistRowMetrics.thumbnailX)
+        #expect(icon.midY == sourceFrame.midY + 9)
+        #expect(drag.items[0].imageComponents?.map(\.key) == [PlaylistRowDragPreview.rowComponentKey])
     }
 
     @Test @MainActor

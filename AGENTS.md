@@ -352,8 +352,8 @@ These are here to prevent parallel implementations and subtle regressions:
     the grouped artwork's translucent backing-card colors on 3 pt strips,
     with a 24 pt limit for the stack. The deduplicated payload sizes the stack.
     The grabbed row leads even if it shares a file with a selected
-    parent. The leading item's frame is a square in the artwork column,
-    and its image components extend across the row. Every other file gets
+    parent. The leading item's frame is a square in the artwork column.
+    One custom image component draws the whole row and stack. Every other file gets
     a square below it (`RowDragFileLayout`) for Finder's icons. Dragged rows
     stay in place at 30% with their hover backgrounds hidden. Their selection
     fill fades out at pickup. The window animates a cancelled preview toward

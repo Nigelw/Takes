@@ -38,7 +38,8 @@ of their own) and carries files out to Finder or another app.
   determines the stack and badge, and the strips narrow once the stack
   reaches 24 pt.
 - The grabbed row leads the drag from the start, including a version that
-  shares its file with a selected parent. The outline leaves the session's
+  shares its file with a selected parent. The row and its backing cards
+  travel as one custom image component. The outline leaves the session's
   preview in place when AppKit asks the destination to update its images.
 - The preview keeps the pointer's original position within the row. The
   source rows stay in place at 30% (`PlaylistRowView.isDragSource`), with
@@ -55,8 +56,7 @@ of their own) and carries files out to Finder or another app.
 
 Finder places its file icons using the dragging items' frames. The
 grabbed row uses a square in the artwork column as its dragging frame.
-`PlaylistRowDragPreview` draws that square as the `.icon` component and
-the rest of the snapshot as `.label`, extending outside the square.
+The custom preview extends outside the square and keeps the same grab point.
 
 - Every other file gets an image-less square of the same size in a column
   under the grabbed row's square, 64 pt apart (`RowDragFileLayout`). At
@@ -173,6 +173,7 @@ they can't drive AppKit's drag loop. After changing drag code, check:
 - Drag two versions over their own track's row. The badge doesn't move.
 - Drag over other rows' artwork, then over the cover, the control bar and
   the bottom bar. The badge stays put, and the pointer stays plain outside
-  the list.
+  the list. Check the preview stays steady while crossing the outline and
+  window boundaries.
 - Drag a grouped track to a Finder window and rest there. The file icons
   form one column, with their names readable.
