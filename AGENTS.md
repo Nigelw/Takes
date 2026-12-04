@@ -968,8 +968,8 @@ these reintroduces the exact regressions it fixed):
   expanded group's first version, flash timing and cancellation, native
   reorder animation and stacking, empty group removal, Reduce Motion, the window
   drop policy (`WorkspaceDrop`), and row drag items (each file carried once, no
-  row subview registered for drags, the card's three components, the file
-  column's squares).
+  row subview registered for drags, one image component for the full row and
+  stack, and square frames for Finder icons).
 - `TrackMetadataMatcherTests.swift` and
   `TrackSimilarityClusteringTests.swift`: title normalization and matching,
   and deterministic grouping. Coordinator integration
