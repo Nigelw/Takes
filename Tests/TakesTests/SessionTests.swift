@@ -3192,10 +3192,14 @@ struct SessionTests {
 
     @Test
     func rejectedMarkUsesFewerTurnsAtSmallSizes() {
-        #expect(RejectedMark.turns(size: 12).count == 3)
-        #expect(RejectedMark.turns(size: 16).count == 3)
-        #expect(RejectedMark.turns(size: 18).count == 3)
-        #expect(RejectedMark.turns(size: 32).count == 5)
+        #expect(RejectedMark.turns(size: 12).count == 4)
+        #expect(RejectedMark.turns(size: 16).count == 4)
+        #expect(RejectedMark.turns(size: 18).count == 4)
+        #expect(RejectedMark.turns(size: 32).count == 6)
+        // Each zigzag starts with a straight drop from the notch.
+        for size in [CGFloat(12), 32] {
+            #expect(RejectedMark.turns(size: size)[0].x == RejectedMark.notch.x)
+        }
     }
 
     @Test
@@ -3217,7 +3221,7 @@ struct SessionTests {
             func gap(at point: CGPoint) -> CGFloat {
                 point.applying(separation.rightTransform).x - point.applying(separation.leftTransform).x
             }
-            #expect(abs(gap(at: RejectedMark.notch) - separation.baseGap * 1.5) < 0.001)
+            #expect(abs(gap(at: RejectedMark.notch) - separation.baseGap * 1.25) < 0.001)
             #expect(abs(gap(at: RejectedMark.tip) - separation.baseGap * 0.45) < 0.001)
             // At least about a pixel and a half at the notch.
             #expect(separation.notchGap * size / 24 >= 1.4)
@@ -3233,6 +3237,73 @@ struct SessionTests {
             #expect(rect.contains(halves.left.boundingBoxOfPath))
             #expect(rect.contains(halves.right.boundingBoxOfPath))
         }
+    }
+
+    @MainActor @Test
+    func rejectButtonOutlineIsOneHeartWithACrackLine() throws {
+        let size = BottomBarRejectButton.glyphSize
+        let separation = RejectedMark.separation(size: size)
+        func place(_ x: CGFloat, _ y: CGFloat, _ transform: CGAffineTransform = .identity) -> CGPoint {
+            let point = CGPoint(x: x, y: y).applying(transform)
+            return CGPoint(x: point.x * size / 24, y: point.y * size / 24)
+        }
+        // The middle of the left lobe, over 2 pt from each of its edges.
+        let lobe = place(6.5, 8.5, separation.leftTransform)
+        // Half a point inside the heart's outer edge, within the outline.
+        let edge = place(3, 8.6)
+        // Midway along the filled mark's second zigzag segment: inside its
+        // gap, and on the outline's crack line.
+        let crack = place(11.95, 12.05)
+
+        let filled = try Self.alphas(of: RejectedMark.templateImage(size: size, filled: true), at: [lobe, edge, crack])
+        #expect(filled[0] > 240)
+        #expect(filled[1] > 240)
+        #expect(filled[2] < 15)
+
+        let outline = try Self.alphas(of: RejectedMark.templateImage(size: size, filled: false), at: [lobe, edge, crack])
+        #expect(outline[0] < 15)
+        #expect(outline[1] > 240)
+        #expect(outline[2] > 240)
+    }
+
+    @Test
+    func rejectedMarkOutlineCrackRunsFromTheInnerHeartsTopToItsPoint() {
+        let hole = RejectedMark.outlineHole
+        // The inner heart's top V sits below the notch, its point above the tip.
+        #expect(abs(hole.top.x - RejectedMark.notch.x) < 0.001)
+        #expect(abs(hole.top.y - (RejectedMark.notch.y + RejectedMark.outlineDip)) < 0.001)
+        #expect(abs(hole.bottom.x - RejectedMark.tip.x) < 0.001)
+        #expect(hole.bottom.y < RejectedMark.tip.y - RejectedMark.outlineGridWidth)
+        #expect(hole.bottom.y > RejectedMark.tip.y - 2 * RejectedMark.outlineGridWidth)
+        // Every point of the inner edge is inside the heart.
+        let heart = RejectedMark.gridHeart()
+        #expect(hole.edge.allSatisfy { heart.contains($0) })
+        for size in [CGFloat(12), 32] {
+            let crack = RejectedMark.outlineCrack(size: size)
+            #expect(crack.first == hole.top)
+            #expect(crack.last == hole.bottom)
+            // The stem leaves the V straight down.
+            #expect(crack[1].x == hole.top.x && crack[1].y > hole.top.y)
+        }
+    }
+
+    /// The image's alpha at each point (in points, y down), drawn at 4×.
+    @MainActor
+    private static func alphas(of image: NSImage, at points: [CGPoint]) throws -> [UInt8] {
+        let scale: CGFloat = 4
+        let width = Int(image.size.width * scale), height = Int(image.size.height * scale)
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: NSRect(origin: .zero, size: image.size))
+        NSGraphicsContext.restoreGraphicsState()
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        // The bitmap's first row is the image's top.
+        return points.map { bytes[(Int($0.y * scale) * width + Int($0.x * scale)) * 4 + 3] }
     }
 
     @Test
