@@ -3251,14 +3251,16 @@ struct SessionTests {
     @Test
     func rejectedMarkOutlineCrackRunsFromTheInnerHeartsTopToItsPoint() {
         let hole = RejectedMark.outlineHole
-        // The inner heart's top V sits below the notch, its point above the tip.
+        let tip = RejectedMark.outlineTip
+        // The inner heart's top V sits below the notch, its point above the
+        // outline's tip.
         #expect(abs(hole.top.x - RejectedMark.notch.x) < 0.001)
         #expect(abs(hole.top.y - (RejectedMark.notch.y + RejectedMark.outlineDip)) < 0.001)
-        #expect(abs(hole.bottom.x - RejectedMark.tip.x) < 0.001)
-        #expect(hole.bottom.y < RejectedMark.tip.y - RejectedMark.outlineGridWidth)
-        #expect(hole.bottom.y > RejectedMark.tip.y - 2 * RejectedMark.outlineGridWidth)
-        // Every point of the inner edge is inside the heart.
-        let heart = RejectedMark.gridHeart()
+        #expect(abs(hole.bottom.x - tip.x) < 0.001)
+        #expect(hole.bottom.y < tip.y - RejectedMark.outlineGridWidth)
+        #expect(hole.bottom.y > tip.y - 2 * RejectedMark.outlineGridWidth)
+        // Every point of the inner edge is inside the outline's heart.
+        let heart = RejectedMark.gridHeart(tip: tip)
         #expect(hole.edge.allSatisfy { heart.contains($0) })
         for size in [CGFloat(12), 32] {
             let crack = RejectedMark.outlineCrack(size: size)
@@ -3266,6 +3268,54 @@ struct SessionTests {
             #expect(crack.last == hole.bottom)
             // The stem leaves the V straight down.
             #expect(crack[1].x == hole.top.x && crack[1].y > hole.top.y)
+        }
+    }
+
+    @Test
+    func rejectButtonOutlineHasAShorterBlunterPointThanTheFilledMark() {
+        let filled = RejectedMark.leftSide
+        let outline = RejectedMark.heartSide(from: RejectedMark.outlineTip)
+        #expect(RejectedMark.outlineTip.x == RejectedMark.tip.x)
+        #expect(RejectedMark.outlineTip.y < RejectedMark.tip.y)
+        #expect(
+            RejectedMark.gridHeart(tip: RejectedMark.outlineTip).boundingBoxOfPath.maxY
+                < RejectedMark.gridHeart().boundingBoxOfPath.maxY
+        )
+        // Only the bottom of each side moves: every other point is shared.
+        #expect(outline[0].control1 == filled[0].control1)
+        #expect(outline[0].control2 == filled[0].control2)
+        #expect(outline[0].end == filled[0].end)
+        #expect(Array(outline.dropFirst()) == Array(filled.dropFirst()))
+        // Each side leaves the point closer to horizontal, so the two meet at
+        // a wider angle.
+        #expect(abs(outline[0].tangent(at: 0).dy) < abs(filled[0].tangent(at: 0).dy))
+    }
+
+    @Test
+    func rejectButtonOutlineCrackNarrowsIntoTheBottomPoint() {
+        let fullHalf = RejectedMark.outlineGridWidth / 2
+        let endHalf = fullHalf * RejectedMark.outlineCrackEndWidth
+        func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        for size in [CGFloat(12), 32] {
+            let crack = RejectedMark.outlineCrack(size: size)
+            let shape = RejectedMark.outlineCrackShape(size: size)
+            // Whether the crack reaches `half` either side of `point`,
+            // measured square to the run from `a` to `b`.
+            func isHalfWidth(_ half: CGFloat, at point: CGPoint, across a: CGPoint, _ b: CGPoint) -> Bool {
+                let dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
+                func offset(_ distance: CGFloat) -> CGPoint {
+                    CGPoint(x: point.x - dy / length * distance, y: point.y + dx / length * distance)
+                }
+                return [half - 0.05, 0.05 - half].allSatisfy { shape.contains(offset($0)) }
+                    && [half + 0.05, -0.05 - half].allSatisfy { !shape.contains(offset($0)) }
+            }
+            let lastTurn = crack[crack.count - 2], bottom = crack[crack.count - 1]
+            // Full width along the first run, from the stem to the first turn.
+            #expect(isHalfWidth(fullHalf, at: midpoint(crack[1], crack[2]), across: crack[1], crack[2]))
+            // Narrower at the bottom point, and in between halfway down the
+            // last run.
+            #expect(isHalfWidth(endHalf, at: bottom, across: lastTurn, bottom))
+            #expect(isHalfWidth((fullHalf + endHalf) / 2, at: midpoint(lastTurn, bottom), across: lastTurn, bottom))
         }
     }
 

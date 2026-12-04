@@ -14,13 +14,15 @@ import AppKit
 ///
 /// The Reject button's outline is drawn differently: one heart whose inner
 /// edge is a smaller heart (`innerHeart`), with the crack as a line from
-/// the inner heart's top centre to its bottom point (`outlineCrack`).
+/// the inner heart's top centre to its bottom point (`outlineCrack`). Its
+/// point is shorter than the filled mark's (`outlineTip`), and the crack
+/// narrows into it (`outlineCrackShape`).
 enum RejectedMark {
     static let notch = CGPoint(x: 12, y: 6.4)
     static let tip = CGPoint(x: 12, y: 21.2)
 
     /// One cubic segment of the silhouette.
-    struct Cubic: Sendable {
+    struct Cubic: Sendable, Equatable {
         var start: CGPoint
         var control1: CGPoint
         var control2: CGPoint
@@ -66,20 +68,32 @@ enum RejectedMark {
     }
 
     /// The silhouette's left side, from the tip up and round to the notch.
-    static let leftSide = [
-        Cubic(start: tip, control1: CGPoint(x: 9.5, y: 19.6), control2: CGPoint(x: 2, y: 14.8), end: CGPoint(x: 2, y: 8.6)),
-        Cubic(start: CGPoint(x: 2, y: 8.6), control1: CGPoint(x: 2, y: 5.3), control2: CGPoint(x: 4.5, y: 2.8), end: CGPoint(x: 7.5, y: 2.8)),
-        Cubic(start: CGPoint(x: 7.5, y: 2.8), control1: CGPoint(x: 9.5, y: 2.8), control2: CGPoint(x: 11.2, y: 4), end: notch),
-    ]
+    static let leftSide = heartSide(from: tip)
     /// The right side, from the notch round and down to the tip: the left
     /// side mirrored.
     static let rightSide = leftSide.reversed().map(\.mirroredBackwards)
 
-    /// The whole heart on the grid (y down), unsplit.
-    static func gridHeart() -> CGPath {
+    /// A left side from a bottom point at `tip` up and round to the notch.
+    /// The bottom curve keeps its control point by the tip, so a higher tip
+    /// only changes the bottom of the side, and the two sides meet at a
+    /// wider angle.
+    static func heartSide(from tip: CGPoint) -> [Cubic] {
+        [
+            Cubic(start: tip, control1: CGPoint(x: 9.5, y: 19.6), control2: CGPoint(x: 2, y: 14.8), end: CGPoint(x: 2, y: 8.6)),
+            Cubic(start: CGPoint(x: 2, y: 8.6), control1: CGPoint(x: 2, y: 5.3), control2: CGPoint(x: 4.5, y: 2.8), end: CGPoint(x: 7.5, y: 2.8)),
+            Cubic(start: CGPoint(x: 7.5, y: 2.8), control1: CGPoint(x: 9.5, y: 2.8), control2: CGPoint(x: 11.2, y: 4), end: notch),
+        ]
+    }
+
+    /// The whole heart on the grid (y down), unsplit, with its bottom point
+    /// at `tip`.
+    static func gridHeart(tip: CGPoint = RejectedMark.tip) -> CGPath {
+        let left = heartSide(from: tip)
         let path = CGMutablePath()
         path.move(to: tip)
-        (leftSide + rightSide).forEach { path.addCurve(to: $0.end, control1: $0.control1, control2: $0.control2) }
+        (left + left.reversed().map(\.mirroredBackwards)).forEach {
+            path.addCurve(to: $0.end, control1: $0.control1, control2: $0.control2)
+        }
         path.closeSubpath()
         return path
     }
@@ -228,6 +242,15 @@ enum RejectedMark {
     /// The outline crack's straight drop from the inner heart's top before
     /// its first turn, so it meets the V symmetrically.
     static let outlineStem: CGFloat = 0.4
+    /// The outline's bottom point, 0.4 units above the filled mark's `tip`, so
+    /// the outline reaches less far down and its sides meet at about 129°
+    /// instead of 115°. The filled mark and the badge ring keep `tip`.
+    static let outlineTip = CGPoint(x: 12, y: 20.8)
+    /// The outline crack's width where it meets the bottom point, as a
+    /// fraction of `outlineGridWidth`. The crack narrows along its last run,
+    /// from the last turn down to the point, so the junction doesn't look
+    /// heavy.
+    static let outlineCrackEndWidth: CGFloat = 0.7
 
     /// The outline's inner edge: a smaller heart, as a polygon on the grid
     /// (y down).
@@ -247,15 +270,16 @@ enum RejectedMark {
         }
     }
 
-    /// The silhouette inset by `inset`. Its sides run down to where they
-    /// meet at the bottom centre. At the top, two straight arms, each tangent
-    /// to its lobe's inset curve, meet in a sharp V at the top centre, `dip`
-    /// below the notch (a constant inset would round the V off instead).
-    static func innerHeart(dip: CGFloat, inset: CGFloat) -> InnerHeart {
+    /// The silhouette with its bottom point at `tip`, inset by `inset`. Its
+    /// sides run down to where they meet at the bottom centre. At the top,
+    /// two straight arms, each tangent to its lobe's inset curve, meet in a
+    /// sharp V at the top centre, `dip` below the notch (a constant inset
+    /// would round the V off instead).
+    static func innerHeart(dip: CGFloat, inset: CGFloat, tip: CGPoint) -> InnerHeart {
         let steps = 80
         // The left side inset, sampled from the tip to the notch. Inward is
         // to the right of the direction of travel (y down).
-        let side = leftSide.flatMap { segment in
+        let side = heartSide(from: tip).flatMap { segment in
             (0...steps).map { step -> CGPoint in
                 let t = CGFloat(step) / CGFloat(steps)
                 let point = segment.point(at: t), tangent = segment.tangent(at: t)
@@ -283,11 +307,11 @@ enum RejectedMark {
     }
 
     /// The outline's inner heart.
-    static let outlineHole = innerHeart(dip: outlineDip, inset: outlineGridWidth)
+    static let outlineHole = innerHeart(dip: outlineDip, inset: outlineGridWidth, tip: outlineTip)
     /// A slightly larger inner heart that the crack is clipped to, so the
     /// crack overlaps the outline instead of meeting it along an
     /// anti-aliased seam.
-    private static let outlineCrackClip = innerHeart(dip: outlineDip - 0.25, inset: outlineGridWidth - 0.25)
+    private static let outlineCrackClip = innerHeart(dip: outlineDip - 0.25, inset: outlineGridWidth - 0.25, tip: outlineTip)
 
     /// The outline's crack, from the inner heart's top centre to its bottom
     /// point: a short straight stem, then the zigzag.
@@ -297,6 +321,60 @@ enum RejectedMark {
             ? [CGPoint(x: 10.4, y: 11.2), CGPoint(x: 13.6, y: 13.8)]
             : [CGPoint(x: 10.6, y: 10.9), CGPoint(x: 13.2, y: 13.3), CGPoint(x: 10.9, y: 15.9)]
         return [top, CGPoint(x: top.x, y: top.y + outlineStem)] + turns + [outlineHole.bottom]
+    }
+
+    /// The outline's crack as a shape on the grid: `outlineCrack`, run on
+    /// 3 units past each end so the ends merge into the outline,
+    /// `outlineGridWidth` wide down to the last turn, then narrowing to
+    /// `outlineCrackEndWidth` of that at the bottom point. Drawn clipped to
+    /// the hole.
+    static func outlineCrackShape(size: CGFloat) -> CGPath {
+        let crack = outlineCrack(size: size)
+        func runOn(_ end: CGPoint, from previous: CGPoint) -> CGPoint {
+            let dx = end.x - previous.x, dy = end.y - previous.y, length = hypot(dx, dy)
+            return CGPoint(x: end.x + dx / length * 3, y: end.y + dy / length * 3)
+        }
+        let line = [runOn(crack[0], from: crack[1])] + crack + [runOn(crack[crack.count - 1], from: crack[crack.count - 2])]
+        // The bottom point and the run-on past it take the narrower width.
+        let widths = line.indices.map { $0 < line.count - 2 ? outlineGridWidth : outlineGridWidth * outlineCrackEndWidth }
+        return taperedLine(line, widths: widths)
+    }
+
+    /// A polyline widened into a polygon with each point at its own width,
+    /// so a line can narrow along a run. Joins are mitred, the mitre capped
+    /// at `miterLimit` times half the width.
+    static func taperedLine(_ points: [CGPoint], widths: [CGFloat], miterLimit: CGFloat = 4) -> CGPath {
+        // The unit normal to a → b, to the right of the direction of travel
+        // (y down).
+        func normal(_ a: CGPoint, _ b: CGPoint) -> CGVector {
+            let dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
+            return CGVector(dx: -dy / length, dy: dx / length)
+        }
+        let last = points.count - 1
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for index in points.indices {
+            let offset: CGVector
+            if index == 0 {
+                offset = normal(points[0], points[1])
+            } else if index == last {
+                offset = normal(points[last - 1], points[last])
+            } else {
+                let incoming = normal(points[index - 1], points[index])
+                let outgoing = normal(points[index], points[index + 1])
+                let sum = CGVector(dx: incoming.dx + outgoing.dx, dy: incoming.dy + outgoing.dy)
+                let length = hypot(sum.dx, sum.dy)
+                let mitre = CGVector(dx: sum.dx / length, dy: sum.dy / length)
+                let scale = min(1 / (mitre.dx * incoming.dx + mitre.dy * incoming.dy), miterLimit)
+                offset = CGVector(dx: mitre.dx * scale, dy: mitre.dy * scale)
+            }
+            let half = widths[index] / 2, point = points[index]
+            left.append(CGPoint(x: point.x + offset.dx * half, y: point.y + offset.dy * half))
+            right.append(CGPoint(x: point.x - offset.dx * half, y: point.y - offset.dy * half))
+        }
+        let path = CGMutablePath()
+        path.addLines(between: left + right.reversed())
+        path.closeSubpath()
+        return path
     }
 
     /// The mark as a template image, for controls that tint their glyph
@@ -322,32 +400,23 @@ enum RejectedMark {
         return image
     }
 
-    /// The outline in the context's colours: the heart with the inner heart
-    /// cut out, then the crack across the hole, run on past its ends so they
-    /// merge into the outline.
+    /// The outline in the context's colours: the heart, with its point at
+    /// `outlineTip`, with the inner heart cut out, then the crack across the
+    /// hole.
     private static func drawOutline(size: CGFloat, in rect: CGRect, context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: size / 24, y: size / 24)
 
-        context.addPath(gridHeart())
+        context.addPath(gridHeart(tip: outlineTip))
         context.addPath(outlineHole.path)
         context.fillPath(using: .evenOdd)
 
-        let crack = outlineCrack(size: size)
-        func runOn(_ end: CGPoint, from previous: CGPoint) -> CGPoint {
-            let dx = end.x - previous.x, dy = end.y - previous.y, length = hypot(dx, dy)
-            return CGPoint(x: end.x + dx / length * 3, y: end.y + dy / length * 3)
-        }
-        let line = [runOn(crack[0], from: crack[1])] + crack + [runOn(crack[crack.count - 1], from: crack[crack.count - 2])]
         context.addPath(outlineCrackClip.path)
         context.clip()
-        context.setLineWidth(outlineGridWidth)
-        context.setLineJoin(.miter)
-        context.setMiterLimit(4)
-        context.addLines(between: line)
-        context.strokePath()
+        context.addPath(outlineCrackShape(size: size))
+        context.fillPath()
     }
 
     /// The badge's ring as one outline: the heart's silhouette
