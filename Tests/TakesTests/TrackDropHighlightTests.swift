@@ -1302,6 +1302,66 @@ struct TrackDropHighlightTests {
         #expect(row.isHovered)
     }
 
+    @Test(arguments: [false, true]) @MainActor
+    func cancelledPlaylistDragRestoresSelectionAfterThePreviewReturns(reduceMotion: Bool) async throws {
+        let fixture = try RowDropFixture.outline(items: RowDropFixture.items(), expanded: [])
+        let outline = fixture.outline, controller = fixture.controller
+        RowDropFixture.refresh(controller, from: fixture.playlist, reduceMotion: reduceMotion)
+        let window = NSWindow(contentRect: fixture.scroll.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = PlaylistReturnTestHost(frame: fixture.scroll.frame)
+        host.addSubview(fixture.scroll)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+
+        let source = try #require(outline.item(atRow: 0) as? PlaylistNode)
+        outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let row = try #require(outline.rowView(atRow: 0, makeIfNecessary: true) as? PlaylistRowView)
+        var previewRemoval: (sourceWasRestored: Bool, opacity: CGFloat)?
+        host.onPreviewRemoval = { preview in
+            previewRemoval = (!row.isPlaylistDragActive && row.isSelected && row.alphaValue == 1, preview.alphaValue)
+        }
+        let writer = try #require(controller.outlineView(outline, pasteboardWriterForItem: source))
+        let frame = outline.rect(ofRow: 0)
+        let pickup = NSPoint(x: frame.midX, y: frame.midY)
+        let release = window.convertPoint(toScreen: outline.convert(NSPoint(x: pickup.x + 80, y: pickup.y + 100), to: nil))
+        _ = outline.prepareDraggingItems([NSDraggingItem(pasteboardWriter: writer)], at: pickup)
+        try #require(outline.hasDragPreview)
+
+        let session = NSDraggingSession()
+        controller.outlineView(outline, draggingSession: session, willBeginAt: .zero, forItems: [source])
+        #expect(row.isSelected)
+        let pickupFade = row.layer?.sublayers?.compactMap { $0.animation(forKey: "dragSelectionFade") as? CABasicAnimation }.first
+        if reduceMotion {
+            #expect(pickupFade == nil)
+        } else {
+            #expect(pickupFade?.fromValue as? Float == 1)
+            #expect(pickupFade?.toValue as? Float == 0)
+        }
+
+        controller.outlineView(outline, draggingSession: session, endedAt: release, operation: [])
+        #expect(row.isSelected)
+        #expect(row.isPlaylistDragActive == !reduceMotion)
+        if !reduceMotion {
+            window.displayIfNeeded()
+            let clock = ContinuousClock()
+            let deadline = clock.now + .seconds(5)
+            while previewRemoval == nil && clock.now < deadline {
+                // The simulated drag has no AppKit event to commit each animation.
+                CATransaction.flush()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(previewRemoval?.sourceWasRestored == true)
+            #expect(previewRemoval?.opacity == 0)
+        } else {
+            #expect(previewRemoval == nil)
+        }
+        #expect(!row.isPlaylistDragActive)
+        #expect(row.alphaValue == 1)
+        #expect(outline.selectedRowIndexes == IndexSet(integer: 0))
+    }
+
     @Test
     func playlistCancelledDragHeadsTowardTheOffscreenSource() {
         let viewport = NSRect(x: 0, y: 400, width: 360, height: 220)
@@ -1548,6 +1608,15 @@ private enum RowDropFixture {
         item.setString(UUID().uuidString, forType: PlaylistItemDrag.pasteboardType)
         if let file { item.setString(URL(fileURLWithPath: file).absoluteString, forType: .fileURL) }
         return NSDraggingItem(pasteboardWriter: item)
+    }
+}
+
+private final class PlaylistReturnTestHost: NSView {
+    var onPreviewRemoval: ((RowDragImageView) -> Void)?
+
+    override func willRemoveSubview(_ subview: NSView) {
+        super.willRemoveSubview(subview)
+        if let preview = subview as? RowDragImageView { onPreviewRemoval?(preview) }
     }
 }
 

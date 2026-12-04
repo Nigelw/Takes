@@ -274,7 +274,7 @@ final class RowDragImageView: NSView {
         image.draw(in: bounds)
     }
 
-    func animateReturn(to origin: NSPoint, fadeAtEdge: Bool, onArrival: @escaping () -> Void = {}) {
+    func animateReturn(to origin: NSPoint, fadeAtEdge: Bool, onArrival: @escaping @MainActor () -> Void) {
         if fadeAtEdge {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = [1, 1, 0]
@@ -284,19 +284,12 @@ final class RowDragImageView: NSView {
             fade.isRemovedOnCompletion = false
             layer?.add(fade, forKey: "cancelledDragFade")
         }
-        slide(to: origin) { [weak self] in
-            self?.removeFromSuperview()
-            onArrival()
-        }
-    }
-
-    func slide(to origin: NSPoint, onArrival: @escaping () -> Void) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.slideDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().setFrameOrigin(origin)
         } completionHandler: {
-            onArrival()
+            MainActor.assumeIsolated { onArrival() }
         }
     }
 }
@@ -305,6 +298,7 @@ final class RowDragImageView: NSView {
 /// The full row extends outside that square in a separate image component.
 struct PlaylistRowDragPreview {
     let source: PlaylistNode
+    let includesSelection: Bool
     private let rowOffset: NSPoint
     let icon: NSRect
     let components: [NSDraggingImageComponent]
@@ -312,6 +306,7 @@ struct PlaylistRowDragPreview {
     init(source: PlaylistNode, row: NSImage, sourceFrame: NSRect, grab: NSPoint,
          additionalRowCount: Int, appearance: NSAppearance, opaqueBackground: Bool) {
         self.source = source
+        includesSelection = !opaqueBackground
         rowOffset = NSPoint(x: sourceFrame.minX - grab.x, y: sourceFrame.minY - grab.y)
         let iconSize = PlaylistThumbnailView.size
         let columnHeight = source.itemID != nil ? PlaylistRowMetrics.thumbnailSide : iconSize.height

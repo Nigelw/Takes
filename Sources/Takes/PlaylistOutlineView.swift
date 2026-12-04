@@ -268,6 +268,8 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var fileIssues: [PlaylistVersion.ID: PlaylistCoordinator.FileIssue] = [:]
     /// The row drag in flight from this table, if any.
     private var drag = PlaylistRowDrag()
+    private var returningDragRows: Set<PlaylistRowID> = []
+    private var hasDragAppearance: Bool { !drag.nodes.isEmpty || !returningDragRows.isEmpty }
     private var thumbnailRequestScheduled = false
     var showsDebugLabels = false {
         didSet {
@@ -676,8 +678,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         case let .version(id): isRejected = version(id)?.version.isRejected == true
         }
         rowView.setAccessibilityValue(isRejected ? PlaylistRowText.rejectedAccessibilityValue : nil)
-        rowView.isPlaylistDragActive = !drag.nodes.isEmpty
-        rowView.isDragSource = drag.contains(node)
+        rowView.setDragAppearance(
+            active: hasDragAppearance, source: drag.contains(node) || returningDragRows.contains(node.rowID)
+        )
         rowView.isVersionInsertionParent = outlineView.insertionGroupTarget === node
         rowView.setMoveForeground(moveAnimation?.foreground.contains(node.rowID) == true)
         rowView.debugLabel = showsDebugLabels ? (node.versionID == nil ? "Item Row" : "Version Row") : nil
@@ -827,7 +830,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     }
 
     func refreshHover(at windowPoint: NSPoint? = nil) {
-        guard drag.nodes.isEmpty, let window = outlineView.window else { return }
+        guard !hasDragAppearance, let window = outlineView.window else { return }
         let point = outlineView.convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil)
         let inside = outlineView.visibleRect.contains(point)
         outlineView.enumerateAvailableRowViews { rowView, _ in
@@ -1077,31 +1080,36 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             finishMoveAnimation()
             self.outlineView.beginRowDrag()
         }
-        updateDragSourceRows()
+        updateDragSourceRows(animated: !self.outlineView.reduceDragMotion)
     }
 
     func outlineView(
         _ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
         endedAt screenPoint: NSPoint, operation: NSDragOperation
     ) {
-        if operation.isEmpty {
-            self.outlineView.returnDragPreview(from: screenPoint)
-        }
+        let deposited = !operation.isEmpty
+        returningDragRows = deposited ? [] : drag.rowIDs
         drag = PlaylistRowDrag()
-        self.outlineView.endRowDrag(deposited: !operation.isEmpty)
-        updateDragSourceRows()
-        refreshHover(at: self.outlineView.window?.convertPoint(fromScreen: screenPoint))
+        self.outlineView.endRowDrag(at: screenPoint, deposited: deposited) { [weak self] coveredRow in
+            guard let self else { return }
+            self.restoreDragSourceRows(animated: !self.outlineView.reduceDragMotion, coveredRow: coveredRow)
+        }
     }
 
-    /// Rows being dragged stay in place, dimmed and without their selection
-    /// or hover highlight, until the drop lands.
-    private func updateDragSourceRows() {
-        let dragged = Set(drag.nodes.map(ObjectIdentifier.init))
+    func restoreDragSourceRows(animated: Bool, coveredRow: PlaylistRowID? = nil) {
+        returningDragRows.removeAll()
+        updateDragSourceRows(animated: animated, coveredRow: coveredRow)
+        refreshHover()
+    }
+
+    private func updateDragSourceRows(animated: Bool, coveredRow: PlaylistRowID? = nil) {
+        let sources = drag.rowIDs.union(returningDragRows)
         outlineView.enumerateAvailableRowViews { rowView, row in
             guard let rowView = rowView as? PlaylistRowView,
                   let node = self.outlineView.item(atRow: row) as? PlaylistNode else { return }
-            rowView.isPlaylistDragActive = !dragged.isEmpty
-            rowView.isDragSource = dragged.contains(ObjectIdentifier(node))
+            rowView.setDragAppearance(
+                active: !sources.isEmpty, source: sources.contains(node.rowID), animated: animated && node.rowID != coveredRow
+            )
         }
     }
 
@@ -1256,7 +1264,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
     var reduceDragMotion = false
     private var dragPreview: PlaylistRowDragPreview?
     var hasDragPreview: Bool { dragPreview != nil }
-    private weak var returningPreview: NSView?
+    private var returningPreview: RowDragImageView?
     private weak var flashingDropRow: PlaylistRowView?
     private var springLoadTimer: Timer?
     private var isSpringLoading = false
@@ -1268,12 +1276,15 @@ final class PlaylistNSOutlineView: NSOutlineView {
         acceptedRowDrop = false
     }
 
-    func endRowDrag(deposited: Bool) {
+    func endRowDrag(at screenPoint: NSPoint, deposited: Bool, onArrival: @escaping @MainActor (PlaylistRowID?) -> Void) {
+        let preview = dragPreview
         lastDragScrollTime = nil
         dragPreview = nil
         showDropFeedback(.onRow(nil))
         finishSpringLoading(deposited: deposited)
         acceptedRowDrop = false
+        if !deposited, let preview, returnDragPreview(preview, from: screenPoint, onArrival: onArrival) { return }
+        onArrival(nil)
     }
 
     override func updateDraggingItemsForDrag(_ sender: (any NSDraggingInfo)?) {
@@ -1467,24 +1478,34 @@ final class PlaylistNSOutlineView: NSOutlineView {
     override func beginDraggingSession(
         with items: [NSDraggingItem], event: NSEvent, source: NSDraggingSource
     ) -> NSDraggingSession {
-        guard let controller else { return super.beginDraggingSession(with: items, event: event, source: source) }
         let pointer = convert(event.locationInWindow, from: nil)
-        let drag = controller.draggingItems(for: items, pointer: pointer, grabbed: mouseDownPoint)
-        returningPreview?.removeFromSuperview()
-        dragPreview = drag.preview
-        let session = super.beginDraggingSession(with: drag.items, event: event, source: source)
-        if drag.preview != nil { session.draggingLeaderIndex = 0 }
+        let preparedItems = prepareDraggingItems(items, at: pointer)
+        let session = super.beginDraggingSession(with: preparedItems, event: event, source: source)
+        if hasDragPreview { session.draggingLeaderIndex = 0 }
         // The native return remembers the pickup position. The window returns
         // our preview to the row's position at release, even after scrolling.
-        session.animatesToStartingPositionsOnCancelOrFail = drag.preview == nil && !reduceDragMotion
+        session.animatesToStartingPositionsOnCancelOrFail = !hasDragPreview && !reduceDragMotion
         return session
     }
 
-    func returnDragPreview(from screenPoint: NSPoint) {
-        guard !reduceDragMotion, let preview = dragPreview, let window,
-              let host = window.contentView, let clip = enclosingScrollView?.contentView else { return }
+    func prepareDraggingItems(_ items: [NSDraggingItem], at pointer: NSPoint) -> [NSDraggingItem] {
+        guard let controller else { return items }
+        if let returningPreview {
+            removeReturningPreview(returningPreview)
+            controller.restoreDragSourceRows(animated: false)
+        }
+        let drag = controller.draggingItems(for: items, pointer: pointer, grabbed: mouseDownPoint)
+        dragPreview = drag.preview
+        return drag.items
+    }
+
+    private func returnDragPreview(
+        _ preview: PlaylistRowDragPreview, from screenPoint: NSPoint, onArrival: @escaping @MainActor (PlaylistRowID?) -> Void
+    ) -> Bool {
+        guard !reduceDragMotion, let window, let host = window.contentView,
+              let clip = enclosingScrollView?.contentView else { return false }
         let row = row(forItem: preview.source)
-        guard row >= 0 else { return }
+        guard row >= 0 else { return false }
         let rowFrame = rect(ofRow: row)
         let pointer = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
         let iconOrigin = preview.iconFrame(at: pointer).origin
@@ -1499,7 +1520,40 @@ final class PlaylistNSOutlineView: NSOutlineView {
         let view = RowDragImageView(frame: startInHost, image: image)
         host.addSubview(view, positioned: .above, relativeTo: nil)
         returningPreview = view
-        view.animateReturn(to: destinationInHost.origin, fadeAtEdge: destination.offscreen)
+        view.animateReturn(to: destinationInHost.origin, fadeAtEdge: destination.offscreen) { [weak self, weak view] in
+            guard let view else { return }
+            guard let self, self.returningPreview === view else {
+                view.removeFromSuperview()
+                return
+            }
+            let sourceRow = self.row(forItem: preview.source)
+            guard preview.includesSelection, !destination.offscreen, sourceRow >= 0,
+                  let sourceView = self.rowView(atRow: sourceRow, makeIfNecessary: false) else {
+                self.removeReturningPreview(view)
+                onArrival(nil)
+                return
+            }
+
+            // The snapshot already shows full selection. Restore the live row
+            // underneath it before fading the snapshot out.
+            onArrival(preview.source.rowID)
+            sourceView.displayIfNeeded()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = PlaylistRowView.dragSelectionFadeDuration
+                view.animator().alphaValue = 0
+            } completionHandler: { [weak self, weak view] in
+                MainActor.assumeIsolated {
+                    guard let view else { return }
+                    if let self { self.removeReturningPreview(view) } else { view.removeFromSuperview() }
+                }
+            }
+        }
+        return true
+    }
+
+    private func removeReturningPreview(_ view: RowDragImageView) {
+        if returningPreview === view { returningPreview = nil }
+        view.removeFromSuperview()
     }
 
     override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
@@ -1557,9 +1611,11 @@ final class PlaylistNSOutlineView: NSOutlineView {
 /// speaker instead. Tracks hover for the Compare pill.
 final class PlaylistRowView: NSTableRowView {
     static let dropHighlightDuration: TimeInterval = 0.32
+    static let dragSelectionFadeDuration: TimeInterval = 0.12
     private static let dropTargetStrokeWidth: CGFloat = 2
 
     private var hoverArea: NSTrackingArea?
+    private var dragSelectionFade: CAShapeLayer?
     private var dropHighlightFlash: CAShapeLayer?
 
     func setMoveForeground(_ isForeground: Bool) {
@@ -1579,15 +1635,36 @@ final class PlaylistRowView: NSTableRowView {
         }
     }
 
-    /// A row being dragged: dimmed, with no selection or hover background
-    /// and its cells in their unselected style.
-    var isDragSource = false {
-        didSet {
-            guard isDragSource != oldValue else { return }
-            alphaValue = isDragSource ? PlaylistRowMetrics.dragSourceOpacity : 1
-            needsDisplay = true
-            refreshCellBackgroundStyle()
+    private var isDragSource = false
+
+    func setDragAppearance(active: Bool, source: Bool, animated: Bool = false) {
+        guard source != isDragSource else {
+            isPlaylistDragActive = active
+            return
         }
+        let previousSelectionColor = selectionHighlightColor
+        let previousSelectionOpacity = dragSelectionFade?.presentation()?.opacity ?? (isDragSource ? 0 : 1)
+        isPlaylistDragActive = active
+        clearDragSelectionFade()
+        isDragSource = source
+        let opacity = source ? PlaylistRowMetrics.dragSourceOpacity : 1
+        if animated && isSelected && !isVersionInsertionParent {
+            fadeDragSelection(from: previousSelectionOpacity, to: source ? 0 : 1,
+                              color: source ? previousSelectionColor : selectionHighlightColor)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Self.dragSelectionFadeDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                animator().alphaValue = opacity
+            }
+        } else {
+            alphaValue = opacity
+        }
+        needsDisplay = true
+        refreshCellBackgroundStyle()
+    }
+
+    override var isSelected: Bool {
+        didSet { if isSelected != oldValue { clearDragSelectionFade() } }
     }
 
     var isPlaylistDragActive = false {
@@ -1640,11 +1717,13 @@ final class PlaylistRowView: NSTableRowView {
     override func layout() {
         super.layout()
         debugBadge?.frame = PlaylistRowMetrics.highlightRect(in: bounds)
-        if let flash = dropHighlightFlash { layoutDropHighlightFlash(flash) }
+        if let fade = dragSelectionFade { layoutHighlight(fade) }
+        if let flash = dropHighlightFlash { layoutHighlight(flash, inset: Self.dropTargetStrokeWidth) }
     }
 
     /// Capture the laid-out row before the drag dims its source.
     func dragImage() -> NSImage? {
+        clearDragSelectionFade()
         layoutSubtreeIfNeeded()
         guard let bitmap = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
         let capture = { self.cacheDisplay(in: self.bounds, to: bitmap) }
@@ -1671,6 +1750,7 @@ final class PlaylistRowView: NSTableRowView {
     var isVersionInsertionParent = false {
         didSet {
             guard isVersionInsertionParent != oldValue else { return }
+            if isVersionInsertionParent { clearDragSelectionFade() }
             needsDisplay = true
             refreshCellBackgroundStyle()
         }
@@ -1689,9 +1769,42 @@ final class PlaylistRowView: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard !isVersionInsertionParent, !isDragSource else { return }
+        guard !isVersionInsertionParent, !isDragSource, dragSelectionFade == nil else { return }
         selectionHighlightColor.setFill()
         highlightPath().fill()
+    }
+
+    private func fadeDragSelection(from start: Float, to end: Float, color: NSColor) {
+        wantsLayer = true
+        // Draw the fading fill behind the cells, then hand it back to drawSelection.
+        let fade = CAShapeLayer()
+        effectiveAppearance.performAsCurrentDrawingAppearance { fade.fillColor = color.cgColor }
+        fade.opacity = end
+        layoutHighlight(fade)
+        layer?.insertSublayer(fade, at: 0)
+        dragSelectionFade = fade
+
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = start
+        animation.toValue = end
+        animation.duration = Self.dragSelectionFadeDuration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak fade] in
+            MainActor.assumeIsolated {
+                guard let self, let fade, self.dragSelectionFade === fade else { return }
+                self.clearDragSelectionFade()
+            }
+        }
+        fade.add(animation, forKey: "dragSelectionFade")
+        CATransaction.commit()
+    }
+
+    private func clearDragSelectionFade() {
+        guard let fade = dragSelectionFade else { return }
+        dragSelectionFade = nil
+        fade.removeFromSuperlayer()
+        needsDisplay = true
     }
 
     /// The outline turns drop feedback off (`.none`) while it draws its
@@ -1727,7 +1840,7 @@ final class PlaylistRowView: NSTableRowView {
         // Pulse the selection color above the purple fill. The ring and
         // the row's normal text stay visible throughout.
         flash.opacity = 0
-        layoutDropHighlightFlash(flash)
+        layoutHighlight(flash, inset: Self.dropTargetStrokeWidth)
         layer?.insertSublayer(flash, at: 0)
         dropHighlightFlash = flash
         needsDisplay = true
@@ -1741,11 +1854,11 @@ final class PlaylistRowView: NSTableRowView {
         flash.add(pulse, forKey: "dropHighlightFlash")
     }
 
-    private func layoutDropHighlightFlash(_ flash: CAShapeLayer) {
+    private func layoutHighlight(_ highlight: CAShapeLayer, inset: CGFloat = 0) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        flash.frame = bounds
-        flash.path = highlightPath(inset: Self.dropTargetStrokeWidth).cgPath
+        highlight.frame = bounds
+        highlight.path = highlightPath(inset: inset).cgPath
         CATransaction.commit()
     }
 
@@ -1758,12 +1871,12 @@ final class PlaylistRowView: NSTableRowView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        clearDragSelectionFade()
         clearDropHighlightFlash()
         setMoveForeground(false)
         isHovered = false
         isVersionInsertionParent = false
-        isPlaylistDragActive = false
-        isDragSource = false
+        setDragAppearance(active: false, source: false)
         alphaValue = 1
     }
 

@@ -1957,6 +1957,7 @@ struct ContentView: View {
         view.display()
         CATransaction.flush()
         view.animateReturn(to: frames.destination.origin, fadeAtEdge: frames.offscreen) { [weak view] in
+            view?.removeFromSuperview()
             guard let view, reorderReturningPreview === view else { return }
             reorderReturningPreview = nil
             reorderRevealingID = nil

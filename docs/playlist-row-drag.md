@@ -41,11 +41,14 @@ of their own) and carries files out to Finder or another app.
   preview in place when AppKit asks the destination to update its images.
 - The preview keeps the pointer's original position within the row. The
   source rows stay in place at 30% (`PlaylistRowView.isDragSource`), with
-  unselected text and their selection and hover backgrounds hidden. On
-  cancellation, the window animates from the release point toward the row's
-  current position and fades at the viewport edge if the row is offscreen.
-  The return respects Reduce Motion. Selected rows keep their inactive
-  appearance, and rows under the pointer suppress hover until the drag ends.
+  unselected text and their hover backgrounds hidden. The selection fill
+  fades out at pickup. On cancellation, the window animates the preview from
+  the release point toward the row's current position and fades at the viewport
+  edge if the row is offscreen. The source rows stay dimmed until the preview
+  finishes returning. A visible selected preview fades out over the restored
+  row, while the other source rows fade their selection fill back in. The
+  selection fade and preview return respect Reduce Motion. Hover stays
+  suppressed through the return slide.
 
 ### Finder
 
@@ -153,7 +156,9 @@ they can't drive AppKit's drag loop. After changing drag code, check:
   under the pointer and matches the badge.
 - Drag a grouped track over its own row, then just above and below it. The
   badge doesn't move, nothing highlights, and releasing slides the preview
-  back.
+  back. On a selected source, the selection fill fades out on pickup. The row
+  stays dimmed until the preview lands, then the preview fades into the live
+  selection without a flash.
 - Rest over the dragged track's row for two seconds while it is collapsed.
   It stays collapsed.
 - Rest over another collapsed group. Its highlight flashes twice before

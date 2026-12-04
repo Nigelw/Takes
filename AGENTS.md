@@ -354,10 +354,13 @@ These are here to prevent parallel implementations and subtle regressions:
     parent. The leading item's frame is a square in the artwork column,
     and its image components extend across the row. Every other file gets
     a square below it (`RowDragFileLayout`) for Finder's icons. Dragged rows
-    stay in place at 30% with their selection and hover backgrounds hidden.
-    The window animates a cancelled preview from the release point toward the
-    grabbed row's current position. It fades at the viewport edge when the
-    row is offscreen. Other rows suppress hover until the drag ends.
+    stay in place at 30% with their hover backgrounds hidden. Their selection
+    fill fades out at pickup. The window animates a cancelled preview toward
+    the grabbed row's current position and fades it at the viewport edge when
+    the row is offscreen. The source rows stay dimmed and hover stays
+    suppressed through the return slide. A visible selected preview fades out
+    over the restored row, while the other dragged rows fade their selection
+    fills back in. The selection fade and preview return respect Reduce Motion.
   - Drops that reorder siblings use `NSOutlineView.moveItem` with the
     dragged rows and their visible children above the other rows. The
     animation respects Reduce Motion. Drops that change group membership
