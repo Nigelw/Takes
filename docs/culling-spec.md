@@ -288,7 +288,8 @@ Tests:
   24-unit box at 12, 15, 16 and 32 pt. The badge ring ends in one point
   below the split tip. The Reject button's outline is
   hollow, keeps its outer edge and draws the crack as a line from the
-  inner heart's top centre to its bottom point.
+  inner heart's top centre to its bottom point; its point is shorter and
+  blunter than the filled mark's, and the crack narrows into it.
 
 ## 8. Open questions
 
@@ -369,14 +370,19 @@ refined", is on its Archive page.
     tip, so the ring ended in two points with a notch between them. It is cut out of the thumbnail, so the row (and its selection)
     shows around the badge and through the crack.
   - The Reject button's outline (`RejectedMark.templateImage(size:filled:)`
-    with `filled: false`) is one heart, not two outlined halves. Its inner
-    edge is a smaller heart (`RejectedMark.innerHeart`): the silhouette
-    inset by 2 units (1 pt at 12 pt), with a sharp V at the top centre
-    2.2 units below the notch, its arms tangent to the lobes, and a point at
-    the bottom centre. The crack is a 2-unit line from that V: straight down
-    0.4 units, then (10.4, 11.2), (13.6, 13.8) at 18 pt and below or
-    (10.6, 10.9), (13.2, 13.3), (10.9, 15.9) above, and into the bottom
-    point (`RejectedMark.outlineCrack`). Studies:
+    with `filled: false`) is one heart, not two outlined halves. Its point
+    is shorter than the filled mark's: at (12, 20.8)
+    (`RejectedMark.outlineTip`), with each bottom curve keeping its control
+    point at (9.5, 19.6), so the sides meet at about 129° instead of 115°.
+    Its inner edge is a smaller heart (`RejectedMark.innerHeart`): that
+    silhouette inset by 2 units (1 pt at 12 pt), with a sharp V at the top
+    centre 2.2 units below the notch, its arms tangent to the lobes, and a
+    point at the bottom centre. The crack is a 2-unit line from that V:
+    straight down 0.4 units, then (10.4, 11.2), (13.6, 13.8) at 18 pt and
+    below or (10.6, 10.9), (13.2, 13.3), (10.9, 15.9) above, and into the
+    bottom point (`RejectedMark.outlineCrack`). Along that last run it
+    narrows to 1.4 units at the point (`outlineCrackEndWidth`,
+    `outlineCrackShape`), so the junction doesn't look heavy. Studies:
     https://claude.ai/artifact/YbaKib3Panuvego25oLHDw.
   - Draw it in code (`RejectedMark`, a new `RejectedMark.swift`), not as an
     asset or a custom SF Symbol. It appears at three fixed sizes only:

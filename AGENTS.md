@@ -175,8 +175,9 @@ Key ownership:
   its image, the bar button's filled and outline template images
   (`templateImage(size:filled:)`; the outline is one heart whose inner edge
   is a smaller heart, `innerHeart`, with a crack line from that heart's top
-  centre to its bottom point, `outlineCrack`), and the badge's ring
-  outline.
+  centre to its bottom point, `outlineCrack`; its point, `outlineTip`, is
+  shorter and blunter than the filled mark's `tip`, and the crack narrows
+  into it, `outlineCrackShape`), and the badge's ring outline.
 - `WaveformStore.swift`: in-memory (process-lifetime) waveform generation —
   bounded to 2 concurrent decodes in session (top-first) order — plus the
   multi-resolution peak pyramid (`Waveform.reducedLevels`) the lanes draw
@@ -916,7 +917,9 @@ these reintroduces the exact regressions it fixed):
   broken heart's geometry: turns per size, the gap at notch and tip,
   halves that never overlap, the badge ring ending in one point, and the
   Reject button's outline: one heart,
-  its crack running from the inner heart's top centre to its point),
+  its crack running from the inner heart's top centre to its point, a
+  shorter, blunter point than the filled mark's, the crack narrowing into
+  it),
   the beta update preference and Sparkle channel selection,
   persisted window visibility, compact heights, the artwork/player
   invariant, retired control-bar preferences loading as defaults, the
