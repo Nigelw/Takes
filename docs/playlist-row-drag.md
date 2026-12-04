@@ -32,10 +32,11 @@ of their own) and carries files out to Finder or another app.
   height before it dims. The preview includes the row's selection, artwork,
   labels, controls and marks as displayed at pickup. An unselected row has
   a nearly opaque surface behind those contents. For multiple tracks or
-  versions, the stack uses the original backing-card shades and a shared
-  soft shadow. The backing cards have no rims. The deduplicated payload
-  determines the stack and badge, and cards sit closer together for large
-  selections.
+  versions, the stack uses the grouped artwork's translucent edge colors.
+  The nearest strip is stronger and the farther strips use the fainter shade.
+  Each strip shows 3 pt below and to the right. The deduplicated payload
+  determines the stack and badge, and the strips narrow once the stack
+  reaches 24 pt.
 - The grabbed row leads the drag from the start, including a version that
   shares its file with a selected parent. The outline leaves the session's
   preview in place when AppKit asks the destination to update its images.

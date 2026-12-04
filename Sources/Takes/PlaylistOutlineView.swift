@@ -143,12 +143,14 @@ struct CardStack {
     /// translucent fills never add up where cards overlap. `radius` is the
     /// front card's corner radius.
     func visibleStrips(behind front: NSRect, depth: Int, radius: CGFloat) -> [CGPath] {
-        var cover = CGPath(roundedRect: front, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        var previous = CGPath(roundedRect: front, cornerWidth: radius, cornerHeight: radius, transform: nil)
         return rects(behind: front, depth: depth).enumerated().map { index, rect in
             let cardRadius = cornerRadius(radius, behind: index + 1)
             let card = CGPath(roundedRect: rect, cornerWidth: cardRadius, cornerHeight: cardRadius, transform: nil)
-            defer { cover = cover.union(card) }
-            return card.subtracting(cover)
+            // Each card shifts and shrinks by the same step. The previous card
+            // already covers any overlap with the cards in front of it.
+            defer { previous = card }
+            return card.subtracting(previous)
         }
     }
 
@@ -1538,14 +1540,9 @@ final class PlaylistNSOutlineView: NSOutlineView {
             // underneath it before fading the snapshot out.
             onArrival(preview.source.rowID)
             sourceView.displayIfNeeded()
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = PlaylistRowView.dragSelectionFadeDuration
-                view.animator().alphaValue = 0
-            } completionHandler: { [weak self, weak view] in
-                MainActor.assumeIsolated {
-                    guard let view else { return }
-                    if let self { self.removeReturningPreview(view) } else { view.removeFromSuperview() }
-                }
+            view.fadeOutAndRemove { [weak self, weak view] in
+                guard let self, let view, self.returningPreview === view else { return }
+                self.returningPreview = nil
             }
         }
         return true
@@ -1611,7 +1608,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
 /// speaker instead. Tracks hover for the Compare pill.
 final class PlaylistRowView: NSTableRowView {
     static let dropHighlightDuration: TimeInterval = 0.32
-    static let dragSelectionFadeDuration: TimeInterval = 0.12
+    private static let dragSelectionFadeDuration: TimeInterval = 0.12
     private static let dropTargetStrokeWidth: CGFloat = 2
 
     private var hoverArea: NSTrackingArea?

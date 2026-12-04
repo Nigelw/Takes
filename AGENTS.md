@@ -348,9 +348,10 @@ These are here to prevent parallel implementations and subtle regressions:
     it opens. The ring stays visible. A dragged track never expands mid-drag.
   - The preview snapshots the grabbed row (`PlaylistRowView.dragImage`) at
     its displayed width and height, aligned to the original grab point.
-    Unselected previews have a nearly opaque surface. Multi-row drags show
-    the original backing-card shades with a shared shadow and no rims, sized from the
-    deduplicated payload. The grabbed row leads even if it shares a file with a selected
+    Unselected previews have a nearly opaque surface. Multi-row drags use
+    the grouped artwork's translucent backing-card colors on 3 pt strips,
+    with a 24 pt limit for the stack. The deduplicated payload sizes the stack.
+    The grabbed row leads even if it shares a file with a selected
     parent. The leading item's frame is a square in the artwork column,
     and its image components extend across the row. Every other file gets
     a square below it (`RowDragFileLayout`) for Finder's icons. Dragged rows
@@ -781,12 +782,11 @@ These are here to prevent parallel implementations and subtle regressions:
   drag item to the accepted slot. At arrival the window holds the image
   over the live lane while it draws. A drop on the source slot is declined
   on release.
-  AppKit carries a cancelled drag
-  back to the source lane when it is still at its pickup position. If the
-  lane moved, the window presents the replacement at the release point
-  before the drag ends and animates it to the current position. It fades
-  at the scroll viewport edge if the lane is offscreen. The gap, landing,
-  and return animations respect Reduce Motion.
+  On cancellation the window presents the preview at the release point
+  before the drag ends and animates it to the source lane's current position.
+  The lane stays hidden until arrival, then draws beneath the preview as
+  it fades out. An offscreen return fades at the scroll viewport edge.
+  The gap, landing, and return animations respect Reduce Motion.
 - A rejected lane (culling §5.4, §9.1) shows the 15 pt grey broken heart
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive

@@ -129,7 +129,6 @@ struct TrackDropHighlightTests {
         let release = NSPoint(x: 145, y: 175)
         let screenPoint = window.convertPoint(toScreen: host.convert(release, to: nil))
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 160))
-        let pickupFrame = try #require(preview.sourceFrameOnScreen(in: source))
         let initial = try #require(preview.returnFrames(from: screenPoint, source: source))
         #expect(initial.host === host)
         #expect(initial.start == preview.frame(at: release))
@@ -140,7 +139,6 @@ struct TrackDropHighlightTests {
         let scrolled = try #require(preview.returnFrames(from: screenPoint, source: source))
         #expect(scrolled.start == initial.start)
         #expect(scrolled.destination == initial.destination.offsetBy(dx: 0, dy: -40))
-        #expect(preview.sourceFrameOnScreen(in: source) == pickupFrame.offsetBy(dx: 0, dy: -40))
         #expect(!scrolled.offscreen)
 
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 350))
@@ -1230,13 +1228,50 @@ struct TrackDropHighlightTests {
                 #expect(stacked.map(\.key) == [PlaylistRowDragPreview.stackComponentKey, .label, .icon])
                 #expect(Array(stacked.dropFirst()).map(\.frame) == components.map(\.frame))
                 let extent = CGFloat(min(additionalRowCount * 3, 24))
-                let padding = PlaylistRowDragPreview.stackShadowPadding
-                #expect(stacked[0].frame.height == height + extent + 2 * padding)
-                #expect(stacked[0].frame.minY == components[0].frame.minY - extent - padding)
+                #expect(stacked[0].frame.width == size.width + extent)
+                #expect(stacked[0].frame.height == height + extent)
+                #expect(stacked[0].frame.minY == components[0].frame.minY - extent)
             }
             for component in components {
                 #expect((component.contents as? NSImage)?.size == component.frame.size)
             }
+        }
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func playlistDragStackUsesTheGroupedArtworkShades(dark: Bool) throws {
+        let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
+        let row = NSImage(size: NSSize(width: 180, height: 46))
+        let icon = NSRect(x: 30, y: 5, width: 38, height: 38)
+        let components = PlaylistRowDragPreview.imageComponents(
+            row: row, icon: icon, additionalRowCount: 2, appearance: appearance
+        )
+        let stack = try #require(components.first?.contents as? NSImage)
+        let tiff = try #require(stack.tiffRepresentation)
+        let bitmap = try #require(NSBitmapImageRep(data: tiff))
+        let x = bitmap.pixelsWide / 2
+        let scale = CGFloat(bitmap.pixelsHigh) / stack.size.height
+        let front = try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2))
+        let near = try #require(bitmap.colorAt(x: x, y: Int((row.size.height + 1) * scale))?.usingColorSpace(.sRGB))
+        let far = try #require(bitmap.colorAt(x: x, y: Int((row.size.height + 4) * scale))?.usingColorSpace(.sRGB))
+        #expect(front.alphaComponent == 0)
+        for (strip, color) in zip([near, far], [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]) {
+            // Rasterize the reference through the same color space as the preview.
+            let swatch = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { bounds in
+                guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                appearance.performAsCurrentDrawingAppearance {
+                    context.setFillColor(color.cgColor)
+                    context.fill(bounds)
+                }
+                return true
+            }
+            let swatchTiff = try #require(swatch.tiffRepresentation)
+            let swatchBitmap = try #require(NSBitmapImageRep(data: swatchTiff))
+            let edge = try #require(swatchBitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
+            #expect(abs(strip.alphaComponent - edge.alphaComponent) < 0.02)
+            #expect(abs(strip.redComponent - edge.redComponent) < 0.03)
+            #expect(abs(strip.greenComponent - edge.greenComponent) < 0.03)
+            #expect(abs(strip.blueComponent - edge.blueComponent) < 0.03)
         }
     }
 
@@ -1410,7 +1445,7 @@ struct TrackDropHighlightTests {
         #expect(drag.items.count == 2)
         #expect(drag.items.first === rows[1])
         #expect(preview.source === nodes[1])
-        #expect(preview.components[0].frame.height == sourceFrame.height + 3 + 2 * PlaylistRowDragPreview.stackShadowPadding)
+        #expect(preview.components[0].frame.height == sourceFrame.height + 3)
         #expect(drag.items[0].draggingFrame == preview.icon.offsetBy(dx: sourceFrame.minX + 6, dy: sourceFrame.minY + 9))
         let (returnImage, offset) = preview.compositedImage()
         let returnFrame = preview.imageFrame(atIconOrigin: drag.items[0].draggingFrame.origin,

@@ -257,6 +257,7 @@ enum RowDragImage {
 /// A preview drawn above the window's contents without participating in hit testing.
 final class RowDragImageView: NSView {
     private static let slideDuration: TimeInterval = 0.18
+    private static let fadeDuration: TimeInterval = 0.12
     private let image: NSImage
 
     init(frame: NSRect, image: NSImage) {
@@ -290,6 +291,18 @@ final class RowDragImageView: NSView {
             animator().setFrameOrigin(origin)
         } completionHandler: {
             MainActor.assumeIsolated { onArrival() }
+        }
+    }
+
+    func fadeOutAndRemove(onCompletion: @escaping @MainActor () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeDuration
+            animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                self?.removeFromSuperview()
+                onCompletion()
+            }
         }
     }
 }
@@ -344,7 +357,6 @@ struct PlaylistRowDragPreview {
     }
 
     static let stackComponentKey = NSDraggingItem.ImageComponentKey("rowStack")
-    static let stackShadowPadding: CGFloat = 10
 
     static func imageComponents(
         row: NSImage, icon: NSRect, additionalRowCount: Int = 0,
@@ -362,37 +374,26 @@ struct PlaylistRowDragPreview {
             let front = PlaylistRowMetrics.highlightRect(in: rowBounds)
             // Keep one edge per payload item while limiting how far a
             // large selection extends beyond the grabbed row.
-            let extent = min(3 * CGFloat(depth), 24)
-            let scale = extent / (3 * CGFloat(depth))
-            let stack = CardStack(shrink: scale, step: 4 * scale)
-            let backingRows = stack.rects(behind: front, depth: depth)
-            let padding = stackShadowPadding
+            let previewStack = CardStack(shrink: 1, step: 4)
+            let fullExtent = previewStack.extent(depth: depth)
+            let extent = min(fullExtent, 24)
+            let scale = extent / fullExtent
+            let stack = CardStack(shrink: previewStack.shrink * scale, step: previewStack.step * scale)
+            let strips = stack.visibleStrips(behind: front, depth: depth, radius: PlaylistRowMetrics.highlightRadius)
             let frame = NSRect(x: 0, y: -extent, width: row.size.width + extent, height: row.size.height + extent)
-                .insetBy(dx: -padding, dy: -padding)
             components.append(RowDragImage.component(stackComponentKey, frame: frame, relativeTo: iconBounds) {
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
-                context.translateBy(x: padding, y: frame.height - padding)
+                context.translateBy(x: 0, y: frame.height)
                 context.scaleBy(x: 1, y: -1)
-                let radius = PlaylistRowMetrics.highlightRadius
-                let clip = CGMutablePath()
-                clip.addRect(NSRect(x: -padding, y: -padding, width: frame.width, height: frame.height))
-                clip.addRoundedRect(in: front, cornerWidth: radius, cornerHeight: radius)
-                context.addPath(clip)
-                context.clip(using: .evenOdd)
-                context.setShadow(offset: CGSize(width: 0, height: -2), blur: 8, color: PlaylistRowPalette.dragCardShadow.cgColor)
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
                 appearance.performAsCurrentDrawingAppearance {
-                    let near = PlaylistRowPalette.dragCardStackNear.cgColor
-                    let far = PlaylistRowPalette.dragCardStackFar.cgColor
-                    for index in backingRows.indices.reversed() {
-                        let card = backingRows[index]
-                        let corner = stack.cornerRadius(radius, behind: index + 1)
+                    let near = PlaylistRowPalette.stackNearEdge.cgColor
+                    let far = PlaylistRowPalette.stackFarEdge.cgColor
+                    for (index, strip) in strips.enumerated() {
                         context.setFillColor(index == 0 ? near : far)
-                        context.addPath(CGPath(roundedRect: card, cornerWidth: corner, cornerHeight: corner, transform: nil))
+                        context.addPath(strip)
                         context.fillPath()
                     }
                 }
-                context.endTransparencyLayer()
             })
         }
         components += RowDragImage.components(rowBounds: rowBounds, icon: iconBounds) {
