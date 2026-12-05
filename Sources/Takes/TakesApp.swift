@@ -755,7 +755,9 @@ struct TakesApp: App {
     init() {
         let coordinator = PlaylistCoordinator()
         _coordinator = State(initialValue: coordinator)
-        _persistence = State(initialValue: PlaylistPersistenceController(coordinator: coordinator, store: PlaylistWorkspaceStore()))
+        _persistence = State(initialValue: PlaylistPersistenceController(
+            coordinator: coordinator, store: PlaylistWorkspaceStore(), settings: AppSettings.shared
+        ))
     }
 
     var body: some Scene {

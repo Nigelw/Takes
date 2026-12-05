@@ -57,6 +57,7 @@
 		A1000000000000000000C01B /* StreamingTrackImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000C00B /* StreamingTrackImportTests.swift */; };
 		A1000000000000000000C01C /* ZoomHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000C00C /* ZoomHaptics.swift */; };
 		A1000000000000000000C01E /* RejectedMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000C00E /* RejectedMark.swift */; };
+		A1000000000000000000C01F /* PlaylistRowDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000C00F /* PlaylistRowDrag.swift */; };
 		A1000000000000000000C01D /* ZoomHapticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000C00D /* ZoomHapticsTests.swift */; };
 		A6FE79452FDE592C003F2711 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A6FE79442FDE592C003F2711 /* Sparkle */; };
 		A1000000000000000000F101 /* PlaylistWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F001 /* PlaylistWorkspace.swift */; };
@@ -150,6 +151,7 @@
 		A1000000000000000000C00B /* StreamingTrackImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingTrackImportTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000C00C /* ZoomHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomHaptics.swift; sourceTree = "<group>"; };
 		A1000000000000000000C00E /* RejectedMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RejectedMark.swift; sourceTree = "<group>"; };
+		A1000000000000000000C00F /* PlaylistRowDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistRowDrag.swift; sourceTree = "<group>"; };
 		A1000000000000000000C00D /* ZoomHapticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomHapticsTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000F001 /* PlaylistWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistWorkspace.swift; sourceTree = "<group>"; };
 		A1000000000000000000F002 /* PlaylistContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistContracts.swift; sourceTree = "<group>"; };
@@ -280,6 +282,7 @@
 				A1000000000000000000001B /* LibraryTrackSelectionLoader.swift */,
 				A10000000000000000000014 /* Models.swift */,
 				7A10C0DE5A11E57B00000002 /* PlaylistOutlineView.swift */,
+				A1000000000000000000C00F /* PlaylistRowDrag.swift */,
 				A2C0FE4A2B00000000000002 /* CoverArtwork.swift */,
 				A2C0FE4A2B00000000000004 /* ArtworkTransitions.swift */,
 				A2B0770B0000000000000002 /* BottomBar.swift */,
@@ -471,6 +474,7 @@
 				A10000000000000000000028 /* LibraryTrackSelectionLoader.swift in Sources */,
 				A10000000000000000000024 /* Models.swift in Sources */,
 				7A10C0DE5A11E57B00000001 /* PlaylistOutlineView.swift in Sources */,
+				A1000000000000000000C01F /* PlaylistRowDrag.swift in Sources */,
 				A2C0FE4A2B00000000000001 /* CoverArtwork.swift in Sources */,
 				A2C0FE4A2B00000000000003 /* ArtworkTransitions.swift in Sources */,
 				A2B0770B0000000000000001 /* BottomBar.swift in Sources */,

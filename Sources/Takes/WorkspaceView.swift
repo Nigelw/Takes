@@ -33,10 +33,15 @@ struct WorkspaceView: View {
     @State private var artworkIsHovered = false
     @State private var mainWindowIsKey = true
     @State private var textInputIsFocused = false
-    /// The version whose cover is on screen: `coverVersion` once its artwork
-    /// has loaded or is known to be missing. Until then the previous cover
-    /// stays up, so switching versions never flashes the placeholder.
-    @State private var shownCover = ArtworkCoverSelection()
+    /// What the cover shows: `coverVersion` once its artwork has loaded or
+    /// is known to be missing, or a placeholder artwork when there is no
+    /// version (no track, or Blind Listening). Until a version's artwork
+    /// resolves the previous cover stays up, so switching versions never
+    /// flashes a placeholder.
+    @State private var shownCover = DisplayedCover()
+    /// This Blind Listening session's artwork, drawn each time the cover
+    /// enters the blind state and kept until it leaves.
+    @State private var blindArtwork: PlaceholderArtwork?
     @State private var isFileDialogPresented = false
     /// Track count before the first of a run of adds or removes, while the
     /// resize that fits them is pending (`fitWindowToContent`).
@@ -158,7 +163,11 @@ struct WorkspaceView: View {
                 if let coverVersion { artworkStore.load(for: coverVersion) }
             }
             .onChange(of: resolvedCover, initial: true) { _, cover in
-                if let cover { shownCover = cover }
+                guard let cover else { return }
+                if cover.kind == .blind, shownCover.kind != .blind || blindArtwork == nil {
+                    blindArtwork = PlaceholderArtwork.pick(.blindListening, after: blindArtwork)
+                }
+                shownCover = cover
             }
             .task(id: artworkResize) {
                 guard let resize = artworkResize, let mainWindow else { return }
@@ -257,7 +266,7 @@ struct WorkspaceView: View {
                 if !mainWindowIsKey { InactiveWindowInteractionShield(window: mainWindow).ignoresSafeArea() }
             }
             .environment(\.isFileDropTargeted, isDropTargeted)
-            .onDrop(of: [UTType.fileURL], delegate: WorkspaceFileDropDelegate(
+            .onDrop(of: WorkspaceDrop.registeredTypes, delegate: WorkspaceFileDropDelegate(
                 isTargeted: $isDropTargeted, perform: importProviders
             ))
     }
@@ -450,7 +459,8 @@ struct WorkspaceView: View {
     }
 
     private var artworkCoverView: ArtworkCoverView {
-        var view = ArtworkCoverView(cover: shownCover, showsTitlebarControls: showsVisibilityToggles)
+        var view = ArtworkCoverView(cover: shownCover.artwork, placeholder: coverPlaceholder,
+                                    showsTitlebarControls: showsVisibilityToggles)
         if visibility.showsArtwork, !isComparison, !reduceMotion {
             view.transitionStyle = settings.trackChangeAnimation
             view.navigation = coordinator.artworkNavigation
@@ -758,7 +768,7 @@ struct WorkspaceView: View {
 
     /// The version whose cover the window shows: in playlist mode the playing
     /// (or current) version, as the readout shows. In comparison the cover
-    /// follows the audible version, or shows the record placeholder in
+    /// follows the audible version, or shows the Blind Listening artwork in
     /// Blind Listening Mode.
     private var coverVersion: PlaylistVersion? {
         guard let itemID = coordinator.mode.itemID ?? coordinator.currentItemID,
@@ -938,8 +948,27 @@ struct WorkspaceView: View {
         storePlaylistHeight()
     }
 
-    private var resolvedCover: ArtworkCoverSelection? {
-        ArtworkCoverSelection.resolved(versionID: coverVersion?.id, in: artworkStore)
+    private struct DisplayedCover: Equatable {
+        var artwork = ArtworkCoverSelection()
+        var isBlind = false
+
+        var kind: ShownCover { ShownCover(versionID: artwork.versionID, isBlind: isBlind) }
+    }
+
+    private var resolvedCover: DisplayedCover? {
+        guard let artwork = ArtworkCoverSelection.resolved(versionID: coverVersion?.id, in: artworkStore) else { return nil }
+        return DisplayedCover(artwork: artwork, isBlind: isComparison && controller.session.isBlindListeningModeEnabled)
+    }
+
+    /// The cover's picture when it has no image: the record for a version
+    /// without artwork, this launch's empty-state artwork with no track, and
+    /// this Blind Listening session's artwork when blind.
+    private var coverPlaceholder: CoverPlaceholder {
+        switch shownCover.kind {
+        case .version: .record
+        case .empty: .artwork(PlaceholderArtwork.emptyStateForThisLaunch)
+        case .blind: blindArtwork.map(CoverPlaceholder.artwork) ?? .record
+        }
     }
 
     private func setupKeyboard() {
@@ -1079,26 +1108,62 @@ private struct PlaylistTransportView: View {
     }
 }
 
-/// Window-wide file drop. Takes rows and lanes also carry file URLs for
-/// dragging out to Finder. Their private types reserve them for reordering.
+/// What the window does with a drag (`WorkspaceFileDropDelegate`). Takes
+/// rows and lanes also carry file URLs, for dragging out to Finder; their
+/// private types reserve them for reordering, so they import nothing here.
+enum WorkspaceDrop: Equatable {
+    /// Files from outside: file URLs without a Takes row or lane.
+    case fileImport
+    /// A Takes row or lane, over the window outside its own list.
+    case internalDrag
+    case unsupported
+
+    /// Takes's private row and lane types. They are registered too, since
+    /// `DropInfo` sees only the registered types: without them a row drag
+    /// over the cover or control bar read as a file import.
+    static let internalTypes = [PlaylistItemDrag.type, TrackReorderDrag.contentType]
+    static let registeredTypes = [UTType.fileURL] + internalTypes
+
+    init(hasFileURLs: Bool, hasInternalTypes: Bool) {
+        self = hasInternalTypes ? .internalDrag : hasFileURLs ? .fileImport : .unsupported
+    }
+
+    /// A row or lane drag validates as a move and is declined on release,
+    /// so AppKit slides it back. A move shows the plain pointer, where a
+    /// copy showed the green plus; refusing it would make the window a
+    /// refusing destination, where AppKit re-forms the drag and moves its
+    /// count badge.
+    var validates: Bool { self != .unsupported }
+    var operation: DropOperation { self == .fileImport ? .copy : .move }
+    /// Lights the window's drop highlight, and imports on release.
+    var importsFiles: Bool { self == .fileImport }
+}
+
+/// Window-wide file drop (`WorkspaceDrop`).
 private struct WorkspaceFileDropDelegate: DropDelegate {
     @Binding var isTargeted: Bool
     let perform: ([NSItemProvider]) -> Bool
 
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [UTType.fileURL.identifier])
-            && !info.hasItemsConforming(to: [PlaylistItemDrag.type.identifier])
-            && !info.hasItemsConforming(to: [TrackReorderDrag.contentType.identifier])
+    private static func drop(_ info: DropInfo) -> WorkspaceDrop {
+        WorkspaceDrop(
+            hasFileURLs: info.hasItemsConforming(to: [UTType.fileURL]),
+            hasInternalTypes: info.hasItemsConforming(to: WorkspaceDrop.internalTypes)
+        )
     }
 
-    func dropEntered(info: DropInfo) { isTargeted = true }
+    func validateDrop(info: DropInfo) -> Bool { Self.drop(info).validates }
+
+    func dropEntered(info: DropInfo) { isTargeted = Self.drop(info).importsFiles }
     func dropExited(info: DropInfo) { isTargeted = false }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: Self.drop(info).operation)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
-        guard validateDrop(info: info) else { return false }
-        return perform(info.itemProviders(for: [UTType.fileURL.identifier]))
+        guard Self.drop(info).importsFiles else { return false }
+        return perform(info.itemProviders(for: [UTType.fileURL]))
     }
 }
 
@@ -1189,6 +1254,25 @@ struct FileDropShade: View {
     }
 }
 
+/// What the cover shows (docs/placeholder-artwork-spec.md): a version's
+/// artwork (or the record when it has none), the empty-state artwork when
+/// there is no track, or the Blind Listening artwork.
+enum ShownCover: Equatable {
+    case version(PlaylistVersion.ID)
+    case empty
+    case blind
+
+    /// Blind Listening wins only when no version is shown, which
+    /// `CoverVersionRule.comparison` guarantees while blind.
+    init(versionID: PlaylistVersion.ID?, isBlind: Bool) {
+        if let versionID { self = .version(versionID) } else { self = isBlind ? .blind : .empty }
+    }
+
+    var versionID: PlaylistVersion.ID? {
+        if case .version(let id) = self { id } else { nil }
+    }
+}
+
 /// Which version's artwork the cover shows (A2 §13).
 enum CoverVersionRule {
     /// Playlist: the playing (or current) version, as the readout shows.
@@ -1196,7 +1280,8 @@ enum CoverVersionRule {
         item.versions.first(where: { $0.id == currentVersionID }) ?? item.keyVersion
     }
 
-    /// Compare: the audible version, or the record placeholder when blind.
+    /// Compare: the audible version, or none when blind (the cover shows the
+    /// Blind Listening artwork).
     static func comparison(item: PlaylistItem, audibleVersionID: PlaylistVersion.ID?, isBlind: Bool) -> PlaylistVersion? {
         guard !isBlind else { return nil }
         return item.versions.first(where: { $0.id == audibleVersionID }) ?? item.keyVersion

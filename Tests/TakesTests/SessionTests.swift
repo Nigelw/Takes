@@ -7,6 +7,22 @@ import Testing
 struct SessionTests {
     @MainActor
     @Test
+    func playbackPositionPreferenceDefaultsOffAndPersists() {
+        let defaults = InMemoryAppSettingsDefaults()
+        let settings = AppSettings(defaults: defaults)
+
+        #expect(!settings.remembersPlaybackPosition)
+        settings.remembersPlaybackPosition = true
+        #expect(AppSettings(defaults: defaults).remembersPlaybackPosition)
+        #expect(!settings.settingsAreDefault)
+
+        settings.restoreDefaults()
+        #expect(settings.settingsAreDefault)
+        #expect(!AppSettings(defaults: defaults).remembersPlaybackPosition)
+    }
+
+    @MainActor
+    @Test
     func automaticGroupingModeDefaultsPersistsAndRecoversFromInvalidStorage() {
         let defaults = InMemoryAppSettingsDefaults()
         let settings = AppSettings(defaults: defaults)
@@ -51,9 +67,10 @@ struct SessionTests {
         let settings = AppSettings(defaults: defaults)
 
         #expect(settings.compareMetadataFields == [.format, .sampleRate, .bitrate])
-        settings.compareMetadataFields = [.sampleRate]
+        #expect(TrackMetadataField.compareFields == [.format, .sampleRate, .bitrate, .trackLength])
+        settings.compareMetadataFields = [.sampleRate, .trackLength]
         let reloaded = AppSettings(defaults: defaults)
-        #expect(reloaded.compareMetadataFields == [.sampleRate])
+        #expect(reloaded.compareMetadataFields == [.sampleRate, .trackLength])
         #expect(reloaded.playlistMetadataFields == [.artist])
         #expect(!settings.settingsAreDefault)
 
@@ -2556,7 +2573,7 @@ struct SessionTests {
     }
 
     @Test
-    func compareCoverUsesTheRecordPlaceholderWhenBlind() {
+    func compareCoverShowsNoVersionWhenBlind() {
         func version(_ file: String) -> PlaylistVersion {
             PlaylistVersion(
                 file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/\(file)")),
@@ -2634,11 +2651,12 @@ struct SessionTests {
         let untagged = makeTrack(name: "05 Taxman.flac")
         #expect(LaneStripText.name(for: untagged, index: 1, isBlind: false) == "05 Taxman")
 
-        let format = LaneStripText.format(for: tagged, isBlind: false, fields: AppSettings.compareMetadataFieldsDefault)
-        #expect(format == "WAV • 44.1 kHz • 256 kbps")
-
-        let tip = LaneStripText.toolTip(for: tagged, isBlind: false, format: format)
-        #expect(tip == "Taxman (2009 Stereo Mix)\nWAV • 44.1 kHz • 256 kbps · 2:00\n05 Taxman.flac")
+        let name = LaneStripText.name(for: tagged, index: 1, isBlind: false)
+        let format = LaneStripText.format(for: tagged, isBlind: false, fields: Set(TrackMetadataField.compareFields))
+        #expect(format == "WAV • 44.1 kHz • 256 kbps • 2:00")
+        #expect(LaneStripText.toolTip(name: name, details: format, isBlind: false, isTruncated: true)
+            == "Taxman (2009 Stereo Mix)\nWAV • 44.1 kHz • 256 kbps • 2:00")
+        #expect(LaneStripText.toolTip(name: name, details: format, isBlind: false, isTruncated: false) == nil)
     }
 
     @Test
@@ -2647,11 +2665,13 @@ struct SessionTests {
         track.bitRate = 0
         let format = LaneStripText.format(for: track, isBlind: false, fields: [.sampleRate, .bitrate])
         #expect(format == "44.1 kHz")
-        #expect(LaneStripText.toolTip(for: track, isBlind: false, format: format) == "Take\n44.1 kHz · 2:00\nTake.wav")
+        #expect(LaneStripText.toolTip(name: "Take", details: format, isBlind: false, isTruncated: true) == "Take\n44.1 kHz")
 
         let hiddenFormat = LaneStripText.format(for: track, isBlind: false, fields: [])
         #expect(hiddenFormat.isEmpty)
-        #expect(LaneStripText.toolTip(for: track, isBlind: false, format: hiddenFormat) == "Take\n2:00\nTake.wav")
+        #expect(LaneStripText.toolTip(name: "Take", details: hiddenFormat, isBlind: false, isTruncated: true) == "Take")
+        #expect(LaneStripText.toolTip(name: "Take", details: LaneStripText.missingFile, isBlind: false, isTruncated: true)
+            == "Take\nFile Not Found")
     }
 
     @Test
@@ -2661,7 +2681,7 @@ struct SessionTests {
         #expect(LaneStripText.name(for: track, index: 2, isBlind: true) == "Track 3")
         let format = LaneStripText.format(for: track, isBlind: true, fields: AppSettings.compareMetadataFieldsDefault)
         #expect(format.isEmpty)
-        #expect(LaneStripText.toolTip(for: track, isBlind: true, format: format) == nil)
+        #expect(LaneStripText.toolTip(name: "Track 3", details: format, isBlind: true, isTruncated: true) == nil)
 
         let blindMenu = LaneStripMenuActions(isBlind: true, hasOffset: true, remove: {}, revealInFinder: {}, resetOffset: {})
         #expect(!blindMenu.canRevealInFinder)
@@ -3020,8 +3040,26 @@ struct SessionTests {
             #expect(rect.maxX == width - 10)
             #expect(M.trailingX(rowWidth: width) == width - 18)
         }
-        // The far stacked card's strip reaches 4 pt above and right of the tile.
+        // The far stacked card, 2 pt smaller each side, reaches 4 pt below
+        // and right of the tile.
         #expect(PlaylistThumbnailView.stackExtent == 4)
+        let tile = NSRect(x: 0, y: 0, width: M.thumbnailSide, height: M.thumbnailSide)
+        let stack = M.thumbnailStack.rects(behind: tile, depth: M.thumbnailStackDepth)
+        #expect(stack.last == NSRect(x: 8, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
+        #expect(PlaylistThumbnailView.tileRect.minX == 0)
+        // Each edge draws only its visible strip, so the translucent fills
+        // never overlap the tile or each other.
+        let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
+        #expect(strips.count == 2)
+        let nearStrip = CGPoint(x: 24, y: 35), farStrip = CGPoint(x: 24, y: 37)
+        let nearRight = CGPoint(x: 35, y: 20), farRight = CGPoint(x: 37, y: 20)
+        for point in [CGPoint(x: 17, y: 17), CGPoint(x: 31, y: 31)] {
+            #expect(!strips[0].contains(point) && !strips[1].contains(point))
+        }
+        #expect(strips[0].contains(nearStrip) && !strips[1].contains(nearStrip))
+        #expect(strips[0].contains(nearRight) && !strips[1].contains(nearRight))
+        #expect(strips[1].contains(farStrip) && !strips[0].contains(farStrip))
+        #expect(strips[1].contains(farRight) && !strips[0].contains(farRight))
     }
 
     @Test
@@ -3164,20 +3202,36 @@ struct SessionTests {
 
         typealias M = PlaylistRowMetrics
         typealias T = PlaylistThumbnailView
-        let thumbnailTop = (M.itemHeight - M.thumbnailSide) / 2 - T.stackExtent
+        let thumbnailTop = (M.itemHeight - M.thumbnailSide) / 2
         // The ring is the heart's own outline, cut out of the tile.
         let ringBottom = thumbnailTop + T.badgeCutout.boundingBox.maxY
         #expect(T.badgeFrame.width == 16)
         #expect(ringBottom <= M.itemHeight)
-        #expect(ringBottom > thumbnailTop + T.stackExtent + M.thumbnailSide)
+        #expect(ringBottom > thumbnailTop + M.thumbnailSide)
     }
 
     @Test
     func rejectedMarkUsesFewerTurnsAtSmallSizes() {
-        #expect(RejectedMark.turns(size: 12).count == 3)
-        #expect(RejectedMark.turns(size: 16).count == 3)
-        #expect(RejectedMark.turns(size: 18).count == 3)
-        #expect(RejectedMark.turns(size: 32).count == 5)
+        #expect(RejectedMark.turns(size: 12).count == 4)
+        #expect(RejectedMark.turns(size: 16).count == 4)
+        #expect(RejectedMark.turns(size: 18).count == 4)
+        #expect(RejectedMark.turns(size: 32).count == 6)
+        // Each zigzag starts with a straight drop from the notch.
+        for size in [CGFloat(12), 32] {
+            #expect(RejectedMark.turns(size: size)[0].x == RejectedMark.notch.x)
+        }
+    }
+
+    @Test
+    func rejectedBadgeRingEndsInOnePointBelowTheSplitTip() {
+        let ring = RejectedMark.ringOutline(size: 16, ring: 2, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        let box = ring.boundingBox
+        #expect(abs((box.minX + box.maxX) / 2 - 8) < 0.01)
+        // Just above its lowest point only the centre is inside: a point, not
+        // the two halves' separate tips.
+        let y = box.maxY - 0.3
+        #expect(ring.contains(CGPoint(x: 8, y: y)))
+        #expect(!ring.contains(CGPoint(x: 7, y: y)) && !ring.contains(CGPoint(x: 9, y: y)))
     }
 
     @Test
@@ -3187,7 +3241,7 @@ struct SessionTests {
             func gap(at point: CGPoint) -> CGFloat {
                 point.applying(separation.rightTransform).x - point.applying(separation.leftTransform).x
             }
-            #expect(abs(gap(at: RejectedMark.notch) - separation.baseGap * 1.5) < 0.001)
+            #expect(abs(gap(at: RejectedMark.notch) - separation.baseGap * 1.25) < 0.001)
             #expect(abs(gap(at: RejectedMark.tip) - separation.baseGap * 0.45) < 0.001)
             // At least about a pixel and a half at the notch.
             #expect(separation.notchGap * size / 24 >= 1.4)
@@ -3203,6 +3257,123 @@ struct SessionTests {
             #expect(rect.contains(halves.left.boundingBoxOfPath))
             #expect(rect.contains(halves.right.boundingBoxOfPath))
         }
+    }
+
+    @MainActor @Test
+    func rejectButtonOutlineIsOneHeartWithACrackLine() throws {
+        let size = BottomBarRejectButton.glyphSize
+        let separation = RejectedMark.separation(size: size)
+        func place(_ x: CGFloat, _ y: CGFloat, _ transform: CGAffineTransform = .identity) -> CGPoint {
+            let point = CGPoint(x: x, y: y).applying(transform)
+            return CGPoint(x: point.x * size / 24, y: point.y * size / 24)
+        }
+        // The middle of the left lobe, over 2 pt from each of its edges.
+        let lobe = place(6.5, 8.5, separation.leftTransform)
+        // Half a point inside the heart's outer edge, within the outline.
+        let edge = place(3, 8.6)
+        // Midway along the filled mark's second zigzag segment: inside its
+        // gap, and on the outline's crack line.
+        let crack = place(11.95, 12.05)
+
+        let filled = try Self.alphas(of: RejectedMark.templateImage(size: size, filled: true), at: [lobe, edge, crack])
+        #expect(filled[0] > 240)
+        #expect(filled[1] > 240)
+        #expect(filled[2] < 15)
+
+        let outline = try Self.alphas(of: RejectedMark.templateImage(size: size, filled: false), at: [lobe, edge, crack])
+        #expect(outline[0] < 15)
+        #expect(outline[1] > 240)
+        #expect(outline[2] > 240)
+    }
+
+    @Test
+    func rejectedMarkOutlineCrackRunsFromTheInnerHeartsTopToItsPoint() {
+        let hole = RejectedMark.outlineHole
+        let tip = RejectedMark.outlineTip
+        // The inner heart's top V sits below the notch, its point above the
+        // outline's tip.
+        #expect(abs(hole.top.x - RejectedMark.notch.x) < 0.001)
+        #expect(abs(hole.top.y - (RejectedMark.notch.y + RejectedMark.outlineDip)) < 0.001)
+        #expect(abs(hole.bottom.x - tip.x) < 0.001)
+        #expect(hole.bottom.y < tip.y - RejectedMark.outlineGridWidth)
+        #expect(hole.bottom.y > tip.y - 2 * RejectedMark.outlineGridWidth)
+        // Every point of the inner edge is inside the outline's heart.
+        let heart = RejectedMark.gridHeart(tip: tip)
+        #expect(hole.edge.allSatisfy { heart.contains($0) })
+        for size in [CGFloat(12), 32] {
+            let crack = RejectedMark.outlineCrack(size: size)
+            #expect(crack.first == hole.top)
+            #expect(crack.last == hole.bottom)
+            // The stem leaves the V straight down.
+            #expect(crack[1].x == hole.top.x && crack[1].y > hole.top.y)
+        }
+    }
+
+    @Test
+    func rejectButtonOutlineHasAShorterBlunterPointThanTheFilledMark() {
+        let filled = RejectedMark.leftSide
+        let outline = RejectedMark.heartSide(from: RejectedMark.outlineTip)
+        #expect(RejectedMark.outlineTip.x == RejectedMark.tip.x)
+        #expect(RejectedMark.outlineTip.y < RejectedMark.tip.y)
+        #expect(
+            RejectedMark.gridHeart(tip: RejectedMark.outlineTip).boundingBoxOfPath.maxY
+                < RejectedMark.gridHeart().boundingBoxOfPath.maxY
+        )
+        // Only the bottom of each side moves: every other point is shared.
+        #expect(outline[0].control1 == filled[0].control1)
+        #expect(outline[0].control2 == filled[0].control2)
+        #expect(outline[0].end == filled[0].end)
+        #expect(Array(outline.dropFirst()) == Array(filled.dropFirst()))
+        // Each side leaves the point closer to horizontal, so the two meet at
+        // a wider angle.
+        #expect(abs(outline[0].tangent(at: 0).dy) < abs(filled[0].tangent(at: 0).dy))
+    }
+
+    @Test
+    func rejectButtonOutlineCrackNarrowsIntoTheBottomPoint() {
+        let fullHalf = RejectedMark.outlineGridWidth / 2
+        let endHalf = fullHalf * RejectedMark.outlineCrackEndWidth
+        func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        for size in [CGFloat(12), 32] {
+            let crack = RejectedMark.outlineCrack(size: size)
+            let shape = RejectedMark.outlineCrackShape(size: size)
+            // Whether the crack reaches `half` either side of `point`,
+            // measured square to the run from `a` to `b`.
+            func isHalfWidth(_ half: CGFloat, at point: CGPoint, across a: CGPoint, _ b: CGPoint) -> Bool {
+                let dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
+                func offset(_ distance: CGFloat) -> CGPoint {
+                    CGPoint(x: point.x - dy / length * distance, y: point.y + dx / length * distance)
+                }
+                return [half - 0.05, 0.05 - half].allSatisfy { shape.contains(offset($0)) }
+                    && [half + 0.05, -0.05 - half].allSatisfy { !shape.contains(offset($0)) }
+            }
+            let lastTurn = crack[crack.count - 2], bottom = crack[crack.count - 1]
+            // Full width along the first run, from the stem to the first turn.
+            #expect(isHalfWidth(fullHalf, at: midpoint(crack[1], crack[2]), across: crack[1], crack[2]))
+            // Narrower at the bottom point, and in between halfway down the
+            // last run.
+            #expect(isHalfWidth(endHalf, at: bottom, across: lastTurn, bottom))
+            #expect(isHalfWidth((fullHalf + endHalf) / 2, at: midpoint(lastTurn, bottom), across: lastTurn, bottom))
+        }
+    }
+
+    /// The image's alpha at each point (in points, y down), drawn at 4×.
+    @MainActor
+    private static func alphas(of image: NSImage, at points: [CGPoint]) throws -> [UInt8] {
+        let scale: CGFloat = 4
+        let width = Int(image.size.width * scale), height = Int(image.size.height * scale)
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: NSRect(origin: .zero, size: image.size))
+        NSGraphicsContext.restoreGraphicsState()
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        // The bitmap's first row is the image's top.
+        return points.map { bytes[(Int($0.y * scale) * width + Int($0.x * scale)) * 4 + 3] }
     }
 
     @Test
@@ -3284,9 +3455,11 @@ struct SessionTests {
         let darkThumbnail = try #require(RecordPlaceholderPixels(thumbnail, dark: true))
         #expect(lightThumbnail.pixel(0, 0).r > 180 && lightThumbnail.pixel(0, 0).a == 255)
         #expect(darkThumbnail.pixel(0, 0).r < 40 && darkThumbnail.pixel(0, 0).a == 255)
-        // The cover is transparent outside the record and its shadows.
+        // The cover carries its ground too, opaque to the corners.
+        let lightCover = try #require(RecordPlaceholderPixels(cover, dark: false))
         let darkCover = try #require(RecordPlaceholderPixels(cover, dark: true))
-        #expect(darkCover.pixel(2, 2).a == 0)
+        #expect(lightCover.pixel(2, 2).r > 180 && lightCover.pixel(2, 2).a == 255)
+        #expect(darkCover.pixel(2, 2).r < 40 && darkCover.pixel(2, 2).a == 255)
     }
 
     /// The disc is round to the edge (the lead-in no longer clips it flat),
@@ -3308,11 +3481,18 @@ struct SessionTests {
                 return pixels.pixel(Int(center + radius * CGFloat(sin(t))), Int(center - radius * CGFloat(cos(t))))
             }
             for degrees in stride(from: 0.0, to: 360, by: 7.5) {
-                // Disc edge: the first pixel out from the centre that isn't
-                // opaque (the cast shadow outside never reaches 100%).
-                let edge = (500...620).first { sample(degrees, CGFloat($0) + 0.5).a < 250 }
-                let discEdge = try #require(edge.map(CGFloat.init))
-                #expect(abs(discEdge - discRadius) <= 1.5, "disc edge \(discEdge) at \(degrees)°")
+                // Disc edge: the sharpest step in brightness along the
+                // radius. Measured on the light ground, where the edge
+                // outweighs the outer track band; both appearances share
+                // the geometry.
+                if !dark {
+                    func step(_ radius: Int) -> Int {
+                        abs(Int(sample(degrees, CGFloat(radius) + 0.5).g) - Int(sample(degrees, CGFloat(radius) - 0.5).g))
+                    }
+                    let edge = (500...620).max { step($0) < step($1) }
+                    let discEdge = try #require(edge.map(CGFloat.init))
+                    #expect(abs(discEdge - discRadius) <= 1.5, "disc edge \(discEdge) at \(degrees)°")
+                }
 
                 // Label edge: the outermost indigo pixel.
                 let labelEdge = (150...260).last { radius in
@@ -3324,11 +3504,12 @@ struct SessionTests {
             }
             // The lead-in (inside the 2.2 pt rim) is smooth vinyl: no grooves
             // or bands, so its brightness barely changes along a radius.
-            // Sampled where the sheen is clear.
+            // Sampled where the sheen is clear, clear of the rim's soft
+            // inner edge and the JPEG's ringing beside it.
             let leadInInner = discRadius - R.leadInWidth * scale
             let rimInner = discRadius - 2.2 * scale
             for degrees in [120.0, 150, 300, 330] {
-                let values = stride(from: leadInInner + 3, through: rimInner - 3, by: 1).map {
+                let values = stride(from: leadInInner + 3, through: rimInner - 4, by: 1).map {
                     Int(sample(degrees, $0).g)
                 }
                 #expect(values.max()! - values.min()! <= 3, "lead-in at \(degrees)°: \(values)")
@@ -3741,6 +3922,111 @@ private actor StreamingStatusRecorder {
 
 /// A record placeholder variant drawn into a known RGBA buffer (row 0 at
 /// the top), for pixel checks.
+@Suite("Placeholder artwork")
+struct PlaceholderArtworkTests {
+    @Test
+    func rolesHoldTheFinalPicks() {
+        #expect(PlaceholderArtwork.artworks(for: .emptyState).count == 7)
+        #expect(PlaceholderArtwork.artworks(for: .blindListening)
+            == [.blindLightsOff, .blindTestPressing, .blindWhiteLabel])
+        #expect(PlaceholderArtwork.emptyMiniDisc.imageName == "PlaceholderEmptyMiniDisc")
+        #expect(PlaceholderArtwork.blindLightsOff.imageName == "PlaceholderBlindLightsOff")
+    }
+
+    @MainActor
+    @Test
+    func bitmapsAreOpaqueAndResolveOnePerAppearance() throws {
+        for artwork in PlaceholderArtwork.allCases {
+            let image = try #require(NSImage(named: artwork.imageName), "\(artwork.imageName)")
+            let light = try #require(RecordPlaceholderPixels(image, dark: false))
+            let dark = try #require(RecordPlaceholderPixels(image, dark: true))
+            let side = PlaceholderArtwork.pixelSide
+            #expect(light.width == side && light.height == side)
+            #expect(dark.width == side && dark.height == side)
+            // The close-up records' artboards draw the same cover in both
+            // appearances, so their image sets hold one bitmap.
+            let sameInBoth = artwork == .blindTestPressing || artwork == .blindWhiteLabel
+            #expect((light.bytes == dark.bytes) == sameInBoth, "\(artwork)")
+            for corner in [(0, 0), (side - 1, 0), (0, side - 1), (side - 1, side - 1)] {
+                #expect(light.pixel(corner.0, corner.1).a == 255)
+                #expect(dark.pixel(corner.0, corner.1).a == 255)
+            }
+        }
+    }
+
+    @Test
+    func consecutivePicksDiffer() {
+        var generator = SeededGenerator(seed: 7)
+        for role in PlaceholderArtwork.Role.allCases {
+            var previous: PlaceholderArtwork?
+            var seen: Set<PlaceholderArtwork> = []
+            for _ in 0..<200 {
+                let artwork = PlaceholderArtwork.pick(role, after: previous, using: &generator)
+                #expect(artwork.role == role)
+                #expect(artwork != previous)
+                seen.insert(artwork)
+                previous = artwork
+            }
+            #expect(seen == Set(PlaceholderArtwork.artworks(for: role)))
+        }
+    }
+
+    @Test
+    func eachLaunchPicksAnotherEmptyStateArtworkAndRecordsIt() throws {
+        let defaults = try #require(UserDefaults(suiteName: "PlaceholderArtworkTests.\(UUID())"))
+        var previous: PlaceholderArtwork?
+        for _ in 0..<50 {
+            let artwork = PlaceholderArtwork.launchPick(defaults: defaults)
+            #expect(artwork.role == .emptyState)
+            #expect(artwork != previous)
+            #expect(defaults.string(forKey: PlaceholderArtwork.lastEmptyStateKey) == artwork.rawValue)
+            previous = artwork
+        }
+    }
+
+    @Test
+    func coverShowsAVersionElseBlindElseEmpty() {
+        let id = PlaylistVersion.ID()
+        #expect(ShownCover(versionID: id, isBlind: false) == .version(id))
+        #expect(ShownCover(versionID: id, isBlind: true) == .version(id))
+        #expect(ShownCover(versionID: nil, isBlind: true) == .blind)
+        #expect(ShownCover(versionID: nil, isBlind: false) == .empty)
+        #expect(ShownCover.blind.versionID == nil)
+    }
+
+    @Test
+    func groundsFollowTheArtboards() {
+        let square = CGRect(x: 0, y: 0, width: 360, height: 360)
+        #expect(PlaceholderArtwork.emptyCassette.ground == .standard)
+        // Lights off: farthest corner from (10%, 92%) is the top right.
+        let lightsOff = PlaceholderArtwork.blindLightsOff.ground
+        #expect(abs(lightsOff.radius(square: square) - hypot(324, 331.2)) < 1e-9)
+        #expect(lightsOff.dark.map(\.location) == [0, 0.45, 1])
+        // The close-up records fill their square on a flat ground.
+        #expect(PlaceholderArtwork.blindWhiteLabel.ground.dark.count == 1)
+        // A wide cover centres the ground on its square.
+        let wide = CGSize(width: 600, height: 240)
+        let center = lightsOff.center(square: RecordPlaceholder.coverSquare(in: wide), in: wide)
+        #expect(abs(center.x - (180 + 24) / 600.0) < 1e-9)
+        #expect(abs(center.y - 0.92) < 1e-9)
+        #expect(CoverPlaceholder.artwork(.blindWhiteLabel).accessibilityLabel == "Artwork Hidden")
+        #expect(CoverPlaceholder.record.accessibilityLabel == "No Artwork")
+    }
+}
+
+/// SplitMix64, so the pick tests are repeatable.
+struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 struct RecordPlaceholderPixels {
     struct Pixel { var r, g, b, a: UInt8 }
 

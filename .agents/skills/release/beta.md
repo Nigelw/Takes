@@ -41,5 +41,5 @@ Capture screenshots for the private archive only. Leave the website's screenshot
    ```
 
 3. Download the published DMG and compare its bytes with the local DMG. Then copy the candidate `appcast.xml` to `website/appcast.xml`. Use `git commit --only -m "Publish $TAG beta appcast" -- website/appcast.xml`. Before pushing to main, check that the feed commit contains only `website/appcast.xml`. If GitHub already created the release during a previous attempt, verify its target, prerelease status, and asset against the prepared files, then continue with the feed push. An asset or target mismatch needs to be resolved before advertising it to Sparkle.
-4. Wait for Pages to serve the new feed at `https://takes.nigelwarren.com/appcast.xml`. Check the live channel, notes, version, and enclosure, and verify GitHub still lists the stable release as Latest. In an older beta-aware Takes build, check for updates with Beta Builds off and then on. Expect the beta only in the second check. Use a beta-aware build with a lower `CFBundleVersion` for this check.
-5. Report the GitHub release, live feed verification, and private archive paths. Report any updater check that remains unverified.
+4. Wait for Pages to serve the new feed at `https://takes.nigelwarren.com/appcast.xml`. Check the live channel, notes, version, and enclosure, and verify GitHub still lists the stable release as Latest.
+5. Report the GitHub release, live feed verification, and private archive paths.

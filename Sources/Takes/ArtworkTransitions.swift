@@ -116,6 +116,7 @@ struct ArtworkTransitionTiming: Equatable {
 
 struct ArtworkTransitionPreview: View {
     let cover: ArtworkCoverSelection
+    let placeholder: CoverPlaceholder
     let style: ArtworkTransitionStyle
     let navigation: ArtworkNavigation?
     let size: CGSize
@@ -126,8 +127,10 @@ struct ArtworkTransitionPreview: View {
     @State private var motion: ArtworkTransition?
     @State private var carousel: ArtworkCarousel?
 
-    init(cover: ArtworkCoverSelection, style: ArtworkTransitionStyle, navigation: ArtworkNavigation?, size: CGSize) {
+    init(cover: ArtworkCoverSelection, placeholder: CoverPlaceholder, style: ArtworkTransitionStyle,
+         navigation: ArtworkNavigation?, size: CGSize) {
         self.cover = cover
+        self.placeholder = placeholder
         self.style = style
         self.navigation = navigation
         self.size = size
@@ -136,8 +139,8 @@ struct ArtworkTransitionPreview: View {
 
     var body: some View {
         Group {
-            if style == .off {
-                ArtworkCoverSurface(image: cover.content?.image, size: size)
+            if style == .off || cover.versionID == nil {
+                ArtworkCoverSurface(image: cover.content?.image, size: size, placeholder: placeholder)
             } else if let carousel {
                 TimelineView(.animation) { _ in
                     ArtworkCarouselFrame(carousel: carousel, time: CACurrentMediaTime(), size: size)
@@ -147,8 +150,9 @@ struct ArtworkTransitionPreview: View {
                     ArtworkTransitionFrame(motion: motion, progress: motion.timing.progress(at: CACurrentMediaTime()), size: size)
                 }
             } else {
-                ArtworkCoverSurface(image: restingCover.content?.image, size: size,
-                                    preparedBackground: restingCover.content?.preview?.background)
+                let displayed = restingCover.versionID == nil ? cover : restingCover
+                ArtworkCoverSurface(image: displayed.content?.image, size: size,
+                                    preparedBackground: displayed.content?.preview?.background, placeholder: placeholder)
             }
         }
         .transaction { $0.animation = nil }

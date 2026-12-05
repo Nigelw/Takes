@@ -42,9 +42,10 @@ enum AutomaticGroupingMode: String {
 }
 
 enum TrackMetadataField: String, CaseIterable, Identifiable {
-    case artist, album, format, sampleRate, bitrate
+    case artist, album, format, sampleRate, bitrate, trackLength
 
-    static let compareFields: [Self] = [.format, .sampleRate, .bitrate]
+    static let playlistFields: [Self] = [.artist, .album, .format, .sampleRate, .bitrate]
+    static let compareFields: [Self] = [.format, .sampleRate, .bitrate, .trackLength]
 
     var id: String { rawValue }
 
@@ -55,6 +56,7 @@ enum TrackMetadataField: String, CaseIterable, Identifiable {
         case .format: return "Format"
         case .sampleRate: return "Sample Rate"
         case .bitrate: return "Bitrate"
+        case .trackLength: return "Track Length"
         }
     }
 }
@@ -124,8 +126,9 @@ final class AppSettings: ObservableObject {
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
     nonisolated static let trackChangeAnimationDefault: ArtworkTransitionStyle = .sleevePull
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
+    nonisolated static let remembersPlaybackPositionDefault = false
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]
-    nonisolated static let compareMetadataFieldsDefault = Set(TrackMetadataField.compareFields)
+    nonisolated static let compareMetadataFieldsDefault: Set<TrackMetadataField> = [.format, .sampleRate, .bitrate]
 
     nonisolated static let offsetStepKey = "offsetNudgeStep"
     nonisolated static let offsetLargeStepKey = "offsetLargeNudgeStep"
@@ -133,6 +136,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let appearanceThemeKey = "appearanceTheme"
     nonisolated static let trackChangeAnimationKey = "trackChangeAnimation"
     nonisolated static let automaticGroupingModeKey = "automaticGroupingMode"
+    nonisolated static let remembersPlaybackPositionKey = "remembersPlaybackPosition"
     nonisolated static let playlistMetadataFieldsKey = "playlistMetadataFields"
     nonisolated static let compareMetadataFieldsKey = "compareMetadataFields"
     nonisolated static let showsArtworkKey = "showsArtwork"
@@ -184,6 +188,10 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(automaticGroupingMode.rawValue, forKey: Self.automaticGroupingModeKey) }
     }
 
+    @Published var remembersPlaybackPosition: Bool {
+        didSet { defaults.set(remembersPlaybackPosition, forKey: Self.remembersPlaybackPositionKey) }
+    }
+
     @Published var playlistMetadataFields: Set<TrackMetadataField> {
         didSet { defaults.set(playlistMetadataFields.map(\.rawValue).sorted(), forKey: Self.playlistMetadataFieldsKey) }
     }
@@ -228,10 +236,12 @@ final class AppSettings: ObservableObject {
         trackChangeAnimation = defaults.string(forKey: Self.trackChangeAnimationKey)
             .flatMap(ArtworkTransitionStyle.init(rawValue:)) ?? Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.storedAutomaticGroupingMode(defaults)
+        remembersPlaybackPosition = defaults.object(forKey: Self.remembersPlaybackPositionKey) as? Bool
+            ?? Self.remembersPlaybackPositionDefault
         playlistMetadataFields = Self.storedMetadataFields(defaults, key: Self.playlistMetadataFieldsKey)
             ?? Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.storedMetadataFields(defaults, key: Self.compareMetadataFieldsKey)?
-            .intersection(Self.compareMetadataFieldsDefault) ?? Self.compareMetadataFieldsDefault
+            .intersection(TrackMetadataField.compareFields) ?? Self.compareMetadataFieldsDefault
         windowVisibility = WorkspaceVisibility(
             showsArtwork: defaults.object(forKey: Self.showsArtworkKey) as? Bool ?? true,
             showsPlayer: defaults.object(forKey: Self.showsPlayerKey) as? Bool ?? true,
@@ -256,6 +266,7 @@ final class AppSettings: ObservableObject {
         appearanceTheme = Self.appearanceThemeDefault
         trackChangeAnimation = Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.automaticGroupingModeDefault
+        remembersPlaybackPosition = Self.remembersPlaybackPositionDefault
         playlistMetadataFields = Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.compareMetadataFieldsDefault
         transportAppearance = TransportAppearance()
@@ -269,6 +280,7 @@ final class AppSettings: ObservableObject {
             && appearanceTheme == Self.appearanceThemeDefault
             && trackChangeAnimation == Self.trackChangeAnimationDefault
             && automaticGroupingMode == Self.automaticGroupingModeDefault
+            && remembersPlaybackPosition == Self.remembersPlaybackPositionDefault
             && playlistMetadataFields == Self.playlistMetadataFieldsDefault
             && compareMetadataFields == Self.compareMetadataFieldsDefault
             && transportAppearance == TransportAppearance()

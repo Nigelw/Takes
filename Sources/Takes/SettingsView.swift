@@ -64,6 +64,16 @@ private struct GeneralSettingsView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Remember playback position", isOn: $settings.remembersPlaybackPosition)
+                        .toggleStyle(.switch)
+                    SettingsHint("Keep the current track’s position when reopening Takes")
+                }
+            } header: {
+                Text("Playback")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
                     Toggle("Auto-align tracks on open", isOn: $settings.alignTracksOnOpen)
                     SettingsHint("Align audio files when opening in Takes")
                 }
@@ -107,7 +117,7 @@ private struct MetadataSettingsView: View {
     var body: some View {
         Form {
             Section {
-                MetadataFieldToggles(fields: TrackMetadataField.allCases, enabledFields: $settings.playlistMetadataFields)
+                MetadataFieldToggles(fields: TrackMetadataField.playlistFields, enabledFields: $settings.playlistMetadataFields)
             } header: {
                 Text("Playlist Metadata")
             }

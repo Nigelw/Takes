@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Record placeholder, Pressing, round 4</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--floor:rgba(0,0,0,.5);--cast:0 22px 44px rgba(0,0,0,.6),0 4px 10px rgba(0,0,0,.45);--thumb-cast:0 1px 2px rgba(0,0,0,.5);--row:#1E1E20;--ring:rgba(255,255,255,.06);--title:#F2F2F4;--detail:#8E8E93}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--floor:rgba(0,0,0,.22);--cast:0 22px 40px rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.22);--thumb-cast:0 1px 2px rgba(0,0,0,.25);--row:#F6F6F8;--ring:rgba(0,0,0,.06);--title:#1D1D1F;--detail:#86868B}
+.cover,.thumb{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 38%,var(--g0) 0%,var(--g1) 62%,var(--g2) 100%)}
+.cover{width:360px;height:360px}
+.thumb{width:34px;height:34px}
+.floor{position:absolute;left:18%;right:18%;bottom:7%;height:8%;border-radius:50%;background:radial-gradient(closest-side,var(--floor),transparent);filter:blur(4px)}
+.disc{position:relative;border-radius:50%;background:radial-gradient(circle,#121215 0%,#0A0A0C 70%,#0D0D10 100%)}
+.cover .disc{width:288px;height:288px;box-shadow:var(--cast)}
+.thumb .disc{width:29.9px;height:29.9px;box-shadow:var(--thumb-cast)}
+.row{width:360px;box-sizing:border-box;padding:6px 0;border-radius:8px;background:var(--row);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;-webkit-font-smoothing:antialiased}
+.row-inner{height:46px;margin:0 10px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 12px 0 14px}
+.tile{width:34px;height:34px;border-radius:4px;overflow:hidden;flex:none;position:relative}
+.tile::after{content:"";position:absolute;inset:0;border-radius:4px;box-shadow:inset 0 0 0 .5px var(--ring)}
+</style>
+</helmet>
+<div style="width:800px;height:516px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+<sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="cover {{t.cls}}" role="img" aria-label="A black record with a Rarebit Records label"><div class="floor"></div><div class="disc">
+<svg width="288.0" height="288.0" style="position:absolute;inset:0"><g fill="none" stroke="#fff" stroke-width="0.45"><circle cx="144.0" cy="144.0" r="63.36" stroke-opacity="0.057"></circle><circle cx="144.0" cy="144.0" r="65.06" stroke-opacity="0.031"></circle><circle cx="144.0" cy="144.0" r="66.76" stroke-opacity="0.040"></circle><circle cx="144.0" cy="144.0" r="68.46" stroke-opacity="0.049"></circle><circle cx="144.0" cy="144.0" r="70.16" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="71.86" stroke-opacity="0.040"></circle><circle cx="144.0" cy="144.0" r="73.56" stroke-opacity="0.045"></circle><circle cx="144.0" cy="144.0" r="75.26" stroke-opacity="0.021"></circle><circle cx="144.0" cy="144.0" r="76.96" stroke-opacity="0.045"></circle><circle cx="144.0" cy="144.0" r="78.66" stroke-opacity="0.050"></circle><circle cx="144.0" cy="144.0" r="80.36" stroke-opacity="0.027"></circle><circle cx="144.0" cy="144.0" r="82.06" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="83.76" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="85.46" stroke-opacity="0.052"></circle><circle cx="144.0" cy="144.0" r="87.16" stroke-opacity="0.058"></circle><circle cx="144.0" cy="144.0" r="88.86" stroke-opacity="0.050"></circle><circle cx="144.0" cy="144.0" r="90.56" stroke-opacity="0.025"></circle><circle cx="144.0" cy="144.0" r="92.26" stroke-opacity="0.052"></circle><circle cx="144.0" cy="144.0" r="93.96" stroke-opacity="0.034"></circle><circle cx="144.0" cy="144.0" r="95.66" stroke-opacity="0.025"></circle><circle cx="144.0" cy="144.0" r="97.36" stroke-opacity="0.059"></circle><circle cx="144.0" cy="144.0" r="99.06" stroke-opacity="0.035"></circle><circle cx="144.0" cy="144.0" r="100.76" stroke-opacity="0.027"></circle><circle cx="144.0" cy="144.0" r="102.46" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="104.16" stroke-opacity="0.059"></circle><circle cx="144.0" cy="144.0" r="105.86" stroke-opacity="0.037"></circle><circle cx="144.0" cy="144.0" r="107.56" stroke-opacity="0.026"></circle><circle cx="144.0" cy="144.0" r="109.26" stroke-opacity="0.041"></circle><circle cx="144.0" cy="144.0" r="110.96" stroke-opacity="0.040"></circle><circle cx="144.0" cy="144.0" r="112.66" stroke-opacity="0.042"></circle><circle cx="144.0" cy="144.0" r="114.36" stroke-opacity="0.032"></circle><circle cx="144.0" cy="144.0" r="116.06" stroke-opacity="0.021"></circle><circle cx="144.0" cy="144.0" r="117.76" stroke-opacity="0.048"></circle><circle cx="144.0" cy="144.0" r="119.46" stroke-opacity="0.048"></circle><circle cx="144.0" cy="144.0" r="121.16" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="122.86" stroke-opacity="0.022"></circle><circle cx="144.0" cy="144.0" r="124.56" stroke-opacity="0.058"></circle><circle cx="144.0" cy="144.0" r="126.26" stroke-opacity="0.034"></circle><circle cx="144.0" cy="144.0" r="127.96" stroke-opacity="0.044"></circle><circle cx="144.0" cy="144.0" r="129.66" stroke-opacity="0.049"></circle><circle cx="144.0" cy="144.0" r="131.36" stroke-opacity="0.039"></circle><circle cx="144.0" cy="144.0" r="133.06" stroke-opacity="0.057"></circle><circle cx="144.0" cy="144.0" r="134.76" stroke-opacity="0.056"></circle><circle cx="144.0" cy="144.0" r="136.46" stroke-opacity="0.031"></circle><circle cx="144.0" cy="144.0" r="138.16" stroke-opacity="0.021"></circle></g></svg><svg width="288.0" height="288.0" style="position:absolute;inset:0"><circle cx="144.0" cy="144.0" r="139.97" fill="none" stroke="#0c0c0e" stroke-width="8.06"></circle><circle cx="144.0" cy="144.0" r="61.92" fill="#0c0c0e"></circle><circle cx="144.0" cy="144.0" r="79.20" fill="none" stroke="rgba(0,0,0,.95)" stroke-width="2.02"></circle><circle cx="144.0" cy="144.0" r="80.50" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.6"></circle><circle cx="144.0" cy="144.0" r="92.16" fill="none" stroke="rgba(0,0,0,.95)" stroke-width="2.02"></circle><circle cx="144.0" cy="144.0" r="93.46" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.6"></circle><circle cx="144.0" cy="144.0" r="108.00" fill="none" stroke="rgba(0,0,0,.95)" stroke-width="2.02"></circle><circle cx="144.0" cy="144.0" r="109.30" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.6"></circle><circle cx="144.0" cy="144.0" r="125.28" fill="none" stroke="rgba(0,0,0,.95)" stroke-width="2.02"></circle><circle cx="144.0" cy="144.0" r="126.58" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.6"></circle></svg>
+<div style="position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.035) 18deg, rgba(255,255,255,.24) 40deg, rgba(255,255,255,.035) 63deg, rgba(255,255,255,0) 95deg, rgba(255,255,255,0) 180deg, rgba(255,255,255,.03) 198deg, rgba(255,255,255,.17) 220deg, rgba(255,255,255,.03) 243deg, rgba(255,255,255,0) 275deg, rgba(255,255,255,0) 360deg);-webkit-mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%); mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%);"></div>
+<div style="position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, transparent 28deg, rgba(255,110,200,.07) 36deg, rgba(110,210,255,.08) 44deg, rgba(160,255,190,.05) 51deg, transparent 58deg, transparent 208deg, rgba(110,210,255,.05) 216deg, rgba(190,140,255,.07) 224deg, transparent 232deg);mix-blend-mode:screen;-webkit-mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%); mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%);"></div>
+<div style="position:absolute;inset:0;border-radius:50%;background:linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,0) 45%, rgba(0,0,0,.28))"></div>
+<div style="position:absolute;inset:0;border-radius:50%;background:linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.06) 45%, rgba(255,255,255,.18));-webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.54px)); mask: radial-gradient(circle closest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.54px));"></div>
+<div style="position:absolute;left:50%;top:50%;width:100.8px;height:100.8px;margin:-50.4px 0 0 -50.4px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 30%, #8d86fa 0%, #6c63e9 52%, #4c44c6 100%);box-shadow: 0 0 0 1.21px rgba(0,0,0,.6), inset 0 0.81px 1.21px rgba(255,255,255,.3), inset 0 -3.0px 6.0px rgba(0,0,0,.18);"><svg viewBox="0 0 100 100" width="100.8" height="100.8" style="position:absolute;inset:0"><defs>
+<path id="rptop" d="M13,50 a37,37 0 0,1 74,0"></path>
+<path id="rpbot" d="M10.5,50 a39.5,39.5 0 0,0 79,0"></path>
+<filter id="rpfl" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="3" seed="11"></feTurbulence><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 -.22"></feColorMatrix></filter>
+<filter id="rpfd" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="3" seed="29"></feTurbulence><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .6 -.25"></feColorMatrix></filter>
+<filter id="rpfib" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.04 0.9" numOctaves="2" seed="5"></feTurbulence><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 -.28"></feColorMatrix></filter>
+<radialGradient id="rpvig" cx=".5" cy=".5" r=".5"><stop offset=".72" stop-color="#000" stop-opacity="0"></stop><stop offset="1" stop-color="#000" stop-opacity=".2"></stop></radialGradient>
+<linearGradient id="rpgl" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".14"></stop><stop offset=".45" stop-color="#fff" stop-opacity="0"></stop></linearGradient>
+<clipPath id="rpc"><circle cx="50" cy="50" r="50"></circle></clipPath>
+</defs>
+<g clip-path="url(#rpc)">
+<rect width="100" height="100" filter="url(#rpfl)" opacity=".22"></rect>
+<rect width="100" height="100" filter="url(#rpfd)" opacity=".26"></rect>
+<rect width="100" height="100" filter="url(#rpfib)" opacity=".18" transform="rotate(-24 50 50)"></rect>
+<circle cx="50" cy="50" r="50" fill="url(#rpvig)"></circle>
+<circle cx="50" cy="50" r="47.6" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".6"></circle>
+<circle cx="50" cy="50" r="12.5" fill="#fff" fill-opacity=".05" stroke="#000" stroke-opacity=".14" stroke-width=".5"></circle>
+</g>
+<circle cx="50" cy="50" r="44" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width=".45"></circle>
+<circle cx="50" cy="50" r="43" fill="none" stroke="#ffffff" stroke-opacity=".25" stroke-width=".25"></circle>
+<text font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="5.2" font-weight="700" letter-spacing="1.6" fill="#ffffff" fill-opacity=".88"><textPath href="#rptop" startOffset="50%" text-anchor="middle">RAREBIT RECORDS</textPath></text>
+<text x="50" y="32" text-anchor="middle" font-family="'Snell Roundhand', 'Apple Chancery', serif" font-size="12.5" font-style="italic" fill="#ffffff" fill-opacity=".94">Takes</text>
+<text x="25" y="48" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="3.2" font-weight="700" letter-spacing="1" fill="#ffffff" fill-opacity=".62">SIDE</text>
+<text x="25" y="57.5" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="9" font-weight="700" fill="#ffffff" fill-opacity=".9">A</text>
+<text x="75" y="54.5" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="6.6" font-weight="600" letter-spacing="-.1" fill="#ffffff" fill-opacity=".9">33⅓</text>
+<text x="75" y="59.5" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="3.2" font-weight="700" letter-spacing="1" fill="#ffffff" fill-opacity=".62">RPM</text>
+<text font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="3.6" font-weight="600" letter-spacing="1.3" fill="#ffffff" fill-opacity=".7" style="white-space:pre"><textPath href="#rpbot" startOffset="50%" text-anchor="middle">STEREO  ·  RB-001</textPath></text>
+<rect width="100" height="100" fill="url(#rpgl)" clip-path="url(#rpc)"></rect></svg><div style="position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.035) 18deg, rgba(255,255,255,.24) 40deg, rgba(255,255,255,.035) 63deg, rgba(255,255,255,0) 95deg, rgba(255,255,255,0) 180deg, rgba(255,255,255,.03) 198deg, rgba(255,255,255,.17) 220deg, rgba(255,255,255,.03) 243deg, rgba(255,255,255,0) 275deg, rgba(255,255,255,0) 360deg);opacity:.28;mix-blend-mode:screen"></div></div>
+<div style="position:absolute;left:50%;top:50%;width:15.0px;height:15.0px;margin:-7.5px 0 0 -7.5px;border-radius:50%;background:radial-gradient(circle at 50% 60%, #26262a, #050506);box-shadow:inset 0 1px 1.5px rgba(0,0,0,.9), 0 0.5px 0 rgba(255,255,255,.25)"></div>
+</div></div>
+<div class="row {{t.cls}}"><div class="row-inner">
+<div class="tile"><div class="thumb {{t.cls}}" role="img" aria-label="The record, simplified for a playlist thumbnail"><div class="disc">
+<svg width="29.9" height="29.9" style="position:absolute;inset:0"><circle cx="14.96" cy="14.96" r="9.28" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.5"></circle><circle cx="14.96" cy="14.96" r="11.97" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="0.5"></circle></svg>
+<div style="position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.035) 18deg, rgba(255,255,255,.24) 40deg, rgba(255,255,255,.035) 63deg, rgba(255,255,255,0) 95deg, rgba(255,255,255,0) 180deg, rgba(255,255,255,.03) 198deg, rgba(255,255,255,.17) 220deg, rgba(255,255,255,.03) 243deg, rgba(255,255,255,0) 275deg, rgba(255,255,255,0) 360deg);-webkit-mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%); mask: radial-gradient(circle, rgba(0,0,0,.25) 30%, #000 70%);"></div>
+<div style="position:absolute;inset:0;border-radius:50%;background:linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,0) 45%, rgba(0,0,0,.28))"></div>
+<div style="position:absolute;inset:0;border-radius:50%;background:linear-gradient(180deg, rgba(255,255,255,.42), rgba(255,255,255,.06) 45%, rgba(255,255,255,.18));-webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 1.2px), #000 calc(100% - 0.84px)); mask: radial-gradient(circle closest-side, transparent calc(100% - 1.2px), #000 calc(100% - 0.84px));"></div>
+<div style="position:absolute;left:50%;top:50%;width:12.0px;height:12.0px;margin:-6.0px 0 0 -6.0px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 32%, #9d96ff 0%, #6c63e9 48%, #3f37b5 100%);box-shadow: 0 0 0 0.50px rgba(0,0,0,.55), inset 0 0.50px 0.50px rgba(255,255,255,.35), inset 0 -0.5px 1.0px rgba(0,0,0,.22);"><div style="position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.035) 18deg, rgba(255,255,255,.24) 40deg, rgba(255,255,255,.035) 63deg, rgba(255,255,255,0) 95deg, rgba(255,255,255,0) 180deg, rgba(255,255,255,.03) 198deg, rgba(255,255,255,.17) 220deg, rgba(255,255,255,.03) 243deg, rgba(255,255,255,0) 275deg, rgba(255,255,255,0) 360deg);opacity:.35;mix-blend-mode:screen"></div></div>
+<div style="position:absolute;left:50%;top:50%;width:3.2px;height:3.2px;margin:-1.6px 0 0 -1.6px;border-radius:50%;background:radial-gradient(circle at 50% 60%, #26262a, #050506);box-shadow:inset 0 1px 1.5px rgba(0,0,0,.9), 0 0.5px 0 rgba(255,255,255,.25)"></div>
+</div></div></div>
+<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;color:var(--title);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Slow Light</div><div style="font-size:11px;color:var(--detail)">Mara Vance</div></div>
+<div style="font-size:11px;color:var(--detail);font-variant-numeric:tabular-nums">3:47</div></div></div>
+<div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":516}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>

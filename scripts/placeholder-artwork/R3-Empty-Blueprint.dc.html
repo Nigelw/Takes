@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blueprint, round 3</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:radial-gradient(farthest-corner at 50% 38%,var(--g0) 0%,var(--g1) 62%,var(--g2) 100%)}
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--s1:rgba(0,0,0,.6);--s2:rgba(0,0,0,.45)}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--s1:rgba(0,0,0,.28);--s2:rgba(0,0,0,.2)}
+.wrap{position:absolute;left:0;top:0;width:360px;height:360px;filter:drop-shadow(0 16px 18px var(--s1)) drop-shadow(0 2px 4px var(--s2))}
+.sheet{position:absolute;left:32px;top:30px;width:296px;height:298px;transform:rotate(-2.5deg);overflow:hidden;background:
+repeating-linear-gradient(0deg,rgba(255,255,255,.13) 0 .6px,rgba(255,255,255,0) .6px 60px),
+repeating-linear-gradient(90deg,rgba(255,255,255,.13) 0 .6px,rgba(255,255,255,0) .6px 60px),
+repeating-linear-gradient(0deg,rgba(255,255,255,.055) 0 .5px,rgba(255,255,255,0) .5px 12px),
+repeating-linear-gradient(90deg,rgba(255,255,255,.055) 0 .5px,rgba(255,255,255,0) .5px 12px),
+radial-gradient(circle at 40% 30%,#2F56B0,#22449A 55%,#1A3478)}
+.sheet::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,0) 40%,rgba(0,0,0,0) 75%,rgba(0,0,20,.25));box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),inset 0 0 30px rgba(0,0,30,.35)}
+.grain{position:absolute;inset:0;width:100%;height:100%;opacity:.5;mix-blend-mode:screen}
+.sheet svg.dwg{position:absolute;inset:0}
+.ln{fill:none;stroke:rgba(255,255,255,.9)}
+.fn{fill:none;stroke:rgba(255,255,255,.45)}
+.tx{fill:rgba(255,255,255,.92);font-family:"SF Mono",Menlo,ui-monospace,monospace;font-size:7px;letter-spacing:.6px}
+.ah{fill:rgba(255,255,255,.9)}
+.tape{position:absolute;width:62px;height:20px;background:linear-gradient(180deg,rgba(240,228,196,.82),rgba(226,212,176,.82));box-shadow:0 1px 2px rgba(0,0,0,.25);clip-path:polygon(0 8%,6% 0,12% 10%,20% 2%,28% 9%,36% 0,44% 8%,52% 1%,60% 9%,68% 0,76% 7%,84% 1%,92% 9%,100% 2%,100% 92%,94% 100%,86% 91%,78% 100%,70% 92%,62% 99%,54% 91%,46% 100%,38% 92%,30% 99%,22% 91%,14% 100%,6% 92%,0 98%)}
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A blueprint of a record, taped down at all four corners">
+        <div class="wrap">
+          <div class="sheet">
+            <svg class="grain" aria-hidden="true">
+              <filter id="bpGrain"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="3" seed="11"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .5 -.25"></feColorMatrix></filter>
+              <rect width="100%" height="100%" filter="url(#bpGrain)"></rect>
+            </svg>
+            <svg class="dwg" width="296" height="298" viewBox="0 0 296 298" aria-hidden="true">
+              <line class="fn" x1="22" y1="124" x2="238" y2="124" stroke-width=".6" stroke-dasharray="12 3 2 3"></line>
+              <line class="fn" x1="130" y1="16" x2="130" y2="232" stroke-width=".6" stroke-dasharray="12 3 2 3"></line>
+              <circle class="ln" cx="130" cy="124" r="96" stroke-width="1.3"></circle>
+              <circle class="fn" cx="130" cy="124" r="92.6" stroke-width=".6" stroke-dasharray="3 2"></circle>
+              <circle class="fn" cx="130" cy="124" r="83.5" stroke-width=".45"></circle>
+              <circle class="fn" cx="130" cy="124" r="72" stroke-width=".45"></circle>
+              <circle class="fn" cx="130" cy="124" r="61.4" stroke-width=".45"></circle>
+              <circle class="fn" cx="130" cy="124" r="52.8" stroke-width=".45"></circle>
+              <circle class="fn" cx="130" cy="124" r="42.2" stroke-width=".6" stroke-dasharray="3 2"></circle>
+              <circle class="ln" cx="130" cy="124" r="31.5" stroke-width="1.1"></circle>
+              <circle class="ln" cx="130" cy="124" r="2.4" stroke-width="1"></circle>
+              <line class="ln" x1="34" y1="130" x2="34" y2="244" stroke-width=".6"></line>
+              <line class="ln" x1="226" y1="130" x2="226" y2="244" stroke-width=".6"></line>
+              <line class="ln" x1="34" y1="238" x2="226" y2="238" stroke-width=".7"></line>
+              <path class="ah" d="M34 238 L42 235.7 L42 240.3 Z"></path>
+              <path class="ah" d="M226 238 L218 235.7 L218 240.3 Z"></path>
+              <text class="tx" x="130" y="233" text-anchor="middle">Ø 305</text>
+              <circle class="ah" cx="152.3" cy="101.7" r="1.5"></circle>
+              <polyline class="ln" points="152.3,101.7 208,44 284,44" stroke-width=".7"></polyline>
+              <text class="tx" x="212" y="39">LABEL Ø 100</text>
+              <circle class="ah" cx="131.6" cy="125.6" r="1.3"></circle>
+              <polyline class="ln" points="131.6,125.6 200,178 284,178" stroke-width=".7"></polyline>
+              <text class="tx" x="226" y="173">HOLE Ø 7.24</text>
+              <rect class="ln" x="150" y="252" width="134" height="36" stroke-width=".8"></rect>
+              <line class="ln" x1="150" y1="266" x2="284" y2="266" stroke-width=".5"></line>
+              <line class="ln" x1="226" y1="266" x2="226" y2="288" stroke-width=".5"></line>
+              <text class="tx" x="156" y="262" style="font-size:7.5px;font-weight:700;letter-spacing:1.4px">RAREBIT RECORDS</text>
+              <text class="tx" x="156" y="276" style="font-size:5.5px">LP · 12 IN · 33⅓</text>
+              <text class="tx" x="156" y="284" style="font-size:5.5px">SCALE 1:1.27</text>
+              <text class="tx" x="231" y="276" style="font-size:5.5px">DWG RB-001</text>
+              <text class="tx" x="231" y="284" style="font-size:5.5px">SHEET 1 / 1</text>
+            </svg>
+          </div>
+          <div class="tape" style="left:14px;top:26px;transform:rotate(-38deg)"></div>
+          <div class="tape" style="left:282px;top:20px;transform:rotate(36deg)"></div>
+          <div class="tape" style="left:280px;top:308px;transform:rotate(-40deg)"></div>
+          <div class="tape" style="left:22px;top:316px;transform:rotate(41deg)"></div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>
