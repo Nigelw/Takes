@@ -125,6 +125,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let alignTracksOnOpenDefault = false
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
+    nonisolated static let remembersPlaybackPositionDefault = false
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]
     nonisolated static let compareMetadataFieldsDefault: Set<TrackMetadataField> = [.format, .sampleRate, .bitrate]
 
@@ -133,6 +134,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let alignTracksOnOpenKey = "alignTracksOnOpen"
     nonisolated static let appearanceThemeKey = "appearanceTheme"
     nonisolated static let automaticGroupingModeKey = "automaticGroupingMode"
+    nonisolated static let remembersPlaybackPositionKey = "remembersPlaybackPosition"
     nonisolated static let playlistMetadataFieldsKey = "playlistMetadataFields"
     nonisolated static let compareMetadataFieldsKey = "compareMetadataFields"
     nonisolated static let showsArtworkKey = "showsArtwork"
@@ -179,6 +181,10 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(automaticGroupingMode.rawValue, forKey: Self.automaticGroupingModeKey) }
     }
 
+    @Published var remembersPlaybackPosition: Bool {
+        didSet { defaults.set(remembersPlaybackPosition, forKey: Self.remembersPlaybackPositionKey) }
+    }
+
     @Published var playlistMetadataFields: Set<TrackMetadataField> {
         didSet { defaults.set(playlistMetadataFields.map(\.rawValue).sorted(), forKey: Self.playlistMetadataFieldsKey) }
     }
@@ -221,6 +227,8 @@ final class AppSettings: ObservableObject {
         alignTracksOnOpen = Self.storedAlignTracksOnOpen(defaults)
         appearanceTheme = Self.appearanceThemeOverride(arguments: arguments) ?? Self.storedAppearanceTheme(defaults)
         automaticGroupingMode = Self.storedAutomaticGroupingMode(defaults)
+        remembersPlaybackPosition = defaults.object(forKey: Self.remembersPlaybackPositionKey) as? Bool
+            ?? Self.remembersPlaybackPositionDefault
         playlistMetadataFields = Self.storedMetadataFields(defaults, key: Self.playlistMetadataFieldsKey)
             ?? Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.storedMetadataFields(defaults, key: Self.compareMetadataFieldsKey)?
@@ -248,6 +256,7 @@ final class AppSettings: ObservableObject {
         alignTracksOnOpen = Self.alignTracksOnOpenDefault
         appearanceTheme = Self.appearanceThemeDefault
         automaticGroupingMode = Self.automaticGroupingModeDefault
+        remembersPlaybackPosition = Self.remembersPlaybackPositionDefault
         playlistMetadataFields = Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.compareMetadataFieldsDefault
         transportAppearance = TransportAppearance()
@@ -260,6 +269,7 @@ final class AppSettings: ObservableObject {
             && alignTracksOnOpen == Self.alignTracksOnOpenDefault
             && appearanceTheme == Self.appearanceThemeDefault
             && automaticGroupingMode == Self.automaticGroupingModeDefault
+            && remembersPlaybackPosition == Self.remembersPlaybackPositionDefault
             && playlistMetadataFields == Self.playlistMetadataFieldsDefault
             && compareMetadataFields == Self.compareMetadataFieldsDefault
             && transportAppearance == TransportAppearance()

@@ -7,6 +7,22 @@ import Testing
 struct SessionTests {
     @MainActor
     @Test
+    func playbackPositionPreferenceDefaultsOffAndPersists() {
+        let defaults = InMemoryAppSettingsDefaults()
+        let settings = AppSettings(defaults: defaults)
+
+        #expect(!settings.remembersPlaybackPosition)
+        settings.remembersPlaybackPosition = true
+        #expect(AppSettings(defaults: defaults).remembersPlaybackPosition)
+        #expect(!settings.settingsAreDefault)
+
+        settings.restoreDefaults()
+        #expect(settings.settingsAreDefault)
+        #expect(!AppSettings(defaults: defaults).remembersPlaybackPosition)
+    }
+
+    @MainActor
+    @Test
     func automaticGroupingModeDefaultsPersistsAndRecoversFromInvalidStorage() {
         let defaults = InMemoryAppSettingsDefaults()
         let settings = AppSettings(defaults: defaults)

@@ -155,7 +155,7 @@ Key ownership:
   schema 1 still decodes, `migratableSchemaVersions`), recovery protection,
   bookmarks, and retained download storage.
 - `PlaylistPersistenceController.swift`: startup restoration, event saves,
-  playback checkpoints, and quit-time flushing.
+  opt-in playback-position checkpoints, and quit-time flushing.
 - `PlaylistStreamingImporter.swift`: streaming downloads into workspace storage.
 - `PlaylistPlaybackBoundary.swift`: value conversion between playlist versions
   and comparison sessions, file-time mapping, and adjustment capture by ID.
@@ -283,6 +283,10 @@ These are here to prevent parallel implementations and subtle regressions:
   Finder. Locating any version of the compared item rebuilds compare
   (`locateFile`), keeping the audible version.
 - Restore before draining external-open events and always restore paused.
+  Remember Playback Position defaults to off. Workspace restoration keeps the
+  current item and version and starts at the version's file beginning when
+  this setting is off. Event and quit saves write zero file position in that
+  case, and periodic position checkpoints only save when opted in.
   Failed recovery blocks automatic saves; successful streaming downloads stay
   in workspace storage so navigation, quit, and Undo cannot delete them.
 - Keep persistence snapshots side-effect free. Position checkpoints may read
@@ -890,7 +894,8 @@ these reintroduces the exact regressions it fixed):
   moving the stored key version to the front), file references, and
   retained downloads.
 - `PlaylistPersistenceControllerTests.swift`: restoration/save gating, failures,
-  and automatic event-save observation rearming.
+  playback-position opt-in on restore and save, and automatic event-save
+  observation rearming.
 - `PlaylistWaveformContextTests.swift`: stale waveform rejection across
   activations, finished waveforms kept when the same item re-activates, and
   `WaveformCache` (reuse across stores and items, unfinished and

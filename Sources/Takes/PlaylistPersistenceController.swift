@@ -13,13 +13,15 @@ final class PlaylistPersistenceController {
 
     @ObservationIgnored private let coordinator: PlaylistCoordinator
     @ObservationIgnored private let store: any PlaylistWorkspacePersisting
+    @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private var started = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var checkpointTask: Task<Void, Never>?
 
-    init(coordinator: PlaylistCoordinator, store: any PlaylistWorkspacePersisting) {
+    init(coordinator: PlaylistCoordinator, store: any PlaylistWorkspacePersisting, settings: AppSettings) {
         self.coordinator = coordinator
         self.store = store
+        self.settings = settings
     }
 
     func start() async {
@@ -31,9 +33,9 @@ final class PlaylistPersistenceController {
             case .absent:
                 break
             case let .restored(workspace):
-                try await coordinator.restoreWorkspace(workspace)
+                try await coordinator.restoreWorkspace(applyingPlaybackPositionPreference(to: workspace))
             case let .recovered(workspace, warning):
-                try await coordinator.restoreWorkspace(workspace)
+                try await coordinator.restoreWorkspace(applyingPlaybackPositionPreference(to: workspace))
                 errorMessage = warning
                 recovered = true
                 recoveryAvailable = (store as? PlaylistWorkspaceStore)?.recoveryAvailable == true
@@ -45,7 +47,7 @@ final class PlaylistPersistenceController {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
                     guard let self else { return }
-                    if self.coordinator.isPlaying { await self.flush() }
+                    if self.settings.remembersPlaybackPosition, self.coordinator.isPlaying { await self.flush() }
                 }
             }
         } catch {
@@ -61,7 +63,7 @@ final class PlaylistPersistenceController {
         saveTask?.cancel()
         saveTask = nil
         do {
-            try await store.save(coordinator.snapshotForPersistence())
+            try await saveSnapshot()
             return true
         } catch is CancellationError {
             return false
@@ -95,6 +97,17 @@ final class PlaylistPersistenceController {
         await start()
     }
 
+    private func applyingPlaybackPositionPreference(to workspace: PlaylistWorkspace) -> PlaylistWorkspace {
+        guard !settings.remembersPlaybackPosition else { return workspace }
+        var workspace = workspace
+        workspace.listeningState?.filePosition = 0
+        return workspace
+    }
+
+    private func saveSnapshot() async throws {
+        try await store.save(applyingPlaybackPositionPreference(to: coordinator.snapshotForPersistence()))
+    }
+
     private func observeChanges() {
         guard savesEnabled else { return }
         withObservationTracking {
@@ -108,7 +121,7 @@ final class PlaylistPersistenceController {
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                     guard let self else { return }
                     // Do not call flush here: it cancels the explicit pending save.
-                    do { try await self.store.save(self.coordinator.snapshotForPersistence()) }
+                    do { try await self.saveSnapshot() }
                     catch is CancellationError { }
                     catch { self.errorMessage = "The playlist could not be saved. \(error.localizedDescription)" }
                 }

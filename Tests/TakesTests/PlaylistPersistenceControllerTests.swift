@@ -1,13 +1,16 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import Takes
 
 @MainActor
 struct PlaylistPersistenceControllerTests {
+    private let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+
     @Test func workspaceEditsSaveAutomaticallyAndObservationRearms() async throws {
         let store = RecordingWorkspaceStore()
         let coordinator = PlaylistCoordinator()
-        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store)
+        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store, settings: settings)
         await persistence.start()
 
         coordinator.setPlaylistRepeatMode(.all)
@@ -30,7 +33,7 @@ struct PlaylistPersistenceControllerTests {
     @Test func absentSnapshotEnablesEventSaves() async {
         let store = RecordingWorkspaceStore()
         let coordinator = PlaylistCoordinator()
-        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store)
+        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store, settings: settings)
         await persistence.start()
         await persistence.flush()
         #expect(persistence.restorationComplete)
@@ -42,7 +45,7 @@ struct PlaylistPersistenceControllerTests {
     @Test func failedRestoreNeverWritesEmptyWorkspace() async {
         let store = RecordingWorkspaceStore()
         store.failLoad = true
-        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store)
+        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store, settings: settings)
         await persistence.start()
         await persistence.flush()
         #expect(persistence.restorationComplete)
@@ -54,7 +57,7 @@ struct PlaylistPersistenceControllerTests {
     @Test func fallbackRecoveryWaitsForExplicitAcceptance() async {
         let store = RecordingWorkspaceStore()
         store.result = .recovered(PlaylistWorkspace(), warning: "Recovered copy")
-        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store)
+        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store, settings: settings)
         await persistence.start()
         await persistence.flush()
         #expect(!persistence.savesEnabled)
@@ -64,13 +67,53 @@ struct PlaylistPersistenceControllerTests {
 
     @Test func failedFlushReportsFailureToTerminationCaller() async {
         let store = RecordingWorkspaceStore()
-        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store)
+        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store, settings: settings)
         await persistence.start()
         store.failSave = true
         let didSave = await persistence.flush()
         #expect(!didSave)
         #expect(persistence.errorMessage != nil)
         #expect(store.saved.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func playbackPositionPreferenceAppliesToRestorationAndSaves(rememberPosition: Bool) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88_200))
+        buffer.frameLength = buffer.frameCapacity
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let version = PlaylistVersion(
+            file: PlaylistFileReference(storedURL: url),
+            metadata: PlaylistMetadata(duration: 2, sampleRate: format.sampleRate, channelCount: format.channelCount)
+        )
+        let item = PlaylistItem(title: "Track", versions: [version])
+        let store = RecordingWorkspaceStore()
+        store.result = .restored(PlaylistWorkspace(
+            items: [item],
+            listeningState: PlaylistListeningState(itemID: item.id, versionID: version.id, filePosition: 1)
+        ))
+        settings.remembersPlaybackPosition = rememberPosition
+        let coordinator = PlaylistCoordinator()
+        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store, settings: settings)
+
+        await persistence.start()
+
+        #expect(coordinator.currentItemID == item.id)
+        #expect(coordinator.currentVersionID == version.id)
+        #expect(coordinator.controller.session.transportPosition == (rememberPosition ? 1 : 0))
+        #expect(!coordinator.isPlaying)
+
+        coordinator.seek(to: 1.5)
+        #expect(await persistence.flush())
+        #expect(store.saved.last?.listeningState == PlaylistListeningState(
+            itemID: item.id, versionID: version.id, filePosition: rememberPosition ? 1.5 : 0
+        ))
+        #expect(coordinator.controller.session.transportPosition == 1.5)
     }
 }
 
