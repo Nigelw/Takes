@@ -124,6 +124,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let offsetStepRange = 1...10_000
     nonisolated static let alignTracksOnOpenDefault = false
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
+    nonisolated static let trackChangeAnimationDefault: ArtworkTransitionStyle = .sleevePull
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
     nonisolated static let remembersPlaybackPositionDefault = false
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]
@@ -133,6 +134,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let offsetLargeStepKey = "offsetLargeNudgeStep"
     nonisolated static let alignTracksOnOpenKey = "alignTracksOnOpen"
     nonisolated static let appearanceThemeKey = "appearanceTheme"
+    nonisolated static let trackChangeAnimationKey = "trackChangeAnimation"
     nonisolated static let automaticGroupingModeKey = "automaticGroupingMode"
     nonisolated static let remembersPlaybackPositionKey = "remembersPlaybackPosition"
     nonisolated static let playlistMetadataFieldsKey = "playlistMetadataFields"
@@ -174,6 +176,11 @@ final class AppSettings: ObservableObject {
     /// `NSApp.appearance`.
     @Published var appearanceTheme: AppearanceTheme {
         didSet { defaults.set(appearanceTheme.rawValue, forKey: Self.appearanceThemeKey) }
+    }
+
+    /// The cover's animation when Previous or Next changes the artwork.
+    @Published var trackChangeAnimation: ArtworkTransitionStyle {
+        didSet { defaults.set(trackChangeAnimation.rawValue, forKey: Self.trackChangeAnimationKey) }
     }
 
     /// Whether playlist imports group tracks from descriptive metadata.
@@ -226,6 +233,8 @@ final class AppSettings: ObservableObject {
         offsetLargeStep = Self.storedOffsetLargeStep(defaults)
         alignTracksOnOpen = Self.storedAlignTracksOnOpen(defaults)
         appearanceTheme = Self.appearanceThemeOverride(arguments: arguments) ?? Self.storedAppearanceTheme(defaults)
+        trackChangeAnimation = defaults.string(forKey: Self.trackChangeAnimationKey)
+            .flatMap(ArtworkTransitionStyle.init(rawValue:)) ?? Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.storedAutomaticGroupingMode(defaults)
         remembersPlaybackPosition = defaults.object(forKey: Self.remembersPlaybackPositionKey) as? Bool
             ?? Self.remembersPlaybackPositionDefault
@@ -255,6 +264,7 @@ final class AppSettings: ObservableObject {
         offsetLargeStep = Self.offsetLargeStepDefault
         alignTracksOnOpen = Self.alignTracksOnOpenDefault
         appearanceTheme = Self.appearanceThemeDefault
+        trackChangeAnimation = Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.automaticGroupingModeDefault
         remembersPlaybackPosition = Self.remembersPlaybackPositionDefault
         playlistMetadataFields = Self.playlistMetadataFieldsDefault
@@ -268,6 +278,7 @@ final class AppSettings: ObservableObject {
             && offsetLargeStep == Self.offsetLargeStepDefault
             && alignTracksOnOpen == Self.alignTracksOnOpenDefault
             && appearanceTheme == Self.appearanceThemeDefault
+            && trackChangeAnimation == Self.trackChangeAnimationDefault
             && automaticGroupingMode == Self.automaticGroupingModeDefault
             && remembersPlaybackPosition == Self.remembersPlaybackPositionDefault
             && playlistMetadataFields == Self.playlistMetadataFieldsDefault

@@ -275,6 +275,14 @@ final class PlaylistCoordinator {
     private(set) var rowMoveRevision = 0
     private(set) var movedPlaylistRows: Set<PlaylistRowID> = []
 
+    private var committedArtworkNavigation: ArtworkNavigation?
+
+    var artworkNavigation: ArtworkNavigation? {
+        guard mode == .playlist, let navigation = committedArtworkNavigation,
+              navigation.context == runtimeContext, navigation.versionID == currentVersionID else { return nil }
+        return navigation
+    }
+
     /// The current runtime's stable item identity. The controller owns the
     /// callback and only invokes it for a natural end, never for a seek or a
     /// user pause.
@@ -1464,7 +1472,8 @@ final class PlaylistCoordinator {
     private func activatePlaylist(
         itemID: PlaylistItem.ID,
         versionID: PlaylistVersion.ID,
-        snapshot: PlaybackSnapshot
+        snapshot: PlaybackSnapshot,
+        advance: PlaylistAdvance? = nil
     ) async -> ActivationResult {
         guard let item = workspace.items.first(where: { $0.id == itemID }),
               let version = item.versions.first(where: { $0.id == versionID }) else {
@@ -1502,6 +1511,17 @@ final class PlaylistCoordinator {
             mode = .playlist
             workspace.activeView = .playlist
             currentItemID = itemID
+            committedArtworkNavigation = nil
+            if let previousVersionID = currentVersionID, previousVersionID != versionID {
+                switch advance {
+                case .next:
+                    committedArtworkNavigation = ArtworkNavigation(versionID: versionID, direction: .next, context: context)
+                case .previous:
+                    committedArtworkNavigation = ArtworkNavigation(versionID: versionID, direction: .previous, context: context)
+                case .naturalEnd, nil:
+                    break
+                }
+            }
             currentVersionID = versionID
             fileIssues[versionID] = nil
             if snapshot.isPlaying { controller.play() }
@@ -1709,7 +1729,7 @@ final class PlaylistCoordinator {
                 itemID: itemID, versionID: versionID, filePosition: 0,
                 isPlaying: !returningToStart && (advance == .naturalEnd || wasPlaying)
             )
-            switch await activatePlaylist(itemID: itemID, versionID: versionID, snapshot: snapshot) {
+            switch await activatePlaylist(itemID: itemID, versionID: versionID, snapshot: snapshot, advance: advance) {
             case .activated:
                 path.discardSkippedHistory(attempted.subtracting([itemID]))
                 traversal = path

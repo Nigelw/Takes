@@ -48,7 +48,7 @@ final class PlaylistArtworkStore {
     /// `.some(nil)` records a finished load that found no art, so it is not
     /// retried every time the version is shown again. Misses cost nothing and
     /// are never evicted.
-    private var images: [PlaylistVersion.ID: NSImage?] = [:]
+    private var images: [PlaylistVersion.ID: ArtworkCoverContent?] = [:]
     @ObservationIgnored private var inFlight: Set<PlaylistVersion.ID> = []
     /// Versions holding a decoded image, least recently requested first.
     @ObservationIgnored private var recency: [PlaylistVersion.ID] = []
@@ -75,7 +75,7 @@ final class PlaylistArtworkStore {
 
     /// Cached artwork, or `nil` until `load(for:)` resolves (or when the
     /// file has none).
-    func artwork(for versionID: PlaylistVersion.ID?) -> NSImage? {
+    func artwork(for versionID: PlaylistVersion.ID?) -> ArtworkCoverContent? {
         guard let versionID, let cached = images[versionID] else { return nil }
         return cached
     }
@@ -104,9 +104,15 @@ final class PlaylistArtworkStore {
         let loadArtwork = loadArtwork
         Task { [weak self] in
             let image = await loadArtwork(url, .cover)
+            let preview = await Task.detached(priority: .utility) {
+                image.map(ArtworkPreviewImage.init)
+            }.value
             guard let self else { return }
             self.inFlight.remove(id)
-            self.images[id] = .some(image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) })
+            self.images[id] = .some(image.map { image in
+                let artwork = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+                return ArtworkCoverContent(image: artwork, preview: preview)
+            })
             if image != nil { self.markRecent(id) }
             self.pumpThumbnails()
         }
@@ -150,7 +156,7 @@ final class PlaylistArtworkStore {
             let (id, url) = thumbnailQueue.remove(at: index)
             guard thumbnails[id]?.url != url else { continue }
             if case let .some(.some(cover)) = images[id],
-               let cgImage = cover.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+               let cgImage = cover.image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                 startThumbnail(id, url) {
                     Self.scaled(cgImage, maximumPixelSize: ArtworkDecodeTarget.thumbnail.longEdge(width: cgImage.width, height: cgImage.height))
                 }
@@ -542,6 +548,27 @@ enum PlaceholderArtwork: String, CaseIterable, Sendable {
 
 // MARK: - Cover
 
+struct ArtworkCoverContent {
+    let image: NSImage
+    let preview: ArtworkPreviewImage?
+}
+
+/// Hold the displayed cover independently of the cache's eviction order.
+struct ArtworkCoverSelection: Equatable {
+    var versionID: PlaylistVersion.ID?
+    var content: ArtworkCoverContent?
+
+    @MainActor
+    static func resolved(versionID: PlaylistVersion.ID?, in store: PlaylistArtworkStore) -> Self? {
+        guard versionID == nil || store.hasResolvedArtwork(for: versionID) else { return nil }
+        return Self(versionID: versionID, content: store.artwork(for: versionID))
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.versionID == rhs.versionID && lhs.content?.image === rhs.content?.image
+    }
+}
+
 /// The width-scaled cover at the top of the main window (A2 spec §4).
 /// A faint top shade appears with the window buttons to keep them legible
 /// over bright art. When height limits the square, it is centred over a
@@ -550,42 +577,23 @@ enum PlaceholderArtwork: String, CaseIterable, Sendable {
 /// whole, fitted in the square, over that same blurred fill. Pressing on the
 /// cover drags the window, as the control bar does.
 struct ArtworkCoverView: View {
-    let image: NSImage?
-    /// What shows when `image` is nil.
+    let cover: ArtworkCoverSelection
     var placeholder: CoverPlaceholder = .record
     let showsTitlebarControls: Bool
+    var transitionStyle: ArtworkTransitionStyle = .off
+    var navigation: ArtworkNavigation?
 
     private static let topShadeHeight: CGFloat = 40
 
     var body: some View {
         GeometryReader { proxy in
-            let side = min(proxy.size.width, proxy.size.height)
             ZStack {
-                Theme.artworkPlaceholderFill
-                if let image {
-                    let crops = CoverArtworkLayout.crops(image.size)
-                    if max(proxy.size.width, proxy.size.height) > side + 0.5 || !crops {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                            .blur(radius: 36, opaque: true)
-                            .overlay(Color.black.opacity(0.2))
-                            .clipped()
-                    }
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: crops ? .fill : .fit)
-                        .frame(width: side, height: side)
-                        .clipped()
-                    if showsTitlebarControls {
-                        LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.topShadeHeight)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                    }
-                } else {
-                    CoverPlaceholderView(placeholder: placeholder, size: proxy.size)
+                ArtworkTransitionPreview(cover: cover, placeholder: placeholder, style: transitionStyle,
+                                         navigation: navigation, size: proxy.size)
+                if showsTitlebarControls, cover.content != nil {
+                    LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.topShadeHeight)
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -593,8 +601,53 @@ struct ArtworkCoverView: View {
         .clipped()
         .overlay(WindowDragArea())
         .accessibilityElement()
-        .accessibilityLabel(image == nil ? placeholder.accessibilityLabel : "Artwork")
+        .accessibilityLabel(cover.content == nil ? placeholder.accessibilityLabel : "Artwork")
         .accessibilityAddTraits(.isImage)
+    }
+}
+
+/// The artwork pixels and fill, independent of window chrome or gestures.
+struct ArtworkCoverSurface: View {
+    let image: NSImage?
+    let size: CGSize
+    var preparedBackground: CGImage?
+    var placeholder: CoverPlaceholder = .record
+
+    var body: some View {
+        let side = min(size.width, size.height)
+        ZStack {
+            Theme.artworkPlaceholderFill
+            if let image {
+                let crops = CoverArtworkLayout.crops(image.size)
+                if max(size.width, size.height) > side + 0.5 || !crops {
+                    Group {
+                        if let preparedBackground {
+                            Image(decorative: preparedBackground, scale: 1)
+                                .resizable()
+                                .aspectRatio(image.size, contentMode: .fill)
+                                .frame(width: size.width, height: size.height)
+                        } else {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: size.width, height: size.height)
+                                .blur(radius: 36, opaque: true)
+                        }
+                    }
+                    .overlay(Color.black.opacity(0.2))
+                    .clipped()
+                }
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: crops ? .fill : .fit)
+                    .frame(width: side, height: side)
+                    .clipped()
+            } else {
+                CoverPlaceholderView(placeholder: placeholder, size: size)
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 }
 

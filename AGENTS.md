@@ -93,6 +93,12 @@ Key ownership:
   picks), the cover's placeholder view and its live ground
   (`CoverPlaceholder`, `CoverGround`, `CoverPlaceholderView`), and the
   titlebar toggle style and custom artwork sleeve glyph.
+- `ArtworkTransitions.swift`: the cover's track change animations
+  (`ArtworkTransitionStyle`, chosen in Settings ▸ General ▸ Appearance ▸
+  Artwork animation, `AppSettings.trackChangeAnimation`), artwork
+  fingerprints, prepared backgrounds, the interruptible preview
+  (`ArtworkTransitionPreview`), and the Carousel's strip of covers
+  (`ArtworkCarousel`, `ArtworkCarouselSegment`).
 - `PlaylistView.swift`: the playlist list's SwiftUI host (empty state, no
   header bar), selection/expansion presentation state, the Playlist menu, and
   the selection-aware organization commands (`PlaylistCommandContext`,
@@ -643,13 +649,21 @@ These are here to prevent parallel implementations and subtle regressions:
   Listening Mode immediately shows the Blind Listening artwork. When
   switching between versions with Blind Listening off, the previous cover
   stays up until the next one has loaded (`shownCover`).
+- With the cover visible and Reduce Motion off, successful manual playlist
+  track changes (Previous/Next) animate after the destination cover resolves.
+  Light Catch also animates matching embedded covers. Version covers without
+  embedded artwork use the record as a transition endpoint. Playback proceeds
+  independently. `TimelineView(.animation)` draws frames within the cover
+  during motion and stops at rest. A mid-transition change back to the source
+  reverses the effect. Other destinations start from a snapshot of the current
+  frame. Carousel retargets its strip of covers and preserves its momentum.
 - With no version to show, the cover shows placeholder artwork
   ([docs/placeholder-artwork-spec.md](docs/placeholder-artwork-spec.md)),
   never on a playlist row: with no current track, the empty-state artwork
   (seven designs), and in blind compare, the Blind Listening artwork (three).
-  `WorkspaceView.shownCover` (`ShownCover`: `.version`, `.empty`, `.blind`)
-  picks which. The empty-state artwork is drawn once per launch
-  (`PlaceholderArtwork.emptyStateForThisLaunch`), never the previous
+  `WorkspaceView.shownCover` retains the resolved cover and derives its
+  `ShownCover` kind (`.version`, `.empty`, `.blind`). The empty-state artwork
+  is drawn once per launch (`PlaceholderArtwork.emptyStateForThisLaunch`), never the previous
   launch's (`cover.placeholder.emptyState`). The blind artwork is drawn
   each time the cover enters `.blind` (`blindArtwork`), never the previous
   one, and holds while tracks switch. The bitmaps are opaque 1440 px
@@ -958,7 +972,9 @@ these reintroduces the exact regressions it fixed):
   and the info bar (its geometry, centring and take-count text), the
   ruler labels' tops level with the major notches, the LED meter's cell count
   (no endcaps), head geometry, unlit opacity and glow, the control bar's side-button placement, the side buttons' appearance defaults, compare's repeat glyph per mode, the cover
-  rule (`CoverVersionRule`), the A2 playlist row metrics, version names,
+  rule (`CoverVersionRule`), resolved-cover ordering, the track change
+  animations (matching artwork, reversal timing, Carousel retargeting),
+  the A2 playlist row metrics, version names,
   metadata formatting and playlist and compare preferences, the record placeholder (cover-square
   sizing and ground, the thumbnail rule,
   one bitmap per appearance, and the disc, label and lead-in geometry

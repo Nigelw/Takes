@@ -1451,10 +1451,13 @@ struct PlaylistCoordinatorTests {
         coordinator.previous()
         #expect(coordinator.currentItemID == items[1].id)
         #expect(coordinator.controller.displayTransportPosition() == 0)
+        #expect(coordinator.artworkNavigation == nil)
 
         // At its start, Previous goes to the track above, in list order.
         coordinator.previous()
         try await waitFor { coordinator.currentItemID == items[0].id && coordinator.runtimeContext?.itemID == items[0].id }
+        #expect(coordinator.artworkNavigation?.versionID == items[0].keyVersion?.id)
+        #expect(coordinator.artworkNavigation?.direction == .previous)
 
         // At the first track, Previous restarts it.
         coordinator.seek(to: 1)
@@ -1465,10 +1468,16 @@ struct PlaylistCoordinatorTests {
         // Next past the last track (Repeat off) returns to the first, paused.
         coordinator.next()
         try await waitFor { coordinator.currentItemID == items[1].id && coordinator.runtimeContext?.itemID == items[1].id }
+        #expect(coordinator.artworkNavigation?.versionID == items[1].keyVersion?.id)
+        #expect(coordinator.artworkNavigation?.direction == .next)
         await coordinator.playItem(id: items[1].id)
         coordinator.next()
         try await waitFor { coordinator.currentItemID == items[0].id && coordinator.runtimeContext?.itemID == items[0].id }
         #expect(!coordinator.isPlaying)
+        #expect(coordinator.artworkNavigation?.direction == .next)
+        await coordinator.playItem(id: items[1].id)
+        #expect(coordinator.artworkNavigation == nil)
+        coordinator.pause()
     }
 
     @MainActor

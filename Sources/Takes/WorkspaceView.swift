@@ -38,7 +38,7 @@ struct WorkspaceView: View {
     /// version (no track, or Blind Listening). Until a version's artwork
     /// resolves the previous cover stays up, so switching versions never
     /// flashes a placeholder.
-    @State private var shownCover: ShownCover = .empty
+    @State private var shownCover = DisplayedCover()
     /// This Blind Listening session's artwork, drawn each time the cover
     /// enters the blind state and kept until it leaves.
     @State private var blindArtwork: PlaceholderArtwork?
@@ -162,10 +162,9 @@ struct WorkspaceView: View {
             .task(id: coverVersion?.id) {
                 if let coverVersion { artworkStore.load(for: coverVersion) }
             }
-            .onChange(of: coverState, initial: true) { _, state in
-                guard state.versionID == nil || state.isResolved else { return }
-                let cover = ShownCover(versionID: state.versionID, isBlind: state.isBlind)
-                if cover == .blind, shownCover != .blind || blindArtwork == nil {
+            .onChange(of: resolvedCover, initial: true) { _, cover in
+                guard let cover else { return }
+                if cover.kind == .blind, shownCover.kind != .blind || blindArtwork == nil {
                     blindArtwork = PlaceholderArtwork.pick(.blindListening, after: blindArtwork)
                 }
                 shownCover = cover
@@ -435,9 +434,7 @@ struct WorkspaceView: View {
     }
 
     private var artworkCover: some View {
-        ArtworkCoverView(image: artworkStore.artwork(for: shownCover.versionID),
-                         placeholder: coverPlaceholder,
-                         showsTitlebarControls: showsVisibilityToggles)
+        artworkCoverView
             .overlay { FileDropShade() }
             .overlay(alignment: .bottom) {
                 if !visibility.showsPlayer && artworkIsHovered {
@@ -459,6 +456,16 @@ struct WorkspaceView: View {
                     .disabled(!persistence.restorationComplete)
                 }
             }
+    }
+
+    private var artworkCoverView: ArtworkCoverView {
+        var view = ArtworkCoverView(cover: shownCover.artwork, placeholder: coverPlaceholder,
+                                    showsTitlebarControls: showsVisibilityToggles)
+        if visibility.showsArtwork, !isComparison, !reduceMotion {
+            view.transitionStyle = settings.trackChangeAnimation
+            view.navigation = coordinator.artworkNavigation
+        }
+        return view
     }
 
     @ViewBuilder
@@ -941,26 +948,23 @@ struct WorkspaceView: View {
         storePlaylistHeight()
     }
 
-    private struct CoverState: Equatable {
-        var versionID: PlaylistVersion.ID?
-        var isResolved: Bool
-        var isBlind: Bool
+    private struct DisplayedCover: Equatable {
+        var artwork = ArtworkCoverSelection()
+        var isBlind = false
+
+        var kind: ShownCover { ShownCover(versionID: artwork.versionID, isBlind: isBlind) }
     }
 
-    private var coverState: CoverState {
-        let id = coverVersion?.id
-        return CoverState(
-            versionID: id,
-            isResolved: artworkStore.hasResolvedArtwork(for: id),
-            isBlind: isComparison && controller.session.isBlindListeningModeEnabled
-        )
+    private var resolvedCover: DisplayedCover? {
+        guard let artwork = ArtworkCoverSelection.resolved(versionID: coverVersion?.id, in: artworkStore) else { return nil }
+        return DisplayedCover(artwork: artwork, isBlind: isComparison && controller.session.isBlindListeningModeEnabled)
     }
 
     /// The cover's picture when it has no image: the record for a version
     /// without artwork, this launch's empty-state artwork with no track, and
     /// this Blind Listening session's artwork when blind.
     private var coverPlaceholder: CoverPlaceholder {
-        switch shownCover {
+        switch shownCover.kind {
         case .version: .record
         case .empty: .artwork(PlaceholderArtwork.emptyStateForThisLaunch)
         case .blind: blindArtwork.map(CoverPlaceholder.artwork) ?? .record
