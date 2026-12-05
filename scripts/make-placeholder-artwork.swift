@@ -18,7 +18,7 @@
 //
 //   swift scripts/make-placeholder-artwork.swift [--pages DIR] [name …]
 //
-// With names (e.g. `R5-Empty-MiniDisc`), renders only those designs.
+// With names (e.g. `R6-Empty-MiniDisc`), renders only those designs.
 // --pages DIR writes the standalone pages instead of rendering
 // (`<image set>-<appearance>.html`, fonts inlined), so another browser can
 // render the same input for comparison.
@@ -90,8 +90,8 @@ let designs: [Design] = [
     Design("R3-Empty-Cassette", imageSet: "PlaceholderEmptyCassette", prefix: "empty-cassette"),
     Design("R3-Empty-HalfOut", imageSet: "PlaceholderEmptyHalfOut", prefix: "empty-half-out"),
     Design("R4-Empty-Sleeve", imageSet: "PlaceholderEmptySleeve", prefix: "empty-sleeve"),
-    Design("R5-Empty-MiniDisc", imageSet: "PlaceholderEmptyMiniDisc", prefix: "empty-minidisc"),
-    Design("R5-Empty-MiniDiscBlueprint", imageSet: "PlaceholderEmptyMiniDiscBlueprint",
+    Design("R6-Empty-MiniDisc", imageSet: "PlaceholderEmptyMiniDisc", prefix: "empty-minidisc"),
+    Design("R6-Empty-MiniDiscBlueprint", imageSet: "PlaceholderEmptyMiniDiscBlueprint",
            prefix: "empty-minidisc-blueprint"),
     Design("R5-Empty-CassetteBlueprint", imageSet: "PlaceholderEmptyCassetteBlueprint",
            prefix: "empty-cassette-blueprint"),

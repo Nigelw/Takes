@@ -29,8 +29,8 @@ changing one on the canvas, copy it over the mirror and re-run the script.
 | Empty | Round 3 · Empty 11 · Cassette (`R3-Empty-Cassette`) | `emptyCassette` | `PlaceholderEmptyCassette` |
 | Empty | Round 3 · Empty 6 · Half out (`R3-Empty-HalfOut`) | `emptyHalfOut` | `PlaceholderEmptyHalfOut` |
 | Empty | Round 4 · Empty 4 · Inner sleeve, thin paper (`R4-Empty-Sleeve`) | `emptySleeve` | `PlaceholderEmptySleeve` |
-| Empty | Round 5 · Empty 21 · MiniDisc, disc proportions (`R5-Empty-MiniDisc`) | `emptyMiniDisc` | `PlaceholderEmptyMiniDisc` |
-| Empty | Round 5 · Empty 23 · MiniDisc, exploded blueprint (`R5-Empty-MiniDiscBlueprint`) | `emptyMiniDiscBlueprint` | `PlaceholderEmptyMiniDiscBlueprint` |
+| Empty | Round 6 · Empty 21 · MiniDisc, to the patent drawings (`R6-Empty-MiniDisc`) | `emptyMiniDisc` | `PlaceholderEmptyMiniDisc` |
+| Empty | Round 6 · Empty 23 · MiniDisc blueprint, to the patent drawings (`R6-Empty-MiniDiscBlueprint`) | `emptyMiniDiscBlueprint` | `PlaceholderEmptyMiniDiscBlueprint` |
 | Empty | Round 5 · Empty 24 · Cassette, exploded blueprint (`R5-Empty-CassetteBlueprint`) | `emptyCassetteBlueprint` | `PlaceholderEmptyCassetteBlueprint` |
 | Blind | Round 3 · Blind 20 · Lights off (`R3-Blind-LightsOff`) | `blindLightsOff` | `PlaceholderBlindLightsOff` |
 | Blind | Round 4 · Blind 21 · Test pressing, redacted (`R4-Blind-TestPressing`) | `blindTestPressing` | `PlaceholderBlindTestPressing` |
@@ -49,7 +49,7 @@ a dark variant. Run it from the repository root after changing an artboard:
 swift scripts/make-placeholder-artwork.swift [artboard …]
 ```
 
-With artboard names (e.g. `R5-Empty-MiniDisc`), it renders only those.
+With artboard names (e.g. `R6-Empty-MiniDisc`), it renders only those.
 `--pages DIR` writes the standalone cover pages the script renders, for
 opening the same input in another browser.
 
