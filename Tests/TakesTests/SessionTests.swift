@@ -2573,7 +2573,7 @@ struct SessionTests {
     }
 
     @Test
-    func compareCoverUsesTheRecordPlaceholderWhenBlind() {
+    func compareCoverShowsNoVersionWhenBlind() {
         func version(_ file: String) -> PlaylistVersion {
             PlaylistVersion(
                 file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/\(file)")),
@@ -3455,9 +3455,11 @@ struct SessionTests {
         let darkThumbnail = try #require(RecordPlaceholderPixels(thumbnail, dark: true))
         #expect(lightThumbnail.pixel(0, 0).r > 180 && lightThumbnail.pixel(0, 0).a == 255)
         #expect(darkThumbnail.pixel(0, 0).r < 40 && darkThumbnail.pixel(0, 0).a == 255)
-        // The cover is transparent outside the record and its shadows.
+        // The cover carries its ground too, opaque to the corners.
+        let lightCover = try #require(RecordPlaceholderPixels(cover, dark: false))
         let darkCover = try #require(RecordPlaceholderPixels(cover, dark: true))
-        #expect(darkCover.pixel(2, 2).a == 0)
+        #expect(lightCover.pixel(2, 2).r > 180 && lightCover.pixel(2, 2).a == 255)
+        #expect(darkCover.pixel(2, 2).r < 40 && darkCover.pixel(2, 2).a == 255)
     }
 
     /// The disc is round to the edge (the lead-in no longer clips it flat),
@@ -3479,11 +3481,18 @@ struct SessionTests {
                 return pixels.pixel(Int(center + radius * CGFloat(sin(t))), Int(center - radius * CGFloat(cos(t))))
             }
             for degrees in stride(from: 0.0, to: 360, by: 7.5) {
-                // Disc edge: the first pixel out from the centre that isn't
-                // opaque (the cast shadow outside never reaches 100%).
-                let edge = (500...620).first { sample(degrees, CGFloat($0) + 0.5).a < 250 }
-                let discEdge = try #require(edge.map(CGFloat.init))
-                #expect(abs(discEdge - discRadius) <= 1.5, "disc edge \(discEdge) at \(degrees)°")
+                // Disc edge: the sharpest step in brightness along the
+                // radius. Measured on the light ground, where the edge
+                // outweighs the outer track band; both appearances share
+                // the geometry.
+                if !dark {
+                    func step(_ radius: Int) -> Int {
+                        abs(Int(sample(degrees, CGFloat(radius) + 0.5).g) - Int(sample(degrees, CGFloat(radius) - 0.5).g))
+                    }
+                    let edge = (500...620).max { step($0) < step($1) }
+                    let discEdge = try #require(edge.map(CGFloat.init))
+                    #expect(abs(discEdge - discRadius) <= 1.5, "disc edge \(discEdge) at \(degrees)°")
+                }
 
                 // Label edge: the outermost indigo pixel.
                 let labelEdge = (150...260).last { radius in
@@ -3495,11 +3504,12 @@ struct SessionTests {
             }
             // The lead-in (inside the 2.2 pt rim) is smooth vinyl: no grooves
             // or bands, so its brightness barely changes along a radius.
-            // Sampled where the sheen is clear.
+            // Sampled where the sheen is clear, clear of the rim's soft
+            // inner edge and the JPEG's ringing beside it.
             let leadInInner = discRadius - R.leadInWidth * scale
             let rimInner = discRadius - 2.2 * scale
             for degrees in [120.0, 150, 300, 330] {
-                let values = stride(from: leadInInner + 3, through: rimInner - 3, by: 1).map {
+                let values = stride(from: leadInInner + 3, through: rimInner - 4, by: 1).map {
                     Int(sample(degrees, $0).g)
                 }
                 #expect(values.max()! - values.min()! <= 3, "lead-in at \(degrees)°: \(values)")
@@ -3832,6 +3842,111 @@ private actor StreamingStatusRecorder {
 
 /// A record placeholder variant drawn into a known RGBA buffer (row 0 at
 /// the top), for pixel checks.
+@Suite("Placeholder artwork")
+struct PlaceholderArtworkTests {
+    @Test
+    func rolesHoldTheFinalPicks() {
+        #expect(PlaceholderArtwork.artworks(for: .emptyState).count == 7)
+        #expect(PlaceholderArtwork.artworks(for: .blindListening)
+            == [.blindLightsOff, .blindTestPressing, .blindWhiteLabel])
+        #expect(PlaceholderArtwork.emptyMiniDisc.imageName == "PlaceholderEmptyMiniDisc")
+        #expect(PlaceholderArtwork.blindLightsOff.imageName == "PlaceholderBlindLightsOff")
+    }
+
+    @MainActor
+    @Test
+    func bitmapsAreOpaqueAndResolveOnePerAppearance() throws {
+        for artwork in PlaceholderArtwork.allCases {
+            let image = try #require(NSImage(named: artwork.imageName), "\(artwork.imageName)")
+            let light = try #require(RecordPlaceholderPixels(image, dark: false))
+            let dark = try #require(RecordPlaceholderPixels(image, dark: true))
+            let side = PlaceholderArtwork.pixelSide
+            #expect(light.width == side && light.height == side)
+            #expect(dark.width == side && dark.height == side)
+            // The close-up records' artboards draw the same cover in both
+            // appearances, so their image sets hold one bitmap.
+            let sameInBoth = artwork == .blindTestPressing || artwork == .blindWhiteLabel
+            #expect((light.bytes == dark.bytes) == sameInBoth, "\(artwork)")
+            for corner in [(0, 0), (side - 1, 0), (0, side - 1), (side - 1, side - 1)] {
+                #expect(light.pixel(corner.0, corner.1).a == 255)
+                #expect(dark.pixel(corner.0, corner.1).a == 255)
+            }
+        }
+    }
+
+    @Test
+    func consecutivePicksDiffer() {
+        var generator = SeededGenerator(seed: 7)
+        for role in PlaceholderArtwork.Role.allCases {
+            var previous: PlaceholderArtwork?
+            var seen: Set<PlaceholderArtwork> = []
+            for _ in 0..<200 {
+                let artwork = PlaceholderArtwork.pick(role, after: previous, using: &generator)
+                #expect(artwork.role == role)
+                #expect(artwork != previous)
+                seen.insert(artwork)
+                previous = artwork
+            }
+            #expect(seen == Set(PlaceholderArtwork.artworks(for: role)))
+        }
+    }
+
+    @Test
+    func eachLaunchPicksAnotherEmptyStateArtworkAndRecordsIt() throws {
+        let defaults = try #require(UserDefaults(suiteName: "PlaceholderArtworkTests.\(UUID())"))
+        var previous: PlaceholderArtwork?
+        for _ in 0..<50 {
+            let artwork = PlaceholderArtwork.launchPick(defaults: defaults)
+            #expect(artwork.role == .emptyState)
+            #expect(artwork != previous)
+            #expect(defaults.string(forKey: PlaceholderArtwork.lastEmptyStateKey) == artwork.rawValue)
+            previous = artwork
+        }
+    }
+
+    @Test
+    func coverShowsAVersionElseBlindElseEmpty() {
+        let id = PlaylistVersion.ID()
+        #expect(ShownCover(versionID: id, isBlind: false) == .version(id))
+        #expect(ShownCover(versionID: id, isBlind: true) == .version(id))
+        #expect(ShownCover(versionID: nil, isBlind: true) == .blind)
+        #expect(ShownCover(versionID: nil, isBlind: false) == .empty)
+        #expect(ShownCover.blind.versionID == nil)
+    }
+
+    @Test
+    func groundsFollowTheArtboards() {
+        let square = CGRect(x: 0, y: 0, width: 360, height: 360)
+        #expect(PlaceholderArtwork.emptyCassette.ground == .standard)
+        // Lights off: farthest corner from (10%, 92%) is the top right.
+        let lightsOff = PlaceholderArtwork.blindLightsOff.ground
+        #expect(abs(lightsOff.radius(square: square) - hypot(324, 331.2)) < 1e-9)
+        #expect(lightsOff.dark.map(\.location) == [0, 0.45, 1])
+        // The close-up records fill their square on a flat ground.
+        #expect(PlaceholderArtwork.blindWhiteLabel.ground.dark.count == 1)
+        // A wide cover centres the ground on its square.
+        let wide = CGSize(width: 600, height: 240)
+        let center = lightsOff.center(square: RecordPlaceholder.coverSquare(in: wide), in: wide)
+        #expect(abs(center.x - (180 + 24) / 600.0) < 1e-9)
+        #expect(abs(center.y - 0.92) < 1e-9)
+        #expect(CoverPlaceholder.artwork(.blindWhiteLabel).accessibilityLabel == "Artwork Hidden")
+        #expect(CoverPlaceholder.record.accessibilityLabel == "No Artwork")
+    }
+}
+
+/// SplitMix64, so the pick tests are repeatable.
+struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 struct RecordPlaceholderPixels {
     struct Pixel { var r, g, b, a: UInt8 }
 

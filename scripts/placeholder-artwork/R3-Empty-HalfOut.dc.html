@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Half out, round 3</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:radial-gradient(farthest-corner at 50% 38%,var(--g0) 0%,var(--g1) 62%,var(--g2) 100%)}
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--floor:.55;--cast:0 22px 36px rgba(0,0,0,.6),0 4px 10px rgba(0,0,0,.45)}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--floor:.24;--cast:0 22px 34px rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.2)}
+.floor{position:absolute;left:6%;width:88%;height:8%;bottom:6%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,var(--floor)),rgba(0,0,0,0));filter:blur(5px)}
+.disc{position:absolute;left:150px;top:46px;width:204px;height:204px;border-radius:50%;box-shadow:var(--cast);transform:rotate(24deg);background:
+radial-gradient(circle closest-side,#0C0C0E 0 43%,transparent 43.3%),
+radial-gradient(circle closest-side,transparent 94.4%,#0C0C0E 94.7% 99.6%,transparent 100%),
+radial-gradient(circle closest-side,transparent 54.3%,rgba(0,0,0,.95) 54.4% 56%,transparent 56.1% 56.6%,rgba(255,255,255,.08) 56.7% 57.2%,transparent 57.3%),
+radial-gradient(circle closest-side,transparent 66.3%,rgba(0,0,0,.95) 66.4% 68%,transparent 68.1% 68.6%,rgba(255,255,255,.08) 68.7% 69.2%,transparent 69.3%),
+radial-gradient(circle closest-side,transparent 80.3%,rgba(0,0,0,.95) 80.4% 82%,transparent 82.1% 82.6%,rgba(255,255,255,.08) 82.7% 83.2%,transparent 83.3%),
+repeating-radial-gradient(circle closest-side,rgba(255,255,255,.055) 0 .4%,transparent .42% 1.5%),
+radial-gradient(circle closest-side,#141418,#0A0A0C 70%,#0D0D10)}
+.disc::before{content:"";position:absolute;inset:0;border-radius:50%;transform:rotate(-24deg);background:conic-gradient(rgba(255,255,255,0) 0deg,rgba(255,255,255,.05) 16deg,rgba(255,255,255,.32) 40deg,rgba(255,255,255,.05) 64deg,rgba(255,255,255,0) 95deg,rgba(255,255,255,0) 180deg,rgba(255,255,255,.04) 198deg,rgba(255,255,255,.22) 220deg,rgba(255,255,255,.04) 244deg,rgba(255,255,255,0) 275deg);-webkit-mask:radial-gradient(circle closest-side,rgba(0,0,0,.2) 30%,#000 70%);mask:radial-gradient(circle closest-side,rgba(0,0,0,.2) 30%,#000 70%)}
+.disc::after{content:"";position:absolute;inset:0;border-radius:50%;transform:rotate(-24deg);background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,0) 45%,rgba(0,0,0,.28));box-shadow:inset 0 2px 0 -.2px rgba(255,255,255,.45),inset 0 -2px 0 -.2px rgba(255,255,255,.18)}
+.label{position:absolute;left:66.7px;top:66.7px;width:70.6px;height:70.6px;border-radius:50%;z-index:1;background:radial-gradient(circle closest-side,rgba(0,0,0,0) 72%,rgba(0,0,0,.22)),radial-gradient(circle at 50% 30%,#F6EFDD,#EADFC4 60%,#D9CBA8);box-shadow:0 0 0 1px rgba(0,0,0,.6),inset 0 .8px 1.2px rgba(255,255,255,.6)}
+.label svg{position:absolute;inset:0;width:100%;height:100%}
+.hole{position:absolute;left:97.5px;top:97.5px;width:9px;height:9px;border-radius:50%;z-index:2;background:radial-gradient(circle at 50% 60%,#26262A,#050506);box-shadow:inset 0 1px 1.5px rgba(0,0,0,.9),0 .5px 0 rgba(255,255,255,.3)}
+.jacket{position:absolute;left:20px;top:78px;width:224px;height:224px;border-radius:2px;overflow:hidden;transform:rotate(-7deg);box-shadow:var(--cast),12px 0 18px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.14);font-family:Inter,system-ui,sans-serif;
+background:
+radial-gradient(circle at 150px 82px,#F3EBD8 0 22px,#F07A5A 22px 30px,#F3EBD8 30px 33px,#8D86FA 33px 52px,#F3EBD8 52px 54px,#6C63E9 54px 78px,rgba(0,0,0,0) 78.5px),
+radial-gradient(circle at 150px 82px,rgba(0,0,0,0) 0 96px,rgba(243,235,216,.85) 96px 97.5px,rgba(0,0,0,0) 98px 118px,rgba(243,235,216,.4) 118px 119px,rgba(0,0,0,0) 119.5px),
+radial-gradient(circle at 30% 70%,#4A42C4,#2E2890 70%,#221E70)}
+.stereo{position:absolute;left:14px;top:14px;padding:3px 6px;border:1px solid rgba(243,235,216,.8);border-radius:3px;font-size:6px;font-weight:800;letter-spacing:1.6px;color:#F3EBD8}
+.script{position:absolute;left:14px;bottom:18px;font-family:"Snell Roundhand","Apple Chancery",cursive;font-style:italic;font-size:38px;line-height:1;color:#F3EBD8;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.small{position:absolute;left:16px;bottom:10px;font-size:5.5px;font-weight:700;letter-spacing:1.8px;color:rgba(243,235,216,.75)}
+.gloss{position:absolute;inset:0;background:linear-gradient(118deg,rgba(255,255,255,0) 28%,rgba(255,255,255,.2) 40%,rgba(255,255,255,.05) 47%,rgba(255,255,255,0) 54%),linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,0) 40%,rgba(0,0,0,.18))}
+.mouth{position:absolute;right:0;top:0;bottom:0;width:3px;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.25))}
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A record sliding out of a graphic indigo and cream jacket">
+        <div class="floor"></div>
+        <div class="disc">
+          <div class="label">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="43" fill="none" stroke="#2E2890" stroke-opacity=".6" stroke-width=".7"></circle>
+              <circle cx="50" cy="50" r="22" fill="#F07A5A"></circle>
+              <circle cx="50" cy="50" r="15" fill="#F3EBD8"></circle>
+              <text x="50" y="22" text-anchor="middle" fill="#2E2890" font-family="Snell Roundhand, Apple Chancery, cursive" font-style="italic" font-size="13">Takes</text>
+              <text x="50" y="84" text-anchor="middle" fill="#2E2890" fill-opacity=".8" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="5" letter-spacing="1.4">SIDE A · 33⅓</text>
+            </svg>
+          </div>
+          <div class="hole"></div>
+        </div>
+        <div class="jacket">
+          <div class="stereo">STEREO</div>
+          <div class="script">Takes</div>
+          <div class="small">RAREBIT RECORDS  ·  RB-001</div>
+          <div class="gloss"></div>
+          <div class="mouth"></div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>
