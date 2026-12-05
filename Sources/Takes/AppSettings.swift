@@ -42,9 +42,10 @@ enum AutomaticGroupingMode: String {
 }
 
 enum TrackMetadataField: String, CaseIterable, Identifiable {
-    case artist, album, format, sampleRate, bitrate
+    case artist, album, format, sampleRate, bitrate, trackLength
 
-    static let compareFields: [Self] = [.format, .sampleRate, .bitrate]
+    static let playlistFields: [Self] = [.artist, .album, .format, .sampleRate, .bitrate]
+    static let compareFields: [Self] = [.format, .sampleRate, .bitrate, .trackLength]
 
     var id: String { rawValue }
 
@@ -55,6 +56,7 @@ enum TrackMetadataField: String, CaseIterable, Identifiable {
         case .format: return "Format"
         case .sampleRate: return "Sample Rate"
         case .bitrate: return "Bitrate"
+        case .trackLength: return "Track Length"
         }
     }
 }
@@ -124,7 +126,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]
-    nonisolated static let compareMetadataFieldsDefault = Set(TrackMetadataField.compareFields)
+    nonisolated static let compareMetadataFieldsDefault: Set<TrackMetadataField> = [.format, .sampleRate, .bitrate]
 
     nonisolated static let offsetStepKey = "offsetNudgeStep"
     nonisolated static let offsetLargeStepKey = "offsetLargeNudgeStep"
@@ -222,7 +224,7 @@ final class AppSettings: ObservableObject {
         playlistMetadataFields = Self.storedMetadataFields(defaults, key: Self.playlistMetadataFieldsKey)
             ?? Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.storedMetadataFields(defaults, key: Self.compareMetadataFieldsKey)?
-            .intersection(Self.compareMetadataFieldsDefault) ?? Self.compareMetadataFieldsDefault
+            .intersection(TrackMetadataField.compareFields) ?? Self.compareMetadataFieldsDefault
         windowVisibility = WorkspaceVisibility(
             showsArtwork: defaults.object(forKey: Self.showsArtworkKey) as? Bool ?? true,
             showsPlayer: defaults.object(forKey: Self.showsPlayerKey) as? Bool ?? true,

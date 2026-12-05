@@ -722,7 +722,7 @@ private struct TrackListDropDelegate: DropDelegate {
     }
 }
 
-/// The lane strip's context menu (A2 milestone 4), acting on the clicked lane
+/// The lane's context menu (A2 milestone 4), acting on the clicked lane
 /// rather than the active one.
 struct LaneStripMenuActions {
     var isBlind: Bool
@@ -750,8 +750,7 @@ struct LaneStripMenuActions {
 /// move-inside / copy-outside operation, so the lane's drag is run here as an
 /// `NSDraggingSession`: **move** (reorder) within the app, **copy** the audio file
 /// out to Finder / other apps / another Takes window, and **cancel** on the menu
-/// bar or any non-target. A plain click (no drag) selects the lane; a right-click
-/// opens the lane's context menu.
+/// bar or any non-target. A plain click (no drag) selects the lane.
 ///
 /// Covers the lane strip from its leading edge through the badge, title and
 /// format. The empty middle passes clicks through to the lane's seek and loop gestures.
@@ -759,7 +758,6 @@ struct TrackRowDragSource: NSViewRepresentable {
     let fileURL: URL
     let trackID: SessionTrack.ID
     let toolTip: String?
-    let menuActions: LaneStripMenuActions
     let onSelect: () -> Void
     let onDragBegan: (LaneDragPreview?) -> Void
     let onDragEnded: (NSView, NSPoint, NSDragOperation) -> Void
@@ -772,8 +770,7 @@ struct TrackRowDragSource: NSViewRepresentable {
     func updateNSView(_ nsView: DragSourceNSView, context: Context) {
         nsView.fileURL = fileURL
         nsView.trackID = trackID
-        nsView.toolTip = toolTip
-        nsView.menuActions = menuActions
+        if nsView.toolTip != toolTip { nsView.toolTip = toolTip }
         nsView.onSelect = onSelect
         nsView.onDragBegan = onDragBegan
         nsView.onDragEnded = onDragEnded
@@ -793,11 +790,10 @@ struct LaneDragPreview {
 
     init(image: NSImage, grab: NSPoint, sourceBounds: NSRect) {
         self.image = image
-        // The drag source starts at the lane's leading edge and is centred
-        // vertically in its info strip. AppKit measures y from the bottom.
+        // The drag source starts at the lane's top-left. AppKit measures y from the bottom.
         let sourceFrame = NSRect(
             x: sourceBounds.minX,
-            y: sourceBounds.midY + CompareLaneLayout.stripFrameHeight / 2 - image.size.height,
+            y: sourceBounds.maxY - image.size.height,
             width: image.size.width, height: image.size.height
         )
         self.sourceFrame = sourceFrame
@@ -852,36 +848,69 @@ struct LaneDragPreview {
     }
 }
 
+/// Receive contextual clicks across the lane. Other events pass through to
+/// the strip and timeline gesture layers.
+private struct LaneContextMenu: NSViewRepresentable {
+    let actions: LaneStripMenuActions
+
+    func makeNSView(context: Context) -> MenuView { MenuView() }
+
+    func updateNSView(_ nsView: MenuView, context: Context) {
+        nsView.actions = actions
+    }
+
+    final class MenuView: NSView {
+        var actions: LaneStripMenuActions?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            switch event.type {
+            case .rightMouseDown:
+                return super.hitTest(point)
+            case .leftMouseDown where event.modifierFlags.contains(.control):
+                return super.hitTest(point)
+            default:
+                return nil
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control), let menu = menu(for: event) {
+                NSMenu.popUpContextMenu(menu, with: event, for: self)
+            }
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let actions else { return nil }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            menu.addItem(ClosureMenuItem(
+                actions.rejectionTitle, keyEquivalent: PlaylistRejectionCommand.key,
+                modifiers: PlaylistRejectionCommand.appKitModifiers, handler: actions.toggleRejection
+            ))
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem("Remove Version", keyEquivalent: .delete, handler: actions.remove))
+            menu.addItem(.separator())
+            if actions.isMissing {
+                menu.addItem(ClosureMenuItem("Locate File…", handler: actions.locate))
+            }
+            menu.addItem(ClosureMenuItem(
+                "Reveal in Finder", enabled: actions.canRevealInFinder,
+                keyEquivalent: "r", modifiers: [.command, .shift], handler: actions.revealInFinder
+            ))
+            menu.addItem(ClosureMenuItem("Reset Offset", enabled: actions.hasOffset, handler: actions.resetOffset))
+            return menu
+        }
+    }
+}
+
 final class DragSourceNSView: NSView, NSDraggingSource {
     var fileURL: URL?
     var trackID: SessionTrack.ID?
-    var menuActions: LaneStripMenuActions?
     var onSelect: (() -> Void)?
     var onDragBegan: ((LaneDragPreview?) -> Void)?
     var onDragEnded: ((NSView, NSPoint, NSDragOperation) -> Void)?
     var makeDragImage: ((NSView) -> NSImage?)?
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let actions = menuActions else { return nil }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.addItem(ClosureMenuItem(
-            actions.rejectionTitle, keyEquivalent: PlaylistRejectionCommand.key,
-            modifiers: PlaylistRejectionCommand.appKitModifiers, handler: actions.toggleRejection
-        ))
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem("Remove Version", keyEquivalent: .delete, handler: actions.remove))
-        menu.addItem(.separator())
-        if actions.isMissing {
-            menu.addItem(ClosureMenuItem("Locate File…", handler: actions.locate))
-        }
-        menu.addItem(ClosureMenuItem(
-            "Reveal in Finder", enabled: actions.canRevealInFinder,
-            keyEquivalent: "r", modifiers: [.command, .shift], handler: actions.revealInFinder
-        ))
-        menu.addItem(ClosureMenuItem("Reset Offset", enabled: actions.hasOffset, handler: actions.resetOffset))
-        return menu
-    }
 
     private var mouseDownEvent: NSEvent?
     private var isDragging = false
@@ -1466,10 +1495,9 @@ struct ContentView: View {
     /// The lanes' scroll content has four layers, back to front: the lane
     /// visuals (`TrackRowView`), the seek / loop gesture surface with the loop
     /// selection, the playhead line, and the lane strips (`LaneStripView`).
-    /// The strips sit on top so they draw over the playhead line, and so their
-    /// badge, title and format (drag source and context menu) and their offset
-    /// field take clicks; the rest of a strip passes clicks through to the
-    /// lane gestures beneath it. Both per-lane layers are equatable values
+    /// The strips sit on top to draw over the playhead line and receive
+    /// clicks on the drag source and offset field. The lane-wide menu overlay
+    /// takes only contextual clicks. Both per-lane layers are equatable values
     /// with no per-scroll or per-zoom inputs. The playhead's grabber stays on
     /// the ruler, in an overlay above the section.
     private var trackTimelineSection: some View {
@@ -1822,14 +1850,12 @@ struct ContentView: View {
         let trackID = sessionTrack.id
         let isBlind = controller.session.isBlindListeningModeEnabled
         let offsetMs = Int((track.offsetSeconds * 1000).rounded())
-        let format = LaneStripText.format(for: track, isBlind: isBlind, fields: settings.compareMetadataFields)
         return LaneStripView(
             index: index,
             trackID: trackID,
             fileURL: track.url,
             name: LaneStripText.name(for: track, index: index, isBlind: isBlind),
-            format: format,
-            toolTip: LaneStripText.toolTip(for: track, isBlind: isBlind, format: format),
+            format: LaneStripText.format(for: track, isBlind: isBlind, fields: settings.compareMetadataFields),
             offsetMs: offsetMs,
             isActive: controller.session.activeTrackID == trackID,
             isBlind: isBlind,
@@ -2576,30 +2602,22 @@ enum LaneStripText {
 
     static func format(for track: LoadedTrack, isBlind: Bool, fields: Set<TrackMetadataField>) -> String {
         guard !isBlind else { return "" }
-        return PlaylistRowText.formatParts(
+        var parts = PlaylistRowText.formatParts(
             fileFormat: track.fileFormatDescription,
             sampleRate: track.sampleRate,
             bitRate: track.bitRate,
             fields: fields
-        ).joined(separator: " • ")
+        )
+        if fields.contains(.trackLength) {
+            let length = PlaylistRowText.duration(track.duration)
+            if !length.isEmpty { parts.append(length) }
+        }
+        return parts.joined(separator: " • ")
     }
 
-    /// The strip's tooltip: what the pre-A2 info column showed and the strip
-    /// has no room for — the duration and the filename. None while blind.
-    static func toolTip(for track: LoadedTrack, isBlind: Bool, format: String) -> String? {
-        guard !isBlind else { return nil }
-        if track.isMissing {
-            return PlaybackError.failedToOpenFile(track.url).localizedDescription
-        }
-        let details = [
-            format,
-            PlaylistRowText.duration(track.duration)
-        ].filter { !$0.isEmpty }.joined(separator: " · ")
-        return [
-            name(for: track, index: 0, isBlind: false),
-            details,
-            track.url.lastPathComponent
-        ].filter { !$0.isEmpty }.joined(separator: "\n")
+    static func toolTip(name: String, details: String, isBlind: Bool, isTruncated: Bool) -> String? {
+        guard !isBlind, isTruncated else { return nil }
+        return details.isEmpty ? name : "\(name)\n\(details)"
     }
 }
 
@@ -3393,8 +3411,8 @@ private struct TrackRowView: View, Equatable {
 /// (`.equatable()` at the call site) and its closures are excluded from `==`.
 ///
 /// It sits above the lanes' gesture surface and the playhead line. Only the
-/// badge, title and format (the drag source and context menu behind them) and
-/// the offset field take clicks; the strip's empty middle passes clicks
+/// badge, title and format (the drag source behind them) and the offset
+/// field take regular clicks; the strip's empty middle passes them
 /// through to seeking, loop selection and the playhead band.
 private struct LaneStripView: View, Equatable {
     var index: Int
@@ -3402,7 +3420,6 @@ private struct LaneStripView: View, Equatable {
     var fileURL: URL
     var name: String
     var format: String
-    var toolTip: String?
     var offsetMs: Int
     var isActive: Bool
     var isBlind: Bool
@@ -3423,6 +3440,8 @@ private struct LaneStripView: View, Equatable {
     var onDragEnded: (NSView, NSPoint, NSDragOperation) -> Void
     var makeDragImage: ((NSView) -> NSImage?)?
 
+    @State private var isInfoTruncated = false
+
     /// Gap between the badge, title and format, and before the offset field.
     static let spacing: CGFloat = 6
     static let leadingInset: CGFloat = 9
@@ -3436,7 +3455,6 @@ private struct LaneStripView: View, Equatable {
             && lhs.fileURL == rhs.fileURL
             && lhs.name == rhs.name
             && lhs.format == rhs.format
-            && lhs.toolTip == rhs.toolTip
             && lhs.offsetMs == rhs.offsetMs
             && lhs.isActive == rhs.isActive
             && lhs.isBlind == rhs.isBlind
@@ -3453,17 +3471,20 @@ private struct LaneStripView: View, Equatable {
         HStack(spacing: Self.spacing) {
             identity
                 .padding(.leading, Self.leadingInset)
+                .frame(height: CompareLaneLayout.stripFrameHeight)
                 // Drag from the leading inset, badge, title or format to reorder,
                 // or out of the window to copy the version's audio file onto
                 // Finder / another app / another Takes window. A plain click
-                // makes the lane active; a right-click opens its menu.
+                // makes the lane active.
                 .background {
                     if let makeDragImage {
                         TrackRowDragSource(
                             fileURL: fileURL,
                             trackID: trackID,
-                            toolTip: toolTip,
-                            menuActions: menuActions,
+                            toolTip: LaneStripText.toolTip(
+                                name: name, details: isMissing ? LaneStripText.missingFile : format,
+                                isBlind: isBlind, isTruncated: isInfoTruncated
+                            ),
                             onSelect: onSelect,
                             onDragBegan: onDragBegan,
                             onDragEnded: onDragEnded,
@@ -3489,6 +3510,17 @@ private struct LaneStripView: View, Equatable {
         // Centred between the divider above the lane and the waveform.
         .frame(height: CompareLaneLayout.stripFrameHeight)
         .componentDebugLabel("Lane Strip", enabled: showsDebugLabel, color: .green)
+        .onPreferenceChange(LaneStripTruncation.self) { isInfoTruncated = $0 }
+        .frame(
+            height: makeDragImage == nil ? CompareLaneLayout.stripFrameHeight : CompareLaneLayout.laneHeight,
+            alignment: .top
+        )
+        .overlay {
+            if makeDragImage != nil {
+                LaneContextMenu(actions: menuActions)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     /// Badge, title and format. Their own hit testing is off so their clicks
@@ -3510,6 +3542,7 @@ private struct LaneStripView: View, Equatable {
                 .foregroundStyle(isDimmed ? AnyShapeStyle(Color(nsColor: PlaylistRowPalette.dimmedTitle)) : AnyShapeStyle(.primary))
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .modifier(ReportLaneStripTruncation())
                 .layoutPriority(1)
 
             if isMissing {
@@ -3519,11 +3552,13 @@ private struct LaneStripView: View, Equatable {
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(Color(nsColor: PlaylistRowPalette.warningFill))
                     .lineLimit(1)
+                    .modifier(ReportLaneStripTruncation())
             } else if !format.isEmpty {
                 Text(format)
                     .font(.system(size: Self.formatFontSize))
                     .foregroundStyle(isDimmed ? AnyShapeStyle(Color(nsColor: PlaylistRowPalette.dimmedDetail)) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
+                    .modifier(ReportLaneStripTruncation())
             }
         }
         .allowsHitTesting(false)
@@ -3531,6 +3566,32 @@ private struct LaneStripView: View, Equatable {
 
     /// Rejected and missing lanes dim their strip alike, as the playlist does.
     private var isDimmed: Bool { isRejected || isMissing }
+}
+
+private enum LaneStripTruncation: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+private struct ReportLaneStripTruncation: ViewModifier {
+    func body(content: Content) -> some View {
+        content.overlay {
+            GeometryReader { displayed in
+                content.fixedSize(horizontal: true, vertical: false)
+                    .hidden()
+                    .background {
+                        GeometryReader { full in
+                            Color.clear.preference(key: LaneStripTruncation.self, value: displayed.size.width < full.size.width)
+                        }
+                    }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
 }
 
 /// The rejection indicator in a lane strip: the playlist's broken heart

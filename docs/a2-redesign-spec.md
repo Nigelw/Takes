@@ -507,11 +507,11 @@ None open. The version check for a missing file was decided in milestone 3
   trailing insets, 6 pt gaps. Badge 15 pt, 4 pt radius, 10 pt bold digits, keeping the tunable
   bevel (`IndexBadgeAppearance`). Title: the version-row rule (title tag, else
   filename without extension), 11.5 pt semibold, middle truncation; it
-  outranks the format, which truncates first. Format: container, sample rate
-  and bit rate (`FLAC · 44.1 kHz`, as the canvas draws it and as the info
-  column's metadata line showed). The duration and filename, which the
-  column also showed, are in the strip's tooltip. Blind Listening Mode: `Track
-  n`, no format, no tooltip; the waveform stays the redaction-bar hatch.
+  outranks the metadata, which truncates first. Comparison Metadata settings
+  control the format, sample rate, bitrate, and optional track length, in
+  that order. When the title or details truncate, the tooltip shows the full
+  title and the same details. Blind Listening Mode: `Track n`, no format,
+  no tooltip; the waveform stays the redaction-bar hatch.
 - **Offset field** (milestone 4). `0 ms` in a 17 pt box, 4 pt radius, 10 pt
   tabular digits, sized to its number and growing (or shrinking) as one is
   typed. No stepper: ↑/↓ while
@@ -522,11 +522,12 @@ None open. The version check for a missing file was decided in milestone 3
   takes room in the strip, so a long title or format truncates rather than
   running under it (review).
 - **Strip interaction** (milestone 4). The strip is its own layer above the
-  lanes' seek and loop gestures. Dragging the badge, title or format reorders
-  the lane (with the lifted card, now showing badge, title and format) or
-  copies the file out to Finder; a plain click makes the lane active. A
-  right-click there opens Remove Version, Reveal in Finder (disabled while
-  blind) and Reset Offset, acting on that lane; it replaces the info column's
+  lanes' seek and loop gestures. The drag target behind the leading inset,
+  badge, title and metadata reaches the lane's top edge. Dragging there
+  reorders the lane or copies the file out to Finder. A plain click makes the
+  lane active. A right-click anywhere on the lane opens Remove Version,
+  Reveal in Finder (disabled while blind) and Reset Offset. The menu acts on
+  the clicked lane and replaces the info column's
   hover trash button. The strip's empty middle passes clicks through, so
   seeking, loop drags and the playhead band work across the whole lane. The
   strip draws over the playhead line (review); the grabber stays on the

@@ -100,7 +100,7 @@ private struct MetadataSettingsView: View {
     var body: some View {
         Form {
             Section {
-                MetadataFieldToggles(fields: TrackMetadataField.allCases, enabledFields: $settings.playlistMetadataFields)
+                MetadataFieldToggles(fields: TrackMetadataField.playlistFields, enabledFields: $settings.playlistMetadataFields)
             } header: {
                 Text("Playlist Metadata")
             }

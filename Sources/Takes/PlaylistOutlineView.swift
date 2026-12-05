@@ -223,7 +223,7 @@ enum PlaylistRowText {
     /// The item row's second line, using the key version's available metadata.
     static func metadataLine(_ metadata: PlaylistMetadata?, fields: Set<TrackMetadataField>) -> String {
         guard let metadata else { return "" }
-        return TrackMetadataField.allCases.compactMap { field -> String? in
+        return TrackMetadataField.playlistFields.compactMap { field -> String? in
             guard fields.contains(field) else { return nil }
             let value: String?
             switch field {
@@ -232,6 +232,7 @@ enum PlaylistRowText {
             case .format: value = metadata.fileFormatDescription
             case .sampleRate: value = sampleRateText(metadata.sampleRate)
             case .bitrate: value = bitrateText(metadata.bitRate)
+            case .trackLength: return nil
             }
             guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
             return text
@@ -412,6 +413,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
            responder === outlineView || responder.isDescendant(of: outlineView) {
             window.makeFirstResponder(nil)
         }
+        // SwiftUI's opacity and hit testing do not disable AppKit's tooltips.
+        // Hide the native scroll view without detaching it or losing its position.
+        outlineView.enclosingScrollView?.isHidden = !isActive
         itemsByID = Dictionary(uniqueKeysWithValues: newItems.map { ($0.id, $0) })
         ownerByVersionID = [:]
         for item in newItems { for version in item.versions { ownerByVersionID[version.id] = item.id } }

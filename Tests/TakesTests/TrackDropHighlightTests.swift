@@ -52,16 +52,19 @@ struct TrackDropHighlightTests {
     @MainActor
     @Test
     func compareDragPreviewKeepsItsGrabOffset() throws {
-        let bounds = NSRect(x: 0, y: 0, width: 340, height: 22)
+        let bounds = NSRect(x: 0, y: 0, width: 340, height: CompareLaneLayout.stripFrameHeight)
         let image = NSImage(size: NSSize(width: 540, height: CompareLaneLayout.laneStep))
         let badge = NSPoint(x: 10, y: 11)
         let title = NSPoint(x: 100, y: 15)
+        let topEdge = NSPoint(x: 100, y: bounds.maxY - 1)
         let badgePreview = LaneDragPreview(image: image, grab: badge, sourceBounds: bounds)
         let titlePreview = LaneDragPreview(image: image, grab: title, sourceBounds: bounds)
+        let topEdgePreview = LaneDragPreview(image: image, grab: topEdge, sourceBounds: bounds)
         let initialFrame = badgePreview.frame(at: badge)
         #expect(initialFrame == titlePreview.frame(at: title))
+        #expect(initialFrame == topEdgePreview.frame(at: topEdge))
         #expect(initialFrame.minX == bounds.minX)
-        #expect(initialFrame.maxY == bounds.midY + CompareLaneLayout.stripFrameHeight / 2)
+        #expect(initialFrame.maxY == bounds.maxY)
         #expect(initialFrame.size == image.size)
 
         let pointer = NSPoint(x: 150, y: 40)
@@ -93,8 +96,8 @@ struct TrackDropHighlightTests {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 160))
 
         let image = NSImage(size: NSSize(width: 360, height: CompareLaneLayout.laneStep))
-        let preview = LaneDragPreview(image: image, grab: NSPoint(x: 70, y: 11),
-                                      sourceBounds: NSRect(x: 0, y: 0, width: 150, height: 22))
+        let sourceBounds = NSRect(x: 0, y: 0, width: 150, height: CompareLaneLayout.stripFrameHeight)
+        let preview = LaneDragPreview(image: image, grab: NSPoint(x: 70, y: 11), sourceBounds: sourceBounds)
         let release = NSPoint(x: 155, y: 280)
         let item = NSDraggingItem(pasteboardWriter: NSPasteboardItem())
         preview.configure(item, at: release)
@@ -118,7 +121,7 @@ struct TrackDropHighlightTests {
         window.contentView = host
         let scroll = NSScrollView(frame: host.bounds)
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 600))
-        let source = NSView(frame: NSRect(x: 0, y: 270, width: 150, height: 22))
+        let source = NSView(frame: NSRect(x: 0, y: 270, width: 150, height: CompareLaneLayout.stripFrameHeight))
         host.addSubview(scroll)
         scroll.documentView = document
         document.addSubview(source)
@@ -366,6 +369,7 @@ struct TrackDropHighlightTests {
         updateOutline()
         #expect(window.makeFirstResponder(outline))
         #expect(window.firstResponder === outline)
+        #expect(!outline.isHiddenOrHasHiddenAncestor)
         outline.selectRowIndexes([0], byExtendingSelection: false)
         #expect(presentation.selection == [.item(item.id)])
 
@@ -382,10 +386,13 @@ struct TrackDropHighlightTests {
         #expect(window.firstResponder !== outline)
         #expect(!outline.acceptsFirstResponder)
         #expect(!outline.canBecomeKeyView)
+        #expect(outline.isHiddenOrHasHiddenAncestor)
+        #expect(scroll.documentView === outline)
 
         await playlist.backToPlaylist()
         updateOutline()
         #expect(outline.acceptsFirstResponder)
+        #expect(!outline.isHiddenOrHasHiddenAncestor)
         outline.selectAll(nil)
         #expect(presentation.selection == Set(presentation.visibleRows(in: playlist.workspace)))
     }

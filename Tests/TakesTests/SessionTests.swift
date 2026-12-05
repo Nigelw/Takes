@@ -51,9 +51,10 @@ struct SessionTests {
         let settings = AppSettings(defaults: defaults)
 
         #expect(settings.compareMetadataFields == [.format, .sampleRate, .bitrate])
-        settings.compareMetadataFields = [.sampleRate]
+        #expect(TrackMetadataField.compareFields == [.format, .sampleRate, .bitrate, .trackLength])
+        settings.compareMetadataFields = [.sampleRate, .trackLength]
         let reloaded = AppSettings(defaults: defaults)
-        #expect(reloaded.compareMetadataFields == [.sampleRate])
+        #expect(reloaded.compareMetadataFields == [.sampleRate, .trackLength])
         #expect(reloaded.playlistMetadataFields == [.artist])
         #expect(!settings.settingsAreDefault)
 
@@ -2634,11 +2635,12 @@ struct SessionTests {
         let untagged = makeTrack(name: "05 Taxman.flac")
         #expect(LaneStripText.name(for: untagged, index: 1, isBlind: false) == "05 Taxman")
 
-        let format = LaneStripText.format(for: tagged, isBlind: false, fields: AppSettings.compareMetadataFieldsDefault)
-        #expect(format == "WAV • 44.1 kHz • 256 kbps")
-
-        let tip = LaneStripText.toolTip(for: tagged, isBlind: false, format: format)
-        #expect(tip == "Taxman (2009 Stereo Mix)\nWAV • 44.1 kHz • 256 kbps · 2:00\n05 Taxman.flac")
+        let name = LaneStripText.name(for: tagged, index: 1, isBlind: false)
+        let format = LaneStripText.format(for: tagged, isBlind: false, fields: Set(TrackMetadataField.compareFields))
+        #expect(format == "WAV • 44.1 kHz • 256 kbps • 2:00")
+        #expect(LaneStripText.toolTip(name: name, details: format, isBlind: false, isTruncated: true)
+            == "Taxman (2009 Stereo Mix)\nWAV • 44.1 kHz • 256 kbps • 2:00")
+        #expect(LaneStripText.toolTip(name: name, details: format, isBlind: false, isTruncated: false) == nil)
     }
 
     @Test
@@ -2647,11 +2649,13 @@ struct SessionTests {
         track.bitRate = 0
         let format = LaneStripText.format(for: track, isBlind: false, fields: [.sampleRate, .bitrate])
         #expect(format == "44.1 kHz")
-        #expect(LaneStripText.toolTip(for: track, isBlind: false, format: format) == "Take\n44.1 kHz · 2:00\nTake.wav")
+        #expect(LaneStripText.toolTip(name: "Take", details: format, isBlind: false, isTruncated: true) == "Take\n44.1 kHz")
 
         let hiddenFormat = LaneStripText.format(for: track, isBlind: false, fields: [])
         #expect(hiddenFormat.isEmpty)
-        #expect(LaneStripText.toolTip(for: track, isBlind: false, format: hiddenFormat) == "Take\n2:00\nTake.wav")
+        #expect(LaneStripText.toolTip(name: "Take", details: hiddenFormat, isBlind: false, isTruncated: true) == "Take")
+        #expect(LaneStripText.toolTip(name: "Take", details: LaneStripText.missingFile, isBlind: false, isTruncated: true)
+            == "Take\nFile Not Found")
     }
 
     @Test
@@ -2661,7 +2665,7 @@ struct SessionTests {
         #expect(LaneStripText.name(for: track, index: 2, isBlind: true) == "Track 3")
         let format = LaneStripText.format(for: track, isBlind: true, fields: AppSettings.compareMetadataFieldsDefault)
         #expect(format.isEmpty)
-        #expect(LaneStripText.toolTip(for: track, isBlind: true, format: format) == nil)
+        #expect(LaneStripText.toolTip(name: "Track 3", details: format, isBlind: true, isTruncated: true) == nil)
 
         let blindMenu = LaneStripMenuActions(isBlind: true, hasOffset: true, remove: {}, revealInFinder: {}, resetOffset: {})
         #expect(!blindMenu.canRevealInFinder)

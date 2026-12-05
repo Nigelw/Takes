@@ -277,7 +277,7 @@ These are here to prevent parallel implementations and subtle regressions:
   no waveform and shows the rejected lanes' neutral hatching across the
   whole lane (`LaneHatching`, drawn by `TrackRowView`, blind or not; there
   is no dashed warning band), its strip dims like a rejected lane's and
-  shows `File Not Found` in place of the format, and the strip menu adds
+  shows `File Not Found` in place of the format, and the lane menu adds
   Locate File… (the playlist's Locate
   dialog, through `ContentView.locateVersion`) and disables Reveal in
   Finder. Locating any version of the compared item rebuilds compare
@@ -465,9 +465,9 @@ These are here to prevent parallel implementations and subtle regressions:
   rejected. Targets: the selection or clicked row
   (`PlaylistCommandContext.rejectionTargets`), where a selected item row
   targets the track only and version rows their versions; in compare the
-  active lane, or the right-clicked lane from the strip menu. It appears in
+  active lane, or the right-clicked lane in Compare. It appears in
   the Playlist menu (`playlistOrganizationMenuItems`), the row context
-  menu, both bottom bars' Reject button and the lane strip's menu, not the
+  menu, both bottom bars' Reject button and the lane menu, not the
   bottom bar's `…`. ⌘R runs it in both modes through the key monitor
   (`PlaylistRejectionCommand.keyCode`). Rejecting never moves rows, never
   changes the selection and never refreshes the audio runtime
@@ -520,7 +520,8 @@ These are here to prevent parallel implementations and subtle regressions:
   playlist's default (760 pt, then stored as its height) or compare's fit
   to its lanes; top-left kept (`frameResettingSize(currentFrame:height:)`).
 - The playlist outline stays mounted behind Compare to preserve its scroll
-  position. On deactivation it releases AppKit first responder, declines
+  position. Its native scroll view is hidden so AppKit tooltips stay off.
+  On deactivation the outline releases AppKit first responder, declines
   keyboard, mouse and drag input, and stops writing selection or expansion
   back to the presentation state. Playlist row commands require playlist mode.
   Edit ▸ Select All uses the text responder when editing in the workspace.
@@ -749,8 +750,10 @@ These are here to prevent parallel implementations and subtle regressions:
 - Each lane's 21 pt info strip (`LaneStripView`) is its own layer ABOVE the
   lanes' seek/loop gesture surface and the playhead line, with the lane
   visuals below them; it has no background. The leading inset, badge, title,
-  and format form the drag source for reordering, dragging out to Finder,
-  and opening the context menu. The offset field takes clicks for editing.
+  and format form the drag source for reordering and dragging out to Finder.
+  `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
+  The drag source fills the strip's height
+  from the lane's top to the waveform band. The offset field takes clicks for editing.
   The strip's empty middle passes clicks through. The context menu
   starts with Reject / Clear Rejection for that lane. Don't fold the
   strip into `TrackRowView` or put it under the gesture surface: its controls
@@ -764,9 +767,10 @@ These are here to prevent parallel implementations and subtle regressions:
   comes from an AppKit tracking area (`HoverSensor`), because SwiftUI hover is
   unreliable over the AppKit text field. Strip titles use
   the version-row rule (`PlaylistRowText.versionName`) and always appear.
-  The Metadata tab has separate Format, Sample Rate, and Bitrate settings for
-  Compare, all enabled by default. `LaneStripText.format` joins available,
-  enabled values with ` • ` for the strip, tooltip, and drag preview. Blind Listening Mode
+  The Metadata tab has Format, Sample Rate, Bitrate, and Track Length settings
+  for Compare. Track Length is opt-in. `LaneStripText.format` joins available,
+  enabled values with ` • ` for the strip and drag preview. The strip's tooltip
+  shows the full title and displayed details when either is truncated. Blind Listening Mode
   shows `Track n`, hides the format, tooltip and offset field, and disables
   Reveal in Finder.
   The full-size drag preview renders the same `TrackRowView` and
