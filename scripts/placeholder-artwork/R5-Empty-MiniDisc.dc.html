@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MiniDisc, round 5</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:radial-gradient(farthest-corner at 50% 38%,var(--g0) 0%,var(--g1) 62%,var(--g2) 100%)}
+
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--floor:.55;--cast:drop-shadow(0 20px 22px rgba(0,0,0,.6)) drop-shadow(0 4px 5px rgba(0,0,0,.45))}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--floor:.26;--cast:drop-shadow(0 18px 20px rgba(0,0,0,.26)) drop-shadow(0 4px 5px rgba(0,0,0,.18))}
+.floor{position:absolute;left:14%;width:72%;height:7%;bottom:7%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,var(--floor)),rgba(0,0,0,0));filter:blur(5px)}
+.md{position:absolute;left:57px;top:58px;width:246px;height:232px;transform:rotate(-6deg);filter:var(--cast)}
+.md svg{position:absolute;left:0;top:0;overflow:visible}
+.disc{position:absolute;left:11.150000000000006px;top:6.650000000000006px;width:218.7px;height:218.7px;border-radius:50%;background:
+radial-gradient(circle closest-side,rgba(0,0,0,0) 96.5%,rgba(20,16,40,.55) 97.5% 100%),
+conic-gradient(from 200deg,#E39AC0,#F2B8C8 6%,#C6E6B4 12%,#8FD0E0 17%,#B7A6E6 23%,#F0A2C4 32%,#F6C9A8 40%,#E79CC2 50%,#C6E6B4 58%,#8FD0E0 63%,#B39DE6 70%,#F0A2C4 80%,#F6C9A8 90%,#E39AC0)}
+.disc::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle closest-side,rgba(255,255,255,.35),rgba(255,255,255,0) 60%),linear-gradient(150deg,rgba(255,255,255,.25),rgba(255,255,255,0) 40%,rgba(0,0,0,.18))}
+.shutter{position:absolute;left:150px;top:84px;width:96px;height:65px;border-radius:3px 0 0 3px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,0) 35%,rgba(20,22,30,.05)),linear-gradient(180deg,#E6E7EB 0%,#F6F6F8 11%,#E2E3E7 27%,#CFD1D6 52%,#C6C8CE 64%,#D3D5DA 82%,#DEDFE3 93%,#B9BBC2 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 1px 0 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(30,32,40,.16),inset 0 0 0 .5px rgba(30,32,40,.22),0 .6px .8px rgba(10,8,30,.35),0 2px 5px rgba(10,8,30,.22)}
+.shutter::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(130% 95% at 16% 0%,rgba(255,255,255,.38),rgba(255,255,255,0) 58%)}
+.shutter::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(112deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.2) 44%,rgba(255,255,255,.05) 53%,rgba(255,255,255,0) 63%)}
+.shutter .panel{position:absolute;inset:6px;border-radius:1.5px;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 45%,rgba(20,22,30,.02) 80%,rgba(255,255,255,.06));box-shadow:inset 0 .7px 0 rgba(255,255,255,.85),inset .6px 0 0 rgba(255,255,255,.4),inset 0 -.6px 0 rgba(30,32,40,.12),0 .6px .6px rgba(30,32,40,.24),0 1px 2px rgba(30,32,40,.09),0 0 0 .5px rgba(70,73,86,.2)}
+.shutter .stamp{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 19px/1 Inter,system-ui,sans-serif;letter-spacing:.6px;color:rgba(102,105,117,.5);text-shadow:0 .6px 0 rgba(255,255,255,.85),0 -.45px 0 rgba(30,32,40,.24)}
+.label{position:absolute;left:17px;top:36px;width:121px;height:170px}
+.label svg{position:absolute;inset:0;overflow:visible}
+
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A blank recordable MiniDisc in translucent purple plastic: the disc shows through, a metal shutter sits flush with the right edge in a recessed lane that runs down most of that side, and the label on the left is blank">
+        <div class="floor"></div>
+        <div class="md">
+          <svg width="246" height="232" viewBox="0 0 246 232" aria-hidden="true">
+            <defs>
+              <clipPath id="mdShell{{t.cls}}"><path d="M8 0 H238 A8 8 0 0 1 246 8 V230 A2 2 0 0 1 244 232 H2 A2 2 0 0 1 0 230 V8 A8 8 0 0 1 8 0 Z"></path></clipPath>
+            </defs>
+            <path d="M8 0 H238 A8 8 0 0 1 246 8 V230 A2 2 0 0 1 244 232 H2 A2 2 0 0 1 0 230 V8 A8 8 0 0 1 8 0 Z" fill="#2B2580"></path>
+          </svg>
+          <div style="position:absolute;inset:0;clip-path:path('M8 0 H238 A8 8 0 0 1 246 8 V230 A2 2 0 0 1 244 232 H2 A2 2 0 0 1 0 230 V8 A8 8 0 0 1 8 0 Z')">
+            <div class="disc"></div>
+          </div>
+          <svg width="246" height="232" viewBox="0 0 246 232" aria-hidden="true">
+            <defs>
+              <linearGradient id="mdFront{{t.cls}}" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#8780F6" stop-opacity=".58"></stop><stop offset=".5" stop-color="#5A52D6" stop-opacity=".6"></stop><stop offset="1" stop-color="#3D36AE" stop-opacity=".72"></stop></linearGradient>
+              <radialGradient id="mdHub{{t.cls}}" cx="42%" cy="38%" r="70%"><stop offset="0" stop-color="#F4F5F8"></stop><stop offset=".55" stop-color="#A8AAB4"></stop><stop offset="1" stop-color="#6C6E78"></stop></radialGradient>
+            </defs>
+            <!-- hub: dark printed ring, clear clamp ring, metal centre -->
+            <circle cx="120.5" cy="116" r="54.7" fill="none" stroke="#FFFFFF" stroke-opacity=".18" stroke-width=".6"></circle>
+            <circle cx="120.5" cy="116" r="49.5" fill="#17142E"></circle>
+            <rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(150 120.5 116)"></rect><rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(162 120.5 116)"></rect><rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(174 120.5 116)"></rect><rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(186 120.5 116)"></rect><rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(198 120.5 116)"></rect><rect x="119.7" y="66.5" width="1.6" height="4" fill="#FFFFFF" fill-opacity=".55" transform="rotate(210 120.5 116)"></rect>
+            <circle cx="120.5" cy="116" r="44" fill="#D9D6EC" fill-opacity=".85"></circle>
+            <circle cx="120.5" cy="116" r="44" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width=".8"></circle>
+            <circle cx="120.5" cy="116" r="30.75" fill="none" stroke="#8D86C8" stroke-opacity=".6" stroke-width="1"></circle>
+            <circle cx="120.5" cy="116" r="27" fill="url(#mdHub{{t.cls}})"></circle>
+            <circle cx="120.5" cy="116" r="27" fill="none" stroke="#000000" stroke-opacity=".3" stroke-width=".7"></circle>
+            <circle cx="120.5" cy="116" r="18.8" fill="none" stroke="#000000" stroke-opacity=".18" stroke-width=".6"></circle>
+            <circle cx="120.5" cy="116" r="3.2" fill="#3A3C44"></circle>
+            <!-- the translucent purple shell over the disc -->
+            <path d="M8 0 H238 A8 8 0 0 1 246 8 V230 A2 2 0 0 1 244 232 H2 A2 2 0 0 1 0 230 V8 A8 8 0 0 1 8 0 Z" fill="url(#mdFront{{t.cls}})"></path>
+            <!-- moulded detail: top grip ribs, insert arrow, label recess, positioning holes -->
+            <rect x="13" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="22" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="31" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="40" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="49" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="58" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="67" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="76" y="3" width="2.4" height="9.58" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="85" y="3" width="2.4" height="6.28" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="94" y="3" width="2.4" height="3.84" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="139" y="3" width="2.4" height="2.73" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="148" y="3" width="2.4" height="4.66" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="157" y="3" width="2.4" height="7.42" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="166" y="3" width="2.4" height="11.07" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="175" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="184" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="193" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="202" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="211" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="220" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect><rect x="229" y="3" width="2.4" height="12.00" rx="1.2" fill="#FFFFFF" fill-opacity=".14"></rect>
+            <path d="M111.7 14 L117.7 5 L123.7 14 Z" fill="#FFFFFF" fill-opacity=".55"></path>
+            <text x="118.1" y="21.6" text-anchor="middle" fill="#FFFFFF" fill-opacity=".5" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="4.2" letter-spacing=".8">INSERT THIS END</text>
+            <path d="M20 32 H137 A5 5 0 0 1 142 37 V205 A5 5 0 0 1 137 210 H18 A5 5 0 0 1 13 205 V39 Z" fill="#120E4A" fill-opacity=".22"></path>
+            <path d="M20 32 H137 A5 5 0 0 1 142 37 V205 A5 5 0 0 1 137 210 H18 A5 5 0 0 1 13 205 V39 Z" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width=".8" transform="translate(.4 .6)"></path>
+            <path d="M20 32 H137 A5 5 0 0 1 142 37 V205 A5 5 0 0 1 137 210 H18 A5 5 0 0 1 13 205 V39 Z" fill="none" stroke="#120E4A" stroke-opacity=".5" stroke-width=".8"></path>
+            <!-- the shutter's lane: a shallow recess from 1.5 px above the shutter to 22 px above the bottom edge,
+                 open at the right edge; drawn like the label recess -->
+            <path d="M246 82.5 H153.5 A5 5 0 0 0 148.5 87.5 V205 A5 5 0 0 0 153.5 210 H246 Z" fill="#120E4A" fill-opacity=".22"></path>
+            <path d="M246 82.5 H153.5 A5 5 0 0 0 148.5 87.5 V205 A5 5 0 0 0 153.5 210 H246" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width=".8" transform="translate(.4 .6)"></path>
+            <path d="M246 82.5 H153.5 A5 5 0 0 0 148.5 87.5 V205 A5 5 0 0 0 153.5 210 H246" fill="none" stroke="#120E4A" stroke-opacity=".5" stroke-width=".8"></path>
+            <!-- MiniDisc logo (the owner holds the rights), from Private/Design/UI Designs/Inspiration/Minidisc/minidisc-seeklogo.svg -->
+            <svg x="204.4" y="32" width="27" height="24.74" viewBox="5.994 7.792 149.346 136.838" overflow="visible"><g fill="#FFFFFF" fill-opacity=".85" fill-rule="evenodd" clip-rule="evenodd"><path d="M34.243 36.278c.704 1.93.493 3.727 1.479 8.719 1.268 6.655 6.481 20.898 8.102 27.087h9.51c1.691-6.189 6.834-20.433 8.102-27.087.986-4.992.775-6.79 1.479-8.719v35.807h9.299V28.957H57.278c-2.535 8.319-6.058 18.237-7.256 24.359-1.127 5.723-1.127 8.119-1.409 11.647-.352-3.528-.281-5.924-1.479-11.647-.564-3.062-1.761-7.055-3.1-11.314-1.338-4.26-2.889-8.853-4.156-13.045H24.944v43.127h9.299zM138.574 39.539V29.156h-10.99v10.382h10.99zm-7.82-2.995v-4.459h4.72v4.459h-2.396zM83.204 85.397h10.989V75.013H83.204zm3.099-7.389H91.023v4.459H86.303zM49.53 75.013H24.944v47.853H49.53c7.467 0 13.526-5.724 13.526-12.777V87.858c0-7.054-6.059-12.845-13.526-12.845zm4.156 11.581V113.682c0 .732-.634 1.332-1.41 1.332H34.384V83.732H52.276c.775 0 1.41.6 1.41 1.331zM138.574 72.084V42.601h-10.99v29.484h10.99zm-7.82-2.462V45.595h4.72v24.026h-4.72zM88.416 39.539V29.156h-10.99v10.382h10.99zm-7.89-2.995v-4.459H85.246v4.459h-2.254zM123.779 85.397V75.013H112.79v10.384h5.495zm-7.889-2.93v-4.459H120.609v4.459h-2.323zM120.328 87.858c-.705 0-1.409.066-2.043.267-2.537.865-4.369 3.129-4.369 5.724v23.029c0 2.594 1.832 4.856 4.369 5.724.634.198 1.338.265 2.043.265h18.316v-9.717h-14.16V97.577h14.16v-9.718h-18.316zm15.216 2.727v3.994h-14.23v21.565h14.23v3.992h-15.427c-.705 0-1.339-.266-1.832-.599a2.883 2.883 0 0 1-1.269-2.396v-23.56c0-1 .493-1.863 1.269-2.396.493-.4 1.127-.602 1.832-.602h15.427z"></path><path d="M140.194 7.792H21.069c-8.313 0-15.075 6.455-15.075 14.309V130.32c0 7.921 6.762 14.31 15.075 14.31H140.194c8.313 0 15.146-6.455 15.146-14.31V22.101c0-7.853-6.833-14.309-15.146-14.309zm11.552 122.329c0 6.058-5.353 11.114-11.764 11.114H21.351c-6.48 0-11.765-5.057-11.765-11.114V22.368c0-6.123 5.284-11.114 11.765-11.114h118.632c6.411 0 11.764 4.991 11.764 11.114v107.753z"></path><path d="M127.653 75.013v10.384h10.991V75.013h-5.566zm7.821 2.995v4.459h-4.72v-4.459h2.324zM118.285 72.084h4.508V50.72c0-3.061-1.831-5.791-4.508-7.188a9.379 9.379 0 0 0-4.086-.932h-12.257c-4.72 0-8.666 3.661-8.666 8.12v21.364h10.778v-19.5h8.172v19.5zm-10.144-22.428H100.956v19.966h-4.507V50.787c0-2.861 2.465-5.192 5.424-5.192H114.41c1.48 0 2.89.6 3.876 1.531.986.932 1.549 2.263 1.549 3.661v18.834h-4.438V49.656zM68.48 87.858v35.008h10.989V87.858h-5.494zm7.89 3.128v29.284H71.65V90.986h2.325zM88.485 42.601H77.497v29.484h10.988zm-3.099 27.021h-4.719V45.595h4.719zM108.141 85.397h.916V75.013H98.068v10.384h5.493zm-6.973-2.93v-4.459h4.717v4.459h-2.324zM79.399 85.397V75.013h-10.99v10.384h5.566zm-7.89-2.93v-4.459H76.229v4.459h-2.254zM108.141 102.036c-1.128-1-2.607-1.599-4.298-1.599H93.7v-2.861h15.992v-9.718H88.698c-3.099.467-5.494 2.996-5.494 5.99v10.383c0 3.062 2.395 5.591 5.494 5.989.282.066.564.066.845.066h10.145v2.862H83.767v9.717h20.076c1.69 0 3.17-.599 4.298-1.53 1.269-1.132 2.113-2.729 2.113-4.458v-10.384c0-1.795-.845-3.394-2.113-4.457zm-.916 4.657v10.449c0 1.664-1.408 2.995-3.17 2.995H86.866v-3.992h15.992v-8.654H89.402c-.281 0-.492 0-.704-.064-1.409-.267-2.466-1.466-2.466-2.93V93.583c0-1.398 1.057-2.597 2.466-2.929.212 0 .423-.068.704-.068h17.19v3.994H90.599v8.652h13.455c1.762 0 3.17 1.331 3.17 2.93v.531z"></path></g></svg>
+            <circle cx="11" cy="221" r="5" fill="none" stroke="#FFFFFF" stroke-opacity=".25" stroke-width="1"></circle>
+            <circle cx="235" cy="221" r="5" fill="none" stroke="#FFFFFF" stroke-opacity=".25" stroke-width="1"></circle>
+            <!-- shell edge and sheen -->
+            <path d="M8 0 H238 A8 8 0 0 1 246 8 V230 A2 2 0 0 1 244 232 H2 A2 2 0 0 1 0 230 V8 A8 8 0 0 1 8 0 Z" fill="none" stroke="#14105A" stroke-opacity=".75" stroke-width="1.2"></path>
+            <path d="M.9 8 A7.1 7.1 0 0 1 8 .9 H238 A7.1 7.1 0 0 1 245.1 8" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width=".9"></path>
+            <path d="M0 8 V230" stroke="#FFFFFF" stroke-opacity=".25" stroke-width=".8"></path>
+            <path d="M0 0 L120 0 L40 232 L0 232 Z" fill="#FFFFFF" fill-opacity=".06" clip-path="url(#mdShell{{t.cls}})"></path>
+          </svg>
+          <div class="label">
+            <svg width="121" height="170" viewBox="0 0 121 170" aria-hidden="true">
+              <defs><linearGradient id="mdPaper{{t.cls}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFEF9"></stop><stop offset="1" stop-color="#F0EBDF"></stop></linearGradient></defs>
+              <clipPath id="mdLabel{{t.cls}}"><path d="M4.7 0 H118 A3 3 0 0 1 121 3 V167 A3 3 0 0 1 118 170 H3 A3 3 0 0 1 0 167 V4.7 Z"></path></clipPath>
+              <path d="M4.7 0 H118 A3 3 0 0 1 121 3 V167 A3 3 0 0 1 118 170 H3 A3 3 0 0 1 0 167 V4.7 Z" fill="#000000" fill-opacity=".22" transform="translate(0 .6)"></path>
+              <g clip-path="url(#mdLabel{{t.cls}})">
+              <path d="M4.7 0 H118 A3 3 0 0 1 121 3 V167 A3 3 0 0 1 118 170 H3 A3 3 0 0 1 0 167 V4.7 Z" fill="url(#mdPaper{{t.cls}})"></path>
+              <rect x="9" y="12" width="103" height="2" fill="#F07A5A"></rect>
+              <rect x="9" y="15" width="103" height="2" fill="#F6B44C"></rect>
+              <rect x="9" y="18" width="103" height="2" fill="#8D86FA"></rect>
+              <rect x="9" y="21" width="103" height="2" fill="#4C44C6"></rect>
+              <line x1="9" y1="40" x2="112" y2="40" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line><line x1="9" y1="56" x2="112" y2="56" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line><line x1="9" y1="72" x2="112" y2="72" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line><line x1="9" y1="88" x2="112" y2="88" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line><line x1="9" y1="104" x2="112" y2="104" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line><line x1="9" y1="120" x2="112" y2="120" stroke="#3A33A8" stroke-opacity=".28" stroke-width=".6"></line>
+              <text x="9" y="157" fill="#3A33A8" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="8" letter-spacing="2.2">RAREBIT</text>
+              <text x="112" y="157" text-anchor="end" fill="#2C2C32" fill-opacity=".45" font-family="Inter, system-ui, sans-serif" font-weight="600" font-size="4" letter-spacing=".6">DIGITAL AUDIO</text>
+              </g>
+            </svg>
+          </div>
+          <div class="shutter"><span class="panel"></span><span class="stamp">MD 74</span></div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>

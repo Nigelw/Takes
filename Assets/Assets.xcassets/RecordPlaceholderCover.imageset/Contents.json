@@ -1,7 +1,7 @@
 {
   "images" : [
     {
-      "filename" : "record-cover-light.png",
+      "filename" : "record-cover-light.jpg",
       "idiom" : "universal"
     },
     {
@@ -11,7 +11,7 @@
           "value" : "dark"
         }
       ],
-      "filename" : "record-cover-dark.png",
+      "filename" : "record-cover-dark.jpg",
       "idiom" : "universal"
     }
   ],

@@ -24,16 +24,19 @@ tool's read action):
   "A2 · Artwork placeholders: 5 explorations" (`A2-Placeholders.dc.html`):
   the exploration that led here.
 
-The artboards are HTML approximations; the numbers below come from the
-script that generated them. Where an artboard and this document disagree,
-this document wins. One deliberate difference: the artboard's thumbnail
-reuses the cover's large cast shadow, clipped by the tile; §4 gives it a
-small shadow instead.
+The bundled bitmaps are renders of one artboard: "Record placeholder
+(Pressing, round 4)" (`A2-RecordPressing-R4.dc.html`) on the Record
+placeholder page of the Custom Artwork canvas,
+https://claude.ai/artifact/CpGmexUJTpGKghUc5Yb8jP, which the Final picks
+page embeds. It is mirrored in the repository as
+`scripts/placeholder-artwork/A2-RecordPressing-R4.dc.html` (§5). It is
+round 3's design with the fixes this document asks for: the thumbnail has
+its own small cast shadow (§4), and the bottom arc keeps its double spaces
+(`white-space:pre`). The artboard is the source of truth; the
+numbers below describe it.
 
 Sizes are points. Colours are sRGB. Angles start at 12 o'clock and run
-clockwise (CSS `conic-gradient` convention); convert when drawing with Core
-Graphics, whose angles start at 3 o'clock and run counter-clockwise in a
-flipped context.
+clockwise (CSS `conic-gradient` convention).
 
 ## 1. Where it shows
 
@@ -180,31 +183,45 @@ The tile keeps its 4 pt radius and clipping.
   7. Rim: 1.2 pt, gradient as §3.2 step 9.
   8. Label: diameter 12 (0.4 D), radial at (50%, 32%) `#9D96FF` 0, `#6C63E9`
      48%, `#3F37B5` 100%; 0.5 pt black 55% outline; inner top highlight
-     white 35%; sheen at 35%, screen. No printing, grain or gloss.
+     (0, 0.5, 0.5 blur, white 35%) and inner bottom shade (0, −0.5, 1 blur,
+     black 22%), the cover label's in miniature; sheen at 35%, screen. No
+     printing, grain or gloss.
   9. Spindle hole: radius 1.6, as §3.2 step 11 without the lip highlight.
 
 ## 5. Bundled images and display
 
-Export four sRGB PNGs as source assets. Bundle them in `Assets/Assets.xcassets`
-as two image sets, each with a light and a dark variant. Each variant uses
-one source bitmap across display scales.
+`scripts/make-placeholder-artwork.swift` renders the artboard's
+`<div class="cover …">` and `<div class="thumb …">` with WebKit, once per
+appearance, the same way as the empty-state and Blind Listening artwork
+([placeholder-artwork-spec.md](placeholder-artwork-spec.md) §2), into two
+image sets in `Assets/Assets.xcassets`, each with a light and a dark
+variant. Each variant uses one source bitmap across display scales. Run it
+from the repository root after changing the artboard:
 
-- **Cover.** Export the entire square with transparency around the record
-  and its cast and floor shadows. Start at 1440 × 1440 px, which supplies
-  two source pixels per point through a 720 pt cover square on Retina.
-  Confirm the export size at the default 360 pt square and at the largest
-  square where the label should stay sharp. At small sizes the lettering
-  reads as texture. Beyond the export's native resolution the image can
-  soften as it scales up.
-- **Thumbnail.** Export the simplified 34 pt design in §4 at 68 × 68 px,
-  including its ground and cast shadow. The tile applies its 4 pt corner
-  clipping in the app.
+```bash
+swift scripts/make-placeholder-artwork.swift A2-RecordPressing-R4
+```
+
+- **Cover** (`RecordPlaceholderCover`). The whole square, ground and
+  shadows included, at 1440 × 1440 px: two source pixels per point through
+  a 720 pt cover square on Retina. Opaque, so JPEG at quality 0.9 (about
+  300 KB each; the transparent PNGs of the earlier Core Graphics export were
+  1.4 MB). At small sizes the lettering reads as texture. Beyond the
+  export's native resolution the image can soften as it scales up.
+- **Thumbnail** (`RecordPlaceholderThumbnail`). The simplified 34 pt
+  design in §4 at 68 × 68 px, including its ground and cast shadow, as PNG
+  (7 KB; JPEG would save little and soften the label). The tile applies its
+  4 pt corner clipping in the app.
+
+The label's type is the system font and Snell Roundhand, both on every Mac
+that runs the script.
 
 At runtime, load the variants for the effective appearance on demand. In
 `ArtworkCoverView`, centre the cover bitmap in the `min(width, height)`
 square and scale it with high-quality interpolation. Draw the ground as a
 SwiftUI `RadialGradient` sized to that square over the §3.1 edge colour,
-which fills the whole cover. The same bitmap scales during and after live
+which fills the whole cover; it matches the bitmap's own ground, so the
+square's edge doesn't show. The same bitmap scales during and after live
 resize and any programmatic size change.
 
 Every eligible playlist row shares the thumbnail image for its appearance

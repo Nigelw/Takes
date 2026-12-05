@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>White label, round 4</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:#0B0B0D}
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--cast:0 22px 44px rgba(0,0,0,.6),0 4px 10px rgba(0,0,0,.45)}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--cast:0 22px 40px rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.22)}
+.disc{position:absolute;left:-120px;top:-120px;width:600px;height:600px;border-radius:50%;background:
+radial-gradient(circle closest-side,#0C0C0E 0 41%,transparent 41.3%),
+radial-gradient(circle closest-side,transparent 54.3%,rgba(0,0,0,.95) 54.4% 55.2%,transparent 55.3% 55.7%,rgba(255,255,255,.08) 55.8% 56%,transparent 56.1%),
+radial-gradient(circle closest-side,transparent 63.3%,rgba(0,0,0,.95) 63.4% 64.2%,transparent 64.3% 64.7%,rgba(255,255,255,.08) 64.8% 65%,transparent 65.1%),
+radial-gradient(circle closest-side,transparent 74.3%,rgba(0,0,0,.95) 74.4% 75.2%,transparent 75.3% 75.7%,rgba(255,255,255,.08) 75.8% 76%,transparent 76.1%),
+repeating-radial-gradient(circle closest-side,rgba(255,255,255,.06) 0 .12%,rgba(0,0,0,0) .14% .42%),
+radial-gradient(circle closest-side,#141418,#0A0A0C 70%,#0D0D10)}
+.sheen{position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(255,255,255,0) 0deg,rgba(255,255,255,.05) 14deg,rgba(255,255,255,.34) 38deg,rgba(255,255,255,.05) 62deg,rgba(255,255,255,0) 92deg,rgba(255,255,255,0) 180deg,rgba(255,255,255,.04) 196deg,rgba(255,255,255,.22) 220deg,rgba(255,255,255,.04) 244deg,rgba(255,255,255,0) 275deg);-webkit-mask:radial-gradient(circle closest-side,rgba(0,0,0,.15) 34%,#000 60%);mask:radial-gradient(circle closest-side,rgba(0,0,0,.15) 34%,#000 60%)}
+.irid{position:absolute;inset:0;border-radius:50%;mix-blend-mode:screen;background:conic-gradient(rgba(0,0,0,0) 26deg,rgba(255,110,200,.1) 34deg,rgba(110,210,255,.12) 42deg,rgba(160,255,190,.08) 50deg,rgba(0,0,0,0) 58deg,rgba(0,0,0,0) 206deg,rgba(110,210,255,.08) 214deg,rgba(190,140,255,.1) 222deg,rgba(0,0,0,0) 232deg);-webkit-mask:radial-gradient(circle closest-side,transparent 36%,#000 60%);mask:radial-gradient(circle closest-side,transparent 36%,#000 60%)}
+.fall{position:absolute;inset:0;border-radius:50%;background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,0) 45%,rgba(0,0,0,.3))}
+.label{position:absolute;left:50%;top:50%;width:212px;height:212px;margin:-106px;border-radius:50%;overflow:hidden;background:radial-gradient(circle closest-side,rgba(0,0,0,0) 74%,rgba(60,40,10,.15)),radial-gradient(circle at 46% 28%,#FFFDF7,#F4F0E5 55%,#E5DFCF);box-shadow:0 0 0 1.6px rgba(0,0,0,.65),0 0 0 3px rgba(255,255,255,.04),inset 0 1.5px 2px rgba(255,255,255,.9),inset 0 -5px 10px rgba(80,60,20,.14)}
+.label svg{position:absolute;inset:0;width:100%;height:100%}
+.gloss{position:absolute;inset:0;border-radius:50%;background:linear-gradient(148deg,rgba(255,255,255,.5),rgba(255,255,255,0) 38%),conic-gradient(rgba(255,255,255,0) 0deg,rgba(255,255,255,.12) 38deg,rgba(255,255,255,0) 92deg,rgba(255,255,255,0) 180deg,rgba(255,255,255,.08) 220deg,rgba(255,255,255,0) 275deg)}
+.hole{position:absolute;left:50%;top:50%;width:31px;height:31px;margin:-15.5px;border-radius:50%;background:radial-gradient(circle at 50% 62%,#2A2A2E,#050506 70%);box-shadow:inset 0 2.5px 3px rgba(0,0,0,.95),0 1.2px 0 rgba(255,255,255,.75),0 -1px 0 rgba(0,0,0,.15)}
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A close view of a record with a plain white label, rubber-stamped Takes">
+        <div class="disc"><div class="sheen"></div><div class="irid"></div><div class="fall"></div></div>
+        <div class="label">
+          <svg viewBox="0 0 138 138" aria-hidden="true">
+            <defs>
+              <filter id="wlGrain"><feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="3" seed="7"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 .4  0 0 0 0 .33  0 0 0 0 .22  0 0 0 .7 -.2"></feColorMatrix></filter>
+              <filter id="wlInk" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.9" numOctaves="2" seed="9" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.4 1.75" result="m"></feColorMatrix><feComposite in="SourceGraphic" in2="m" operator="in"></feComposite></filter>
+              <path id="wlBottom" d="M17 69 A52 52 0 0 0 121 69"></path>
+            </defs>
+            <rect width="138" height="138" filter="url(#wlGrain)" opacity=".5" style="mix-blend-mode:multiply"></rect>
+            <circle cx="69" cy="69" r="61" fill="none" stroke="#2C2C32" stroke-opacity=".22" stroke-width=".6"></circle>
+            <circle cx="69" cy="69" r="59.4" fill="none" stroke="#2C2C32" stroke-opacity=".12" stroke-width=".4"></circle>
+            <g filter="url(#wlInk)" transform="rotate(-8 69 39)" fill="#4C44C6" fill-opacity=".88">
+              <rect x="36" y="22" width="66" height="34" rx="4" fill="none" stroke="#4C44C6" stroke-opacity=".88" stroke-width="2.2"></rect>
+              <rect x="39.5" y="25.5" width="59" height="27" rx="2.5" fill="none" stroke="#4C44C6" stroke-opacity=".7" stroke-width=".7"></rect>
+              <text x="69" y="43.5" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="900" font-size="12.5" textLength="47" lengthAdjust="spacing">TAKES</text>
+            </g>
+            <text font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="4.4" letter-spacing="1.5" fill="#2C2C32" fill-opacity=".42"><textPath href="#wlBottom" startOffset="50%" text-anchor="middle">PROMOTIONAL  ·  NOT FOR SALE</textPath></text>
+          </svg>
+          <div class="gloss"></div>
+          <div class="hole"></div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>

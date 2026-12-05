@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inner sleeve, round 4</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:radial-gradient(farthest-corner at 50% 38%,var(--g0) 0%,var(--g1) 62%,var(--g2) 100%)}
+.dark{--g0:#34343A;--g1:#1D1D20;--g2:#141416;--floor:.55;--s1:rgba(0,0,0,.6);--s2:rgba(0,0,0,.45)}
+.light{--g0:#FBFBFD;--g1:#E6E6EB;--g2:#D4D4DB;--floor:.24;--s1:rgba(0,0,0,.26);--s2:rgba(0,0,0,.18)}
+.floor{position:absolute;left:12%;width:76%;height:8%;bottom:3%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,var(--floor)),rgba(0,0,0,0));filter:blur(5px)}
+.group{position:absolute;left:0;top:0;width:360px;height:360px;transform:rotate(-4deg);filter:drop-shadow(0 18px 20px var(--s1)) drop-shadow(0 3px 5px var(--s2))}
+.disc{position:absolute;left:46px;top:18px;width:268px;height:268px;border-radius:50%;background:
+radial-gradient(circle closest-side,transparent 94.4%,#0C0C0E 94.7% 99.6%,transparent 100%),
+radial-gradient(circle closest-side,transparent 86.3%,rgba(0,0,0,.95) 86.4% 87.9%,transparent 88% 88.5%,rgba(255,255,255,.08) 88.6% 89.1%,transparent 89.2%),
+repeating-radial-gradient(circle closest-side,rgba(255,255,255,.05) 0 .3%,transparent .32% 1.2%),
+radial-gradient(circle closest-side,#141418,#0A0A0C 70%,#0D0D10)}
+.disc::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from -30deg,rgba(255,255,255,0) 0deg,rgba(255,255,255,.3) 30deg,rgba(255,255,255,0) 70deg,rgba(255,255,255,0) 180deg,rgba(255,255,255,.2) 210deg,rgba(255,255,255,0) 250deg);box-shadow:inset 0 2px 0 rgba(255,255,255,.4)}
+.label{position:absolute;left:87px;top:87px;width:94px;height:94px;border-radius:50%;background:radial-gradient(circle closest-side,rgba(0,0,0,0) 72%,rgba(0,0,0,.22)),radial-gradient(circle at 50% 30%,#8D86FA,#6C63E9 52%,#4C44C6);box-shadow:0 0 0 1.2px rgba(0,0,0,.6),inset 0 .8px 1.2px rgba(255,255,255,.3)}
+.label svg{position:absolute;inset:0;width:100%;height:100%}
+.hole{position:absolute;left:127px;top:127px;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 50% 60%,#26262A,#050506);box-shadow:inset 0 1px 1.5px rgba(0,0,0,.9),0 .5px 0 rgba(255,255,255,.25)}
+.sleeve{position:absolute;left:35px;top:52px;width:290px;height:288px;border-radius:1.5px 1.5px 22px 22px;overflow:hidden;background:#F7F6F2;
+-webkit-mask:radial-gradient(circle at 145px 144px,transparent 56px,#000 56.5px),radial-gradient(circle at 145px 0,transparent 24px,#000 24.5px);-webkit-mask-composite:source-in;
+mask:radial-gradient(circle at 145px 144px,transparent 56px,#000 56.5px) intersect,radial-gradient(circle at 145px 0,transparent 24px,#000 24.5px)}
+.paper{position:absolute;inset:0;width:290px;height:288px}
+.winshade{position:absolute;left:124px;top:140px;width:112px;height:112px;border-radius:50%;box-shadow:inset 1px 2px 2.5px rgba(0,0,0,.45),inset 0 0 0 .5px rgba(0,0,0,.4)}
+.print{position:absolute;left:0;right:0;bottom:30px;text-align:center;font-family:Inter,system-ui,sans-serif;font-size:6px;font-weight:700;letter-spacing:1.8px;color:rgba(76,68,198,.72);mix-blend-mode:multiply}
+.logo{position:absolute;left:50%;bottom:42px;width:14px;height:14px;margin-left:-7px;border-radius:50%;opacity:.85;background:radial-gradient(circle,#FFFFFF 0 1.6px,#6C63E9 1.9px 4.2px,#16161A 4.5px)}
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A record pulled partway out of a thin white paper inner sleeve; the record shows faintly through the paper, and a ring is worn around the centred window">
+        <div class="floor"></div>
+        <div class="group">
+          <div class="disc">
+            <div class="label">
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r="44" fill="none" stroke="#FFFFFF" stroke-opacity=".5" stroke-width=".5"></circle>
+                <circle cx="50" cy="50" r="42.6" fill="none" stroke="#FFFFFF" stroke-opacity=".25" stroke-width=".3"></circle>
+                <text x="50" y="33" text-anchor="middle" fill="#FFFFFF" fill-opacity=".94" font-family="Snell Roundhand, Apple Chancery, cursive" font-style="italic" font-size="13">Takes</text>
+                <text x="25" y="57" text-anchor="middle" fill="#FFFFFF" fill-opacity=".9" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="9">A</text>
+                <text x="75" y="55" text-anchor="middle" fill="#FFFFFF" fill-opacity=".9" font-family="-apple-system, system-ui, sans-serif" font-weight="600" font-size="6.6">33⅓</text>
+                <text x="50" y="78" text-anchor="middle" fill="#FFFFFF" fill-opacity=".7" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="3.6" letter-spacing="1.3">RAREBIT · RB-001</text>
+              </svg>
+            </div>
+            <div class="hole"></div>
+          </div>
+          <div class="winshade"></div>
+          <div class="sleeve">
+            <svg class="paper" viewBox="0 0 290 288" aria-hidden="true">
+              <defs>
+                <linearGradient id="slBase" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FCFBF8"></stop><stop offset=".55" stop-color="#F4F2EC"></stop><stop offset="1" stop-color="#EAE7DF"></stop></linearGradient>
+                <filter id="slB1" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation=".8"></feGaussianBlur></filter>
+                <filter id="slB2" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.2"></feGaussianBlur></filter>
+                <filter id="slB3" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"></feGaussianBlur></filter>
+                <filter id="slB4" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4.5"></feGaussianBlur></filter>
+                <filter id="slB18" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"></feGaussianBlur></filter>
+                <clipPath id="slDiscClip"><circle cx="145" cy="100" r="134"></circle></clipPath>
+              </defs>
+              <rect width="290" height="288" fill="url(#slBase)"></rect>
+              <!-- broad, gentle unevenness of thin paper lying over a record -->
+              <ellipse cx="40" cy="30" rx="90" ry="40" fill="#000000" fill-opacity=".03" filter="url(#slB18)"></ellipse>
+              <ellipse cx="250" cy="250" rx="80" ry="40" fill="#FFFFFF" fill-opacity=".5" filter="url(#slB18)"></ellipse>
+              <ellipse cx="150" cy="268" rx="150" ry="16" fill="#000000" fill-opacity=".025" filter="url(#slB18)"></ellipse>
+              <!-- the record behind the paper shows through as a faint grey disc -->
+              <circle cx="145" cy="100" r="133" fill="#1A1A20" fill-opacity=".028" filter="url(#slB4)"></circle>
+              <circle cx="145" cy="100" r="47" fill="#4C44C6" fill-opacity=".02" filter="url(#slB4)"></circle>
+              <!-- ring wear: a soft grey band, scuffed unevenly where the record's edge rubbed -->
+              <circle cx="145" cy="144" r="125" fill="none" stroke="#3A3A44" stroke-opacity=".045" stroke-width="12" filter="url(#slB2)"></circle>
+              <circle cx="145" cy="144" r="130.5" fill="none" stroke="#3A3A44" stroke-opacity=".11" stroke-width="2" stroke-dasharray="64 12 26 8 92 20 44 10 120 16 70 9" filter="url(#slB1)"></circle>
+              <circle cx="145" cy="144" r="127" fill="none" stroke="#3A3A44" stroke-opacity=".055" stroke-width="5" stroke-dasharray="40 50 90 30 60 70" stroke-dashoffset="35" filter="url(#slB2)"></circle>
+              <circle cx="145" cy="144" r="61" fill="none" stroke="#3A3A44" stroke-opacity=".05" stroke-width="4" stroke-dasharray="70 20 110 30" filter="url(#slB2)"></circle>
+              <!-- the record's edge presses a soft ridge into the paper -->
+              <g clip-path="url(#slDiscClip)"><circle cx="145" cy="100" r="131.5" fill="none" stroke="#000000" stroke-opacity=".025" stroke-width="3" filter="url(#slB2)"></circle></g>
+              <circle cx="145" cy="100" r="135.2" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="1.4" filter="url(#slB2)"></circle>
+              <circle cx="145" cy="100" r="137.5" fill="none" stroke="#000000" stroke-opacity=".012" stroke-width="3" filter="url(#slB2)"></circle>
+              <!-- soft folds from handling -->
+              <path d="M226 -4 Q258 30 296 58" fill="none" stroke="#000000" stroke-opacity="0.055" stroke-width="6" stroke-linecap="round" filter="url(#slB3)" transform="translate(1.6 1.8)"></path><path d="M226 -4 Q258 30 296 58" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="4" stroke-linecap="round" filter="url(#slB3)" transform="translate(-1.6 -1.8)"></path><path d="M-4 196 Q30 228 54 274" fill="none" stroke="#000000" stroke-opacity="0.055" stroke-width="6" stroke-linecap="round" filter="url(#slB3)" transform="translate(1.6 1.8)"></path><path d="M-4 196 Q30 228 54 274" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="4" stroke-linecap="round" filter="url(#slB3)" transform="translate(-1.6 -1.8)"></path><path d="M18 250 Q140 236 272 252" fill="none" stroke="#000000" stroke-opacity="0.04" stroke-width="7" stroke-linecap="round" filter="url(#slB4)" transform="translate(1.2 1.6)"></path><path d="M18 250 Q140 236 272 252" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="5" stroke-linecap="round" filter="url(#slB4)" transform="translate(-1.2 -1.6)"></path><path d="M262 120 Q270 170 284 214" fill="none" stroke="#000000" stroke-opacity="0.045" stroke-width="5" stroke-linecap="round" filter="url(#slB3)" transform="translate(1.4 1.2)"></path><path d="M262 120 Q270 170 284 214" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" filter="url(#slB3)" transform="translate(-1.4 -1.2)"></path><path d="M30 40 Q44 80 40 130" fill="none" stroke="#000000" stroke-opacity="0.04" stroke-width="5" stroke-linecap="round" filter="url(#slB3)" transform="translate(1.4 1.2)"></path><path d="M30 40 Q44 80 40 130" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round" filter="url(#slB3)" transform="translate(-1.4 -1.2)"></path>
+              <!-- glued side seams and bottom flap: one extra layer of thin paper -->
+              <path d="M0 0 H10.5 Q10 140 11.5 262 L0 268 Z" fill="#FFFFFF" fill-opacity=".38"></path>
+              <path d="M10.5 0 Q10 140 11.5 262" fill="none" stroke="#000000" stroke-opacity=".09" stroke-width=".7"></path>
+              <path d="M11.3 0 Q10.8 140 12.3 262" fill="none" stroke="#FFFFFF" stroke-opacity=".8" stroke-width=".6"></path>
+              <path d="M290 0 H279.5 Q280 140 278.5 262 L290 268 Z" fill="#FFFFFF" fill-opacity=".38"></path>
+              <path d="M279.5 0 Q280 140 278.5 262" fill="none" stroke="#000000" stroke-opacity=".09" stroke-width=".7"></path>
+              <path d="M0 268 Q145 265 290 268 V288 H0 Z" fill="#FFFFFF" fill-opacity=".3"></path>
+              <path d="M0 268 Q145 265 290 268" fill="none" stroke="#000000" stroke-opacity=".09" stroke-width=".7"></path>
+              <path d="M0 269 Q145 266 290 269" fill="none" stroke="#FFFFFF" stroke-opacity=".8" stroke-width=".6"></path>
+              <!-- cut edges: the window, the thumb notch and the mouth catch a hairline of light -->
+              <circle cx="145" cy="144" r="56.9" fill="none" stroke="#FFFFFF" stroke-width=".9"></circle>
+              <circle cx="145" cy="144" r="57.8" fill="none" stroke="#000000" stroke-opacity=".05" stroke-width="1"></circle>
+              <circle cx="145" cy="0" r="25" fill="none" stroke="#000000" stroke-opacity=".08" stroke-width=".8"></circle>
+              <rect width="290" height="1" fill="#FFFFFF"></rect>
+              <rect y="1" width="290" height="1.5" fill="#000000" fill-opacity=".035"></rect>
+            </svg>
+            <div class="logo"></div>
+            <div class="print">RAREBIT RECORDS  ·  ANTI-STATIC</div>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>

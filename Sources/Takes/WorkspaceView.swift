@@ -33,10 +33,15 @@ struct WorkspaceView: View {
     @State private var artworkIsHovered = false
     @State private var mainWindowIsKey = true
     @State private var textInputIsFocused = false
-    /// The version whose cover is on screen: `coverVersion` once its artwork
-    /// has loaded or is known to be missing. Until then the previous cover
-    /// stays up, so switching versions never flashes the placeholder.
-    @State private var shownCoverVersionID: PlaylistVersion.ID?
+    /// What the cover shows: `coverVersion` once its artwork has loaded or
+    /// is known to be missing, or a placeholder artwork when there is no
+    /// version (no track, or Blind Listening). Until a version's artwork
+    /// resolves the previous cover stays up, so switching versions never
+    /// flashes a placeholder.
+    @State private var shownCover: ShownCover = .empty
+    /// This Blind Listening session's artwork, drawn each time the cover
+    /// enters the blind state and kept until it leaves.
+    @State private var blindArtwork: PlaceholderArtwork?
     @State private var isFileDialogPresented = false
     /// Track count before the first of a run of adds or removes, while the
     /// resize that fits them is pending (`fitWindowToContent`).
@@ -158,7 +163,12 @@ struct WorkspaceView: View {
                 if let coverVersion { artworkStore.load(for: coverVersion) }
             }
             .onChange(of: coverState, initial: true) { _, state in
-                if state.versionID == nil || state.isResolved { shownCoverVersionID = state.versionID }
+                guard state.versionID == nil || state.isResolved else { return }
+                let cover = ShownCover(versionID: state.versionID, isBlind: state.isBlind)
+                if cover == .blind, shownCover != .blind || blindArtwork == nil {
+                    blindArtwork = PlaceholderArtwork.pick(.blindListening, after: blindArtwork)
+                }
+                shownCover = cover
             }
             .task(id: artworkResize) {
                 guard let resize = artworkResize, let mainWindow else { return }
@@ -425,7 +435,8 @@ struct WorkspaceView: View {
     }
 
     private var artworkCover: some View {
-        ArtworkCoverView(image: artworkStore.artwork(for: shownCoverVersionID),
+        ArtworkCoverView(image: artworkStore.artwork(for: shownCover.versionID),
+                         placeholder: coverPlaceholder,
                          showsTitlebarControls: showsVisibilityToggles)
             .overlay { FileDropShade() }
             .overlay(alignment: .bottom) {
@@ -750,7 +761,7 @@ struct WorkspaceView: View {
 
     /// The version whose cover the window shows: in playlist mode the playing
     /// (or current) version, as the readout shows. In comparison the cover
-    /// follows the audible version, or shows the record placeholder in
+    /// follows the audible version, or shows the Blind Listening artwork in
     /// Blind Listening Mode.
     private var coverVersion: PlaylistVersion? {
         guard let itemID = coordinator.mode.itemID ?? coordinator.currentItemID,
@@ -933,11 +944,27 @@ struct WorkspaceView: View {
     private struct CoverState: Equatable {
         var versionID: PlaylistVersion.ID?
         var isResolved: Bool
+        var isBlind: Bool
     }
 
     private var coverState: CoverState {
         let id = coverVersion?.id
-        return CoverState(versionID: id, isResolved: artworkStore.hasResolvedArtwork(for: id))
+        return CoverState(
+            versionID: id,
+            isResolved: artworkStore.hasResolvedArtwork(for: id),
+            isBlind: isComparison && controller.session.isBlindListeningModeEnabled
+        )
+    }
+
+    /// The cover's picture when it has no image: the record for a version
+    /// without artwork, this launch's empty-state artwork with no track, and
+    /// this Blind Listening session's artwork when blind.
+    private var coverPlaceholder: CoverPlaceholder {
+        switch shownCover {
+        case .version: .record
+        case .empty: .artwork(PlaceholderArtwork.emptyStateForThisLaunch)
+        case .blind: blindArtwork.map(CoverPlaceholder.artwork) ?? .record
+        }
     }
 
     private func setupKeyboard() {
@@ -1223,6 +1250,25 @@ struct FileDropShade: View {
     }
 }
 
+/// What the cover shows (docs/placeholder-artwork-spec.md): a version's
+/// artwork (or the record when it has none), the empty-state artwork when
+/// there is no track, or the Blind Listening artwork.
+enum ShownCover: Equatable {
+    case version(PlaylistVersion.ID)
+    case empty
+    case blind
+
+    /// Blind Listening wins only when no version is shown, which
+    /// `CoverVersionRule.comparison` guarantees while blind.
+    init(versionID: PlaylistVersion.ID?, isBlind: Bool) {
+        if let versionID { self = .version(versionID) } else { self = isBlind ? .blind : .empty }
+    }
+
+    var versionID: PlaylistVersion.ID? {
+        if case .version(let id) = self { id } else { nil }
+    }
+}
+
 /// Which version's artwork the cover shows (A2 §13).
 enum CoverVersionRule {
     /// Playlist: the playing (or current) version, as the readout shows.
@@ -1230,7 +1276,8 @@ enum CoverVersionRule {
         item.versions.first(where: { $0.id == currentVersionID }) ?? item.keyVersion
     }
 
-    /// Compare: the audible version, or the record placeholder when blind.
+    /// Compare: the audible version, or none when blind (the cover shows the
+    /// Blind Listening artwork).
     static func comparison(item: PlaylistItem, audibleVersionID: PlaylistVersion.ID?, isBlind: Bool) -> PlaylistVersion? {
         guard !isBlind else { return nil }
         return item.versions.first(where: { $0.id == audibleVersionID }) ?? item.keyVersion
