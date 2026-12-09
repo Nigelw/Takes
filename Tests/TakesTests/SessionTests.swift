@@ -3926,10 +3926,11 @@ private actor StreamingStatusRecorder {
 struct PlaceholderArtworkTests {
     @Test
     func rolesHoldTheFinalPicks() {
-        #expect(PlaceholderArtwork.artworks(for: .emptyState).count == 7)
+        #expect(PlaceholderArtwork.artworks(for: .emptyState).count == 9)
         #expect(PlaceholderArtwork.artworks(for: .blindListening)
             == [.blindLightsOff, .blindTestPressing, .blindWhiteLabel])
         #expect(PlaceholderArtwork.emptyMiniDisc.imageName == "PlaceholderEmptyMiniDisc")
+        #expect(PlaceholderArtwork.emptyIPodBlueprint.imageName == "PlaceholderEmptyIPodBlueprint")
         #expect(PlaceholderArtwork.blindLightsOff.imageName == "PlaceholderBlindLightsOff")
     }
 
