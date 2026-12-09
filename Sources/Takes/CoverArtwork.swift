@@ -474,6 +474,8 @@ enum PlaceholderArtwork: String, CaseIterable, Sendable {
     case emptyMiniDisc
     case emptyMiniDiscBlueprint
     case emptyCassetteBlueprint
+    case emptyIPod
+    case emptyIPodBlueprint
     // Blind Listening.
     case blindLightsOff
     case blindTestPressing
@@ -507,9 +509,9 @@ enum PlaceholderArtwork: String, CaseIterable, Sendable {
         case .blindLightsOff:
             CoverGround(
                 center: UnitPoint(x: 0.1, y: 0.92),
-                light: [.init(rgb: 0x4E3D31, location: 0), .init(rgb: 0x24242A, location: 0.45),
+                light: [.init(rgb: 0x2E2824, location: 0), .init(rgb: 0x24242A, location: 0.45),
                         .init(rgb: 0x18181C, location: 1)],
-                dark: [.init(rgb: 0x2E231C, location: 0), .init(rgb: 0x0E0E10, location: 0.45),
+                dark: [.init(rgb: 0x17130F, location: 0), .init(rgb: 0x0E0E10, location: 0.45),
                        .init(rgb: 0x060607, location: 1)]
             )
         case .blindTestPressing, .blindWhiteLabel: .flat(0x0B0B0D)

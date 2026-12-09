@@ -32,7 +32,9 @@ changing one on the canvas, copy it over the mirror and re-run the script.
 | Empty | Round 6 · Empty 21 · MiniDisc, to the patent drawings (`R6-Empty-MiniDisc`) | `emptyMiniDisc` | `PlaceholderEmptyMiniDisc` |
 | Empty | Round 6 · Empty 23 · MiniDisc blueprint, to the patent drawings (`R6-Empty-MiniDiscBlueprint`) | `emptyMiniDiscBlueprint` | `PlaceholderEmptyMiniDiscBlueprint` |
 | Empty | Round 5 · Empty 24 · Cassette, exploded blueprint (`R5-Empty-CassetteBlueprint`) | `emptyCassetteBlueprint` | `PlaceholderEmptyCassetteBlueprint` |
-| Blind | Round 3 · Blind 20 · Lights off (`R3-Blind-LightsOff`) | `blindLightsOff` | `PlaceholderBlindLightsOff` |
+| Empty | Round 7 · Empty 27f · iPod, Takes in Chicago, redrawn from the 2001 photographs (`R7-Empty-iPodTakesChicago2`) | `emptyIPod` | `PlaceholderEmptyIPod` |
+| Empty | Round 7 · Empty 26b · iPod, exploded blueprint, the drive open (`R7-Empty-iPodBlueprintOpen`) | `emptyIPodBlueprint` | `PlaceholderEmptyIPodBlueprint` |
+| Blind | Round 8 · Blind 20b · Lights off, the tonearm redrawn (`R8-Blind-LightsOff`) | `blindLightsOff` | `PlaceholderBlindLightsOff` |
 | Blind | Round 4 · Blind 21 · Test pressing, redacted (`R4-Blind-TestPressing`) | `blindTestPressing` | `PlaceholderBlindTestPressing` |
 | Blind | Round 4 · Blind 1 · Takes stamp (`R4-Blind-WhiteLabel`) | `blindWhiteLabel` | `PlaceholderBlindWhiteLabel` |
 
@@ -86,8 +88,8 @@ square, whose edge colour fills the rest of the cover. Each artwork's ground
 is its artboard's `.cover` background (`PlaceholderArtwork.ground`):
 
 - most use the record's ground (`CoverGround.standard`);
-- Lights off: radial at (10%, 92%), `#2E231C` / `#0E0E10` 45% / `#060607`
-  dark, `#4E3D31` / `#24242A` 45% / `#18181C` light;
+- Lights off: radial at (10%, 92%), `#17130F` / `#0E0E10` 45% / `#060607`
+  dark, `#2E2824` / `#24242A` 45% / `#18181C` light;
 - Test pressing and Takes stamp: flat `#0B0B0D`.
 
 Accessibility labels: "No Track" (empty state), "Artwork Hidden" (Blind

@@ -95,7 +95,9 @@ let designs: [Design] = [
            prefix: "empty-minidisc-blueprint"),
     Design("R5-Empty-CassetteBlueprint", imageSet: "PlaceholderEmptyCassetteBlueprint",
            prefix: "empty-cassette-blueprint"),
-    Design("R3-Blind-LightsOff", imageSet: "PlaceholderBlindLightsOff", prefix: "blind-lights-off"),
+    Design("R7-Empty-iPodTakesChicago2", imageSet: "PlaceholderEmptyIPod", prefix: "empty-ipod"),
+    Design("R7-Empty-iPodBlueprintOpen", imageSet: "PlaceholderEmptyIPodBlueprint", prefix: "empty-ipod-blueprint"),
+    Design("R8-Blind-LightsOff", imageSet: "PlaceholderBlindLightsOff", prefix: "blind-lights-off"),
     Design("R4-Blind-TestPressing", imageSet: "PlaceholderBlindTestPressing", prefix: "blind-test-pressing"),
     Design("R4-Blind-WhiteLabel", imageSet: "PlaceholderBlindWhiteLabel", prefix: "blind-white-label"),
 ]

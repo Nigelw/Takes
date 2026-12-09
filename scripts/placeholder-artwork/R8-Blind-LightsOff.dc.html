@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lights off, the tonearm redrawn, round 8</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.cover{position:relative;width:360px;height:360px;overflow:hidden;background:radial-gradient(farthest-corner at 10% 92%,var(--g0) 0%,var(--g1) 45%,var(--g2) 100%)}
+.dark{--g0:#17130F;--g1:#0E0E10;--g2:#060607}
+.light{--g0:#2E2824;--g1:#24242A;--g2:#18181C}
+.plinth{position:absolute;left:14px;top:14px;width:332px;height:332px;border-radius:16px;background:linear-gradient(160deg,#151518,#0C0C0E);box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),inset 1.5px -1.5px 0 rgba(255,170,100,.07),0 12px 34px rgba(0,0,0,.7)}
+.beam{position:absolute;left:14px;top:14px;width:332px;height:332px;border-radius:16px;background:conic-gradient(from -13.2deg at 58.15px 278.42px,rgba(255,168,98,0) 0deg,rgba(255,168,98,0) 10deg,rgba(255,168,98,.4) 36deg,rgba(255,168,98,.4) 78deg,rgba(255,168,98,0) 104deg,rgba(255,168,98,0) 360deg);-webkit-mask:radial-gradient(circle at 58.15px 278.42px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);mask:radial-gradient(circle at 58.15px 278.42px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);filter:blur(2.5px)}
+.platter{position:absolute;left:50px;top:50px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 8.52% 93.24%,rgba(255,170,100,.22),rgba(255,170,100,0) 60%),#141416;box-shadow:5px -4px 14px rgba(0,0,0,.72),inset 0 0 0 1px rgba(0,0,0,.6)}
+.falloff{position:absolute;inset:0;border-radius:50%;-webkit-mask:radial-gradient(circle at 8.52% 93.24%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%);mask:radial-gradient(circle at 8.52% 93.24%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%)}
+/* the strobe band, after the Technics SL-1200: four rows of raised grey dots on a matte charcoal band, with a polished lip
+   inside it. The rows are for +6, +3.3, 0 and -3.3 % at 33⅓ on 60 Hz mains: 204, 209, 216 and 223 dots, the 0 % row the
+   largest. The dots reflect the lamp rather than glow; tool/gen-strobe.js writes them */
+.strobe{position:absolute;left:0;top:0;width:260px;height:260px;overflow:visible}
+.record{position:absolute;left:16px;top:16px;width:228px;height:228px;border-radius:50%;background:radial-gradient(circle closest-side,#0A0A0C 0 43.6%,rgba(0,0,0,0) 43.9%),radial-gradient(circle closest-side,#0E0E10,#070708);box-shadow:0 0 0 1px rgba(0,0,0,.7),0 2px 4px rgba(0,0,0,.6)}
+.record::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 160deg,rgba(255,170,100,0) 0deg,rgba(255,170,100,.04) 25deg,rgba(255,170,100,.16) 62deg,rgba(255,170,100,.04) 95deg,rgba(255,170,100,0) 125deg);-webkit-mask:radial-gradient(circle closest-side,rgba(0,0,0,.15) 40%,#000 72%);mask:radial-gradient(circle closest-side,rgba(0,0,0,.15) 40%,#000 72%)}
+.record::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(255,180,120,0) 0deg 170deg,rgba(255,180,120,.9) 225deg,rgba(255,180,120,0) 280deg 360deg);-webkit-mask:radial-gradient(circle closest-side,transparent 98.4%,#000 98.8% 100%);mask:radial-gradient(circle closest-side,transparent 98.4%,#000 98.8% 100%)}
+.grooves{position:absolute;left:0;top:0;width:228px;height:228px;overflow:visible}
+.labelArt{position:absolute;left:0;top:0;width:228px;height:228px;overflow:visible}
+.arm{position:absolute;left:0;top:0;width:360px;height:360px;overflow:visible}
+.led{position:absolute;left:322px;top:322px;width:4px;height:4px;border-radius:50%;background:#C9C5FF;box-shadow:0 0 3px 1px rgba(141,134,250,.95),0 0 10px 3px rgba(108,99,233,.5)}
+</style>
+</helmet>
+<div style="width:800px;height:450px;box-sizing:border-box;padding:28px;background:#E4E4E8;display:flex;gap:24px;font-family:Inter,system-ui,sans-serif">
+  <sc-for list="{{themes}}" as="t" hint-placeholder-count="2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="cover {{t.cls}}" role="img" aria-label="A turntable playing in a dark room, lit only by its strobe lamp">
+        <div class="plinth"></div>
+        <div class="beam"></div>
+        <div class="platter">
+          <svg class="strobe" viewBox="0 0 260 260" aria-hidden="true">
+            <circle cx="130" cy="130" r="123.4" fill="none" stroke-width="11.6" stroke="#1B1B1F"></circle>
+            <circle cx="130" cy="130" r="116.85" fill="none" stroke-width="1.5" stroke="#2A2A2F"></circle>
+            <circle cx="130" cy="130" r="129.6" fill="none" stroke-width="0.8" stroke="#232328"></circle>
+            <g fill="none" stroke="#000000" stroke-opacity=".55" stroke-width=".25"><circle cx="130" cy="130" r="117.6" fill="none" stroke-width="0.25" ></circle><circle cx="130" cy="130" r="129.2" fill="none" stroke-width="0.25" ></circle></g>
+            <g fill="none" stroke="#28282D" stroke-linecap="round">
+              <circle cx="130" cy="130" r="119.4" stroke-width="1.5" stroke-dasharray=".01 3.668" ></circle>
+              <circle cx="130" cy="130" r="122.1" stroke-width="1.62" stroke-dasharray=".01 3.661" ></circle>
+              <circle cx="130" cy="130" r="124.9" stroke-width="2.15" stroke-dasharray=".01 3.623" ></circle>
+              <circle cx="130" cy="130" r="127.6" stroke-width="1.3" stroke-dasharray=".01 3.585" ></circle>
+            </g>
+          </svg>
+          <div class="falloff">
+            <svg class="strobe" viewBox="0 0 260 260" aria-hidden="true">
+              <defs>
+                <mask id="strobeMetal{{t.cls}}" maskUnits="userSpaceOnUse" x="0" y="0" width="260" height="260">
+                  <circle cx="130" cy="130" r="116.85" fill="none" stroke-width="1.5" stroke="#FFFFFF"></circle>
+                  <circle cx="130" cy="130" r="129.6" fill="none" stroke-width="0.8" stroke="#FFFFFF" stroke-opacity=".7"></circle>
+                </mask>
+                <filter id="strobeGlint{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"></feGaussianBlur></filter>
+              </defs>
+              <!-- the band takes a little of the lamp's colour -->
+              <circle cx="130" cy="130" r="123.4" fill="none" stroke-width="11.6" stroke="#FFAA64" stroke-opacity=".07"></circle>
+              <!-- the lip and the outer edge: polished, so they light only on the line toward the lamp -->
+              <g mask="url(#strobeMetal{{t.cls}})">
+                <circle cx="130" cy="130" r="116.85" fill="none" stroke-width="1.5" stroke="#FFB27A" stroke-opacity=".18"></circle>
+                <path d="M130 130 L79.469 256.264 A136 136 0 0 1 5.941 185.725 Z" fill="#FFD2A6" filter="url(#strobeGlint{{t.cls}})"></path>
+                <path d="M130 130 L46.623 237.444 A136 136 0 0 1 26.106 217.762 Z" fill="#FFF0DC" filter="url(#strobeGlint{{t.cls}})"></path>
+              </g>
+              <!-- each dot's shadow, falling inward, away from the lamp -->
+              <g fill="none" stroke="#000000" stroke-opacity=".6" stroke-linecap="round">
+                <circle cx="130" cy="130" r="119.08" stroke-width="1.7" stroke-dasharray=".01 3.658" ></circle>
+                <circle cx="130" cy="130" r="121.78" stroke-width="1.82" stroke-dasharray=".01 3.651" ></circle>
+                <circle cx="130" cy="130" r="124.58" stroke-width="2.35" stroke-dasharray=".01 3.614" ></circle>
+                <circle cx="130" cy="130" r="127.28" stroke-width="1.5" stroke-dasharray=".01 3.576" ></circle>
+              </g>
+              <!-- each dot's edge toward the lamp -->
+              <g fill="none" stroke="#FFD6AE" stroke-linecap="round">
+                <circle cx="130" cy="130" r="119.66" stroke-width="1.5" stroke-dasharray=".01 3.676" ></circle>
+                <circle cx="130" cy="130" r="122.36" stroke-width="1.62" stroke-dasharray=".01 3.669" ></circle>
+                <circle cx="130" cy="130" r="125.16" stroke-width="2.15" stroke-dasharray=".01 3.631" ></circle>
+                <circle cx="130" cy="130" r="127.86" stroke-width="1.3" stroke-dasharray=".01 3.593" ></circle>
+              </g>
+              <!-- each dot's top, matte grey in warm light -->
+              <g fill="none" stroke="#B68868" stroke-linecap="round">
+                <circle cx="130" cy="130" r="119.36" stroke-width="1.5" stroke-dasharray=".01 3.666" ></circle>
+                <circle cx="130" cy="130" r="122.06" stroke-width="1.62" stroke-dasharray=".01 3.66" ></circle>
+                <circle cx="130" cy="130" r="124.86" stroke-width="2.15" stroke-dasharray=".01 3.622" ></circle>
+                <circle cx="130" cy="130" r="127.56" stroke-width="1.3" stroke-dasharray=".01 3.584" ></circle>
+              </g>
+            </svg>
+          </div>
+          <div class="record">
+            <svg class="grooves" viewBox="0 0 228 228" aria-hidden="true">
+              <defs>
+                <!-- where the grooves catch the lamp: every groove ring, stronger where the music is loud; the gaps and run-out are smooth, so they're left out -->
+                <mask id="grooveSheen{{t.cls}}" maskUnits="userSpaceOnUse" x="0" y="0" width="228" height="228">
+                  <g fill="none" stroke="#FFFFFF" stroke-width=".3">
+                    <circle cx="114" cy="114" r="107.6" stroke-opacity="0.5"></circle>
+                    <circle cx="114" cy="114" r="107.1" stroke-opacity="0.6"></circle>
+                    <circle cx="114" cy="114" r="106.6" stroke-opacity="0.7"></circle>
+                    <circle cx="114" cy="114" r="106.1" stroke-opacity="0.6"></circle>
+                    <circle cx="114" cy="114" r="105.6" stroke-opacity="0.6"></circle>
+                    <circle cx="114" cy="114" r="105.1" stroke-opacity="0.65"></circle>
+                    <circle cx="114" cy="114" r="104.6" stroke-opacity="0.59"></circle>
+                    <circle cx="114" cy="114" r="104.1" stroke-opacity="0.65"></circle>
+                    <circle cx="114" cy="114" r="103.6" stroke-opacity="0.5"></circle>
+                    <circle cx="114" cy="114" r="103.1" stroke-opacity="0.37"></circle>
+                    <circle cx="114" cy="114" r="102.6" stroke-opacity="0.37"></circle>
+                    <circle cx="114" cy="114" r="102.1" stroke-opacity="0.45"></circle>
+                    <circle cx="114" cy="114" r="101.6" stroke-opacity="0.57"></circle>
+                    <circle cx="114" cy="114" r="101.1" stroke-opacity="0.54"></circle>
+                    <circle cx="114" cy="114" r="100.6" stroke-opacity="0.53"></circle>
+                    <circle cx="114" cy="114" r="100.1" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="99.6" stroke-opacity="0.63"></circle>
+                    <circle cx="114" cy="114" r="99.1" stroke-opacity="0.61"></circle>
+                    <circle cx="114" cy="114" r="98.6" stroke-opacity="0.79"></circle>
+                    <circle cx="114" cy="114" r="98.1" stroke-opacity="0.73"></circle>
+                    <circle cx="114" cy="114" r="97.6" stroke-opacity="0.65"></circle>
+                    <circle cx="114" cy="114" r="97.1" stroke-opacity="0.5"></circle>
+                    <circle cx="114" cy="114" r="96.6" stroke-opacity="0.38"></circle>
+                    <circle cx="114" cy="114" r="95.1" stroke-opacity="0.38"></circle>
+                    <circle cx="114" cy="114" r="94.6" stroke-opacity="0.41"></circle>
+                    <circle cx="114" cy="114" r="94.1" stroke-opacity="0.53"></circle>
+                    <circle cx="114" cy="114" r="93.6" stroke-opacity="0.54"></circle>
+                    <circle cx="114" cy="114" r="93.1" stroke-opacity="0.67"></circle>
+                    <circle cx="114" cy="114" r="92.6" stroke-opacity="0.47"></circle>
+                    <circle cx="114" cy="114" r="92.1" stroke-opacity="0.42"></circle>
+                    <circle cx="114" cy="114" r="91.6" stroke-opacity="0.37"></circle>
+                    <circle cx="114" cy="114" r="91.1" stroke-opacity="0.45"></circle>
+                    <circle cx="114" cy="114" r="90.6" stroke-opacity="0.47"></circle>
+                    <circle cx="114" cy="114" r="90.1" stroke-opacity="0.48"></circle>
+                    <circle cx="114" cy="114" r="89.6" stroke-opacity="0.4"></circle>
+                    <circle cx="114" cy="114" r="89.1" stroke-opacity="0.45"></circle>
+                    <circle cx="114" cy="114" r="88.6" stroke-opacity="0.5"></circle>
+                    <circle cx="114" cy="114" r="88.1" stroke-opacity="0.57"></circle>
+                    <circle cx="114" cy="114" r="87.6" stroke-opacity="0.58"></circle>
+                    <circle cx="114" cy="114" r="87.1" stroke-opacity="0.62"></circle>
+                    <circle cx="114" cy="114" r="86.6" stroke-opacity="0.53"></circle>
+                    <circle cx="114" cy="114" r="86.1" stroke-opacity="0.44"></circle>
+                    <circle cx="114" cy="114" r="85.6" stroke-opacity="0.46"></circle>
+                    <circle cx="114" cy="114" r="85.1" stroke-opacity="0.45"></circle>
+                    <circle cx="114" cy="114" r="83.8" stroke-opacity="0.44"></circle>
+                    <circle cx="114" cy="114" r="83.3" stroke-opacity="0.64"></circle>
+                    <circle cx="114" cy="114" r="82.8" stroke-opacity="0.65"></circle>
+                    <circle cx="114" cy="114" r="82.3" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="81.8" stroke-opacity="0.38"></circle>
+                    <circle cx="114" cy="114" r="81.3" stroke-opacity="0.41"></circle>
+                    <circle cx="114" cy="114" r="80.8" stroke-opacity="0.64"></circle>
+                    <circle cx="114" cy="114" r="80.3" stroke-opacity="0.57"></circle>
+                    <circle cx="114" cy="114" r="79.8" stroke-opacity="0.48"></circle>
+                    <circle cx="114" cy="114" r="79.3" stroke-opacity="0.52"></circle>
+                    <circle cx="114" cy="114" r="78.8" stroke-opacity="0.6"></circle>
+                    <circle cx="114" cy="114" r="78.3" stroke-opacity="0.91"></circle>
+                    <circle cx="114" cy="114" r="77.8" stroke-opacity="0.84"></circle>
+                    <circle cx="114" cy="114" r="77.3" stroke-opacity="0.64"></circle>
+                    <circle cx="114" cy="114" r="76.8" stroke-opacity="0.64"></circle>
+                    <circle cx="114" cy="114" r="76.3" stroke-opacity="0.62"></circle>
+                    <circle cx="114" cy="114" r="75.8" stroke-opacity="0.61"></circle>
+                    <circle cx="114" cy="114" r="75.3" stroke-opacity="0.59"></circle>
+                    <circle cx="114" cy="114" r="74.8" stroke-opacity="0.4"></circle>
+                    <circle cx="114" cy="114" r="74.3" stroke-opacity="0.32"></circle>
+                    <circle cx="114" cy="114" r="73.15" stroke-opacity="0.34"></circle>
+                    <circle cx="114" cy="114" r="72.65" stroke-opacity="0.33"></circle>
+                    <circle cx="114" cy="114" r="72.15" stroke-opacity="0.34"></circle>
+                    <circle cx="114" cy="114" r="71.65" stroke-opacity="0.46"></circle>
+                    <circle cx="114" cy="114" r="71.15" stroke-opacity="0.56"></circle>
+                    <circle cx="114" cy="114" r="70.65" stroke-opacity="0.57"></circle>
+                    <circle cx="114" cy="114" r="70.15" stroke-opacity="0.43"></circle>
+                    <circle cx="114" cy="114" r="69.65" stroke-opacity="0.52"></circle>
+                    <circle cx="114" cy="114" r="69.15" stroke-opacity="0.55"></circle>
+                    <circle cx="114" cy="114" r="68.65" stroke-opacity="0.61"></circle>
+                    <circle cx="114" cy="114" r="68.15" stroke-opacity="0.66"></circle>
+                    <circle cx="114" cy="114" r="67.65" stroke-opacity="0.48"></circle>
+                    <circle cx="114" cy="114" r="67.15" stroke-opacity="0.4"></circle>
+                    <circle cx="114" cy="114" r="66.65" stroke-opacity="0.38"></circle>
+                    <circle cx="114" cy="114" r="66.15" stroke-opacity="0.42"></circle>
+                    <circle cx="114" cy="114" r="65.65" stroke-opacity="0.5"></circle>
+                    <circle cx="114" cy="114" r="65.15" stroke-opacity="0.4"></circle>
+                    <circle cx="114" cy="114" r="64.65" stroke-opacity="0.38"></circle>
+                    <circle cx="114" cy="114" r="64.15" stroke-opacity="0.36"></circle>
+                    <circle cx="114" cy="114" r="63.65" stroke-opacity="0.43"></circle>
+                    <circle cx="114" cy="114" r="63.15" stroke-opacity="0.47"></circle>
+                    <circle cx="114" cy="114" r="61.85" stroke-opacity="0.36"></circle>
+                    <circle cx="114" cy="114" r="61.35" stroke-opacity="0.47"></circle>
+                    <circle cx="114" cy="114" r="60.85" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="60.35" stroke-opacity="0.65"></circle>
+                    <circle cx="114" cy="114" r="59.85" stroke-opacity="0.55"></circle>
+                    <circle cx="114" cy="114" r="59.35" stroke-opacity="0.56"></circle>
+                    <circle cx="114" cy="114" r="58.85" stroke-opacity="0.67"></circle>
+                    <circle cx="114" cy="114" r="58.35" stroke-opacity="0.64"></circle>
+                    <circle cx="114" cy="114" r="57.85" stroke-opacity="0.73"></circle>
+                    <circle cx="114" cy="114" r="57.35" stroke-opacity="0.59"></circle>
+                    <circle cx="114" cy="114" r="56.85" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="56.35" stroke-opacity="0.43"></circle>
+                    <circle cx="114" cy="114" r="55.85" stroke-opacity="0.45"></circle>
+                    <circle cx="114" cy="114" r="55.35" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="54.85" stroke-opacity="0.57"></circle>
+                    <circle cx="114" cy="114" r="54.35" stroke-opacity="0.49"></circle>
+                    <circle cx="114" cy="114" r="53.85" stroke-opacity="0.42"></circle>
+                    <circle cx="114" cy="114" r="53.35" stroke-opacity="0.39"></circle>
+                    <circle cx="114" cy="114" r="52.85" stroke-opacity="0.44"></circle>
+                    <circle cx="114" cy="114" r="52.35" stroke-opacity="0.48"></circle>
+                    <circle cx="114" cy="114" r="51.85" stroke-opacity="0.78"></circle>
+                    <circle cx="114" cy="114" r="51.35" stroke-opacity="0.8"></circle>
+                    <circle cx="114" cy="114" r="50.85" stroke-opacity="0.54"></circle>
+                    <circle cx="114" cy="114" r="50.35" stroke-opacity="0.48"></circle>
+                    <path d="M9.04 75.8 C14.07 62.07 21.82 49.35 31.71 38.6 C41.6 27.85 53.63 19.07 66.87 12.93 C80.11 6.79 94.57 3.28 109.14 2.68 C123.71 2.07 138.4 4.36 152.08 9.37 C165.77 14.39 178.44 22.12 189.16 31.98 C199.88 41.84 208.62 53.82 214.75 67.02 C220.87 80.22 224.36 94.63 224.96 109.16 C225.57 123.68 223.28 138.32 218.29 151.96 C213.29 165.6 205.59 178.23 195.76 188.92 C185.93 199.6 173.98 208.32 160.83 214.42 C147.67 220.52 133.31 224 118.83 224.6 C104.35 225.21 89.76 222.93 76.17 217.95 C62.57 212.97 49.97 205.29 39.33 195.49 C28.68 185.69 19.99 173.79 13.91 160.67 C7.82 147.56 4.36 133.25 3.76 118.81 C3.15 104.38 5.42 89.84 10.39 76.29 C15.35 62.74 23.01 50.18 32.77 39.57 C42.54 28.96 54.41 20.3 67.48 14.23 C80.55 8.17 94.82 4.71 109.2 4.11 C123.59 3.52 138.08 5.78 151.59 10.73 C165.1 15.68 177.61 23.31 188.19 33.04 C198.76 42.77 207.4 54.6 213.44 67.63 C219.48 80.66 222.93 94.88 223.53 109.22 C224.12 123.56 221.87 138 216.93 151.46 C212 164.93 204.4 177.4 194.7 187.94 C184.99 198.49 173.2 207.09 160.22 213.11 C147.23 219.14 133.06 222.57 118.77 223.17 C104.48 223.76 90.08 221.51 76.66 216.6 C63.24 211.68 50.81 204.1 40.3 194.43 C29.79 184.76 21.22 173.01 15.21 160.07 C9.21 147.12 5.79 132.99 5.19 118.75 C4.6 104.51 6.84 90.16 11.74 76.78 C16.64 63.41 24.2 51.02 33.84 40.54 C43.47 30.07 55.19 21.52 68.09 15.54 C80.99 9.56 95.07 6.14 109.27 5.55 C123.46 4.96 137.76 7.2 151.1 12.08 C164.43 16.96 176.78 24.5 187.21 34.1 C197.65 43.71 206.17 55.38 212.14 68.24 C218.1 81.1 221.5 95.13 222.09 109.28 C222.67 123.43 220.45 137.69 215.58 150.97" stroke-opacity=".55"></path>
+                    <path d="M160.51 130.93 C158.25 137 154.78 142.61 150.38 147.34 C145.98 152.06 140.64 155.9 134.79 158.58 C128.93 161.25 122.55 162.75 116.14 162.98 C109.72 163.21 103.28 162.16 97.29 159.92 C91.29 157.69 85.76 154.26 81.09 149.91 C76.42 145.57 72.63 140.3 69.99 134.52 C67.36 128.74 65.87 122.44 65.65 116.11 C65.42 109.78 66.46 103.42 68.67 97.5 C70.88 91.59 74.26 86.12 78.55 81.52 C82.84 76.91 88.04 73.17 93.75 70.57 C99.45 67.96 105.67 66.5 111.92 66.28 C118.17 66.06 124.45 67.08 130.28 69.26 C136.12 71.44 141.51 74.78 146.06 79.01 C150.6 83.25 154.3 88.38 156.86 94.01 C159.43 99.65 160.88 105.78 161.09 111.94 C161.31 118.11 160.3 124.31 158.15 130.07 C155.99 135.83 152.7 141.15 148.52 145.63 C144.34 150.12 139.28 153.76 133.72 156.29 C128.16 158.83 122.11 160.25 116.03 160.46 C109.94 160.68 103.83 159.68 98.15 157.55 C92.46 155.43 87.22 152.18 82.79 148.06 C78.37 143.93 74.78 138.94 72.28 133.46 C69.78 127.97 68.38 122 68.17 116 C67.96 110 68.94 103.97 71.04 98.36 C73.13 92.76 76.34 87.58 80.41 83.22 C84.48 78.86 89.4 75.31 94.81 72.85 C100.22 70.38 106.11 69 112.03 68.8 C117.95 68.59 123.89 69.56 129.42 71.63 C134.95 73.7 140.06 76.86 144.36 80.87 C148.66 84.88 152.15 89.74 154.58 95.08 C157.01 100.41 158.37 106.22 158.58 112.05 C158.78 117.89 157.82 123.76 155.78 129.21 C153.74 134.66 150.62 139.69 146.66 143.93 C142.71 148.17 137.92 151.61 132.66 154.01 C127.4 156.4 121.67 157.75 115.92 157.95 C110.16 158.14 104.38 157.2 99.01 155.19 C93.64 153.18 88.67 150.1 84.5 146.2 C80.32 142.3 76.92 137.57 74.56 132.39 C72.2 127.21 70.88 121.56 70.68 115.89 C70.49 110.22 71.42 104.52 73.41 99.22" stroke-opacity=".55"></path>
+                    <circle cx="114" cy="114" r="43.2" stroke-opacity=".55"></circle>
+                  </g>
+                </mask>
+                <filter id="streakCore{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"></feGaussianBlur></filter>
+                <filter id="streakHalo{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"></feGaussianBlur></filter>
+                <radialGradient id="streakFall{{t.cls}}" gradientUnits="userSpaceOnUse" cx="114" cy="114" r="114">
+                  <stop offset=".45" stop-color="#FFB27A" stop-opacity=".55"></stop><stop offset="1" stop-color="#FFC08C"></stop>
+                </radialGradient>
+              </defs>
+              <!-- the grooves themselves, barely there away from the light -->
+              <g fill="none" stroke="#FFFFFF" stroke-width=".22">
+                <circle cx="114" cy="114" r="107.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="107.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="106.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="106.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="105.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="105.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="104.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="104.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="103.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="103.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="102.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="102.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="101.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="101.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="100.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="100.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="99.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="99.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="98.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="98.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="97.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="97.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="96.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="95.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="94.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="94.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="93.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="93.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="92.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="92.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="91.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="91.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="90.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="90.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="89.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="89.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="88.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="88.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="87.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="87.1" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="86.6" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="86.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="85.6" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="85.1" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="83.8" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="83.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="82.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="82.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="81.8" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="81.3" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="80.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="80.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="79.8" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="79.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="78.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="78.3" stroke-opacity="0.03"></circle>
+                <circle cx="114" cy="114" r="77.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="77.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="76.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="76.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="75.8" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="75.3" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="74.8" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="74.3" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="73.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="72.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="72.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="71.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="71.15" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="70.65" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="70.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="69.65" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="69.15" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="68.65" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="68.15" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="67.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="67.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="66.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="66.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="65.65" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="65.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="64.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="64.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="63.65" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="63.15" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="61.85" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="61.35" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="60.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="60.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="59.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="59.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="58.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="58.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="57.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="57.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="56.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="56.35" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="55.85" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="55.35" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="54.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="54.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="53.85" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="53.35" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="52.85" stroke-opacity="0.01"></circle>
+                <circle cx="114" cy="114" r="52.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="51.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="51.35" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="50.85" stroke-opacity="0.02"></circle>
+                <circle cx="114" cy="114" r="50.35" stroke-opacity="0.01"></circle>
+              </g>
+              <!-- the smooth gaps between tracks: a darker band with a hairline where the grooves start again -->
+              <g fill="none">
+                <circle cx="114" cy="114" r="95.65" stroke="#000000" stroke-opacity=".4" stroke-width="1"></circle>
+                <circle cx="114" cy="114" r="96.15" stroke="#FFFFFF" stroke-opacity=".045" stroke-width=".2"></circle>
+                <circle cx="114" cy="114" r="84.34" stroke="#000000" stroke-opacity=".4" stroke-width="1"></circle>
+                <circle cx="114" cy="114" r="84.84" stroke="#FFFFFF" stroke-opacity=".045" stroke-width=".2"></circle>
+                <circle cx="114" cy="114" r="73.69" stroke="#000000" stroke-opacity=".4" stroke-width="1"></circle>
+                <circle cx="114" cy="114" r="74.19" stroke="#FFFFFF" stroke-opacity=".045" stroke-width=".2"></circle>
+                <circle cx="114" cy="114" r="62.39" stroke="#000000" stroke-opacity=".4" stroke-width="1"></circle>
+                <circle cx="114" cy="114" r="62.89" stroke="#FFFFFF" stroke-opacity=".045" stroke-width=".2"></circle>
+              </g>
+              <!-- the lead-in's wide turns at the rim, the lead-out spiral and the locked groove in the run-out -->
+              <g fill="none" stroke="#FFFFFF" stroke-opacity=".05" stroke-width=".25">
+                <path d="M9.04 75.8 C14.07 62.07 21.82 49.35 31.71 38.6 C41.6 27.85 53.63 19.07 66.87 12.93 C80.11 6.79 94.57 3.28 109.14 2.68 C123.71 2.07 138.4 4.36 152.08 9.37 C165.77 14.39 178.44 22.12 189.16 31.98 C199.88 41.84 208.62 53.82 214.75 67.02 C220.87 80.22 224.36 94.63 224.96 109.16 C225.57 123.68 223.28 138.32 218.29 151.96 C213.29 165.6 205.59 178.23 195.76 188.92 C185.93 199.6 173.98 208.32 160.83 214.42 C147.67 220.52 133.31 224 118.83 224.6 C104.35 225.21 89.76 222.93 76.17 217.95 C62.57 212.97 49.97 205.29 39.33 195.49 C28.68 185.69 19.99 173.79 13.91 160.67 C7.82 147.56 4.36 133.25 3.76 118.81 C3.15 104.38 5.42 89.84 10.39 76.29 C15.35 62.74 23.01 50.18 32.77 39.57 C42.54 28.96 54.41 20.3 67.48 14.23 C80.55 8.17 94.82 4.71 109.2 4.11 C123.59 3.52 138.08 5.78 151.59 10.73 C165.1 15.68 177.61 23.31 188.19 33.04 C198.76 42.77 207.4 54.6 213.44 67.63 C219.48 80.66 222.93 94.88 223.53 109.22 C224.12 123.56 221.87 138 216.93 151.46 C212 164.93 204.4 177.4 194.7 187.94 C184.99 198.49 173.2 207.09 160.22 213.11 C147.23 219.14 133.06 222.57 118.77 223.17 C104.48 223.76 90.08 221.51 76.66 216.6 C63.24 211.68 50.81 204.1 40.3 194.43 C29.79 184.76 21.22 173.01 15.21 160.07 C9.21 147.12 5.79 132.99 5.19 118.75 C4.6 104.51 6.84 90.16 11.74 76.78 C16.64 63.41 24.2 51.02 33.84 40.54 C43.47 30.07 55.19 21.52 68.09 15.54 C80.99 9.56 95.07 6.14 109.27 5.55 C123.46 4.96 137.76 7.2 151.1 12.08 C164.43 16.96 176.78 24.5 187.21 34.1 C197.65 43.71 206.17 55.38 212.14 68.24 C218.1 81.1 221.5 95.13 222.09 109.28 C222.67 123.43 220.45 137.69 215.58 150.97"></path><path d="M160.51 130.93 C158.25 137 154.78 142.61 150.38 147.34 C145.98 152.06 140.64 155.9 134.79 158.58 C128.93 161.25 122.55 162.75 116.14 162.98 C109.72 163.21 103.28 162.16 97.29 159.92 C91.29 157.69 85.76 154.26 81.09 149.91 C76.42 145.57 72.63 140.3 69.99 134.52 C67.36 128.74 65.87 122.44 65.65 116.11 C65.42 109.78 66.46 103.42 68.67 97.5 C70.88 91.59 74.26 86.12 78.55 81.52 C82.84 76.91 88.04 73.17 93.75 70.57 C99.45 67.96 105.67 66.5 111.92 66.28 C118.17 66.06 124.45 67.08 130.28 69.26 C136.12 71.44 141.51 74.78 146.06 79.01 C150.6 83.25 154.3 88.38 156.86 94.01 C159.43 99.65 160.88 105.78 161.09 111.94 C161.31 118.11 160.3 124.31 158.15 130.07 C155.99 135.83 152.7 141.15 148.52 145.63 C144.34 150.12 139.28 153.76 133.72 156.29 C128.16 158.83 122.11 160.25 116.03 160.46 C109.94 160.68 103.83 159.68 98.15 157.55 C92.46 155.43 87.22 152.18 82.79 148.06 C78.37 143.93 74.78 138.94 72.28 133.46 C69.78 127.97 68.38 122 68.17 116 C67.96 110 68.94 103.97 71.04 98.36 C73.13 92.76 76.34 87.58 80.41 83.22 C84.48 78.86 89.4 75.31 94.81 72.85 C100.22 70.38 106.11 69 112.03 68.8 C117.95 68.59 123.89 69.56 129.42 71.63 C134.95 73.7 140.06 76.86 144.36 80.87 C148.66 84.88 152.15 89.74 154.58 95.08 C157.01 100.41 158.37 106.22 158.58 112.05 C158.78 117.89 157.82 123.76 155.78 129.21 C153.74 134.66 150.62 139.69 146.66 143.93 C142.71 148.17 137.92 151.61 132.66 154.01 C127.4 156.4 121.67 157.75 115.92 157.95 C110.16 158.14 104.38 157.2 99.01 155.19 C93.64 153.18 88.67 150.1 84.5 146.2 C80.32 142.3 76.92 137.57 74.56 132.39 C72.2 127.21 70.88 121.56 70.68 115.89 C70.49 110.22 71.42 104.52 73.41 99.22"></path><circle cx="114" cy="114" r="43.2"></circle>
+              </g>
+              <!-- the lamp's streak: a narrow wedge on the line to the lamp, brightest toward it, and a faint one opposite -->
+              <g mask="url(#grooveSheen{{t.cls}})">
+                <path d="M114 114 L58.95 218.37 A118 118 0 0 1 12 173.34 Z" fill="url(#streakFall{{t.cls}})" fill-opacity=".3" filter="url(#streakHalo{{t.cls}})"></path>
+                <path d="M114 114 L37.66 203.98 A118 118 0 0 1 27.26 194.01 Z" fill="url(#streakFall{{t.cls}})" fill-opacity=".95" filter="url(#streakCore{{t.cls}})"></path>
+                <path d="M114 114 L172.66 11.62 A118 118 0 0 1 213.86 51.14 Z" fill="#FFB27A" fill-opacity=".1" filter="url(#streakHalo{{t.cls}})"></path>
+                <path d="M114 114 L189.55 23.36 A118 118 0 0 1 201.43 34.75 Z" fill="#FFB27A" fill-opacity=".3" filter="url(#streakCore{{t.cls}})"></path>
+              </g>
+            </svg>
+            <svg class="labelArt" viewBox="0 0 228 228" aria-hidden="true">
+              <defs>
+                <radialGradient id="paper{{t.cls}}" gradientUnits="userSpaceOnUse" cx="93.23" cy="135.65" r="80">
+                  <stop offset="0" stop-color="#26204F"></stop><stop offset=".45" stop-color="#14112D"></stop><stop offset="1" stop-color="#08071A"></stop>
+                </radialGradient>
+                <radialGradient id="paperWarm{{t.cls}}" gradientUnits="userSpaceOnUse" cx="86.31" cy="142.86" r="46">
+                  <stop offset="0" stop-color="#FFAA70" stop-opacity=".09"></stop><stop offset="1" stop-color="#FFAA70" stop-opacity="0"></stop>
+                </radialGradient>
+                <clipPath id="labelClip{{t.cls}}"><circle cx="114" cy="114" r="40"></circle></clipPath>
+                <filter id="paperLight{{t.cls}}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="3" seed="7"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 .85  0 0 0 0 .82  0 0 0 0 1  1.4 0 0 0 -.78"></feColorMatrix></filter>
+                <filter id="paperDark{{t.cls}}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.7" numOctaves="2" seed="19"></feTurbulence><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.3 0 0 0 .72"></feColorMatrix></filter>
+                <!-- toward the lamp (s 0) and away from it (s 1) -->
+                <linearGradient id="nearLit{{t.cls}}" gradientUnits="userSpaceOnUse" x1="82.15" y1="147.19" x2="145.85" y2="80.81"><stop offset="0" stop-color="#F2B488" stop-opacity=".32"></stop><stop offset=".42" stop-color="#F2B488" stop-opacity="0"></stop></linearGradient>
+                <linearGradient id="farLit{{t.cls}}" gradientUnits="userSpaceOnUse" x1="82.15" y1="147.19" x2="145.85" y2="80.81"><stop offset=".58" stop-color="#F2B488" stop-opacity="0"></stop><stop offset="1" stop-color="#F2B488" stop-opacity=".22"></stop></linearGradient>
+              </defs>
+              <!-- the paper, its grain, and the lamp's warmth on the near side -->
+              <circle cx="114" cy="114" r="40" fill="url(#paper{{t.cls}})"></circle>
+              <g clip-path="url(#labelClip{{t.cls}})">
+                <rect x="74" y="74" width="80" height="80" filter="url(#paperDark{{t.cls}})" opacity=".22"></rect>
+                <rect x="74" y="74" width="80" height="80" filter="url(#paperLight{{t.cls}})" opacity=".09"></rect>
+                <circle cx="114" cy="114" r="40" fill="url(#paperWarm{{t.cls}})"></circle>
+                <!-- the ring the mould presses into the paper: a shallow groove, so its inner wall faces the lamp on the near side and its outer wall on the far side -->
+                <circle cx="114" cy="114" r="33.5" fill="none" stroke="#000000" stroke-opacity=".28" stroke-width=".4"></circle>
+                <circle cx="114" cy="114" r="33.1" fill="none" stroke="url(#nearLit{{t.cls}})" stroke-width=".3" opacity=".45"></circle>
+                <circle cx="114" cy="114" r="33.9" fill="none" stroke="url(#farLit{{t.cls}})" stroke-width=".25" opacity=".45"></circle>
+                <!-- spindle marks round the hole -->
+                <g fill="none" stroke="#CFC8F0" stroke-linecap="round">
+                  <path d="M119.07 112.15 L119.69 112.15 L120.19 112.22 L120.67 112.34 L121.12 112.49 L121.55 112.67 L121.97 112.88 L122.37 113.12 L122.76 113.39 L123.13 113.68 L123.49 114 L123.83 114.34 L124.15 114.71 L124.46 115.1 L124.74 115.51 L125 115.94 L125.25 116.39" stroke-opacity="0.08" stroke-width="0.26"></path>
+                  <path d="M119.51 114.97 L119.83 115.15 L120.07 115.32 L120.29 115.5 L120.49 115.68 L120.68 115.87 L120.86 116.06 L121.03 116.27 L121.18 116.47 L121.33 116.69 L121.47 116.9 L121.6 117.13 L121.72 117.36 L121.83 117.59 L121.94 117.83 L122.03 118.07 L122.12 118.32" stroke-opacity="0.06" stroke-width="0.22"></path>
+                  <path d="M116.81 118.49 L117.38 119.08 L117.9 119.51 L118.41 119.88 L118.93 120.2 L119.45 120.47 L119.99 120.71 L120.53 120.91 L121.08 121.08 L121.64 121.22 L122.21 121.33 L122.78 121.4 L123.36 121.44 L123.94 121.46 L124.52 121.44 L125.11 121.39 L125.7 121.31" stroke-opacity="0.07" stroke-width="0.24"></path>
+                  <path d="M113.49 119.78 L113.38 120.03 L113.26 120.23 L113.14 120.42 L113.02 120.59 L112.89 120.75 L112.75 120.9 L112.61 121.05 L112.47 121.19 L112.33 121.33 L112.18 121.46 L112.02 121.58 L111.86 121.7 L111.7 121.82 L111.54 121.93 L111.37 122.03 L111.2 122.13" stroke-opacity="0.05" stroke-width="0.2"></path>
+                  <path d="M109.32 116.7 L108.61 116.82 L108 116.83 L107.43 116.77 L106.87 116.67 L106.32 116.51 L105.79 116.31 L105.28 116.07 L104.78 115.79 L104.3 115.47 L103.83 115.11 L103.39 114.72 L102.97 114.29 L102.57 113.83 L102.19 113.33 L101.84 112.8 L101.52 112.25" stroke-opacity="0.06" stroke-width="0.26"></path>
+                  <path d="M109.02 111.68 L108.55 111.59 L108.16 111.55 L107.79 111.54 L107.44 111.55 L107.09 111.57 L106.75 111.61 L106.42 111.67 L106.1 111.73 L105.78 111.82 L105.47 111.91 L105.16 112.02 L104.85 112.14 L104.55 112.27 L104.25 112.41 L103.96 112.57 L103.68 112.73" stroke-opacity="0.07" stroke-width="0.22"></path>
+                  <path d="M110.71 108.74 L110.41 107.93 L110.22 107.25 L110.09 106.6 L110 105.97 L109.95 105.35 L109.93 104.75 L109.94 104.15 L109.99 103.55 L110.06 102.96 L110.17 102.38 L110.3 101.8 L110.46 101.23 L110.65 100.67 L110.86 100.12 L111.1 99.57 L111.36 99.03" stroke-opacity="0.04" stroke-width="0.2"></path>
+                  <path d="M116.7 109.32 L116.83 108.7 L116.87 108.18 L116.87 107.68 L116.82 107.19 L116.74 106.72 L116.63 106.25 L116.49 105.8 L116.32 105.35 L116.12 104.92 L115.89 104.49 L115.64 104.08 L115.36 103.68 L115.06 103.29 L114.73 102.91 L114.37 102.55 L114 102.2" stroke-opacity="0.06" stroke-width="0.24"></path>
+                  <path d="M119.83 109.44 L120.1 109.36 L120.33 109.31 L120.55 109.28 L120.77 109.26 L120.98 109.25 L121.19 109.24 L121.39 109.25 L121.59 109.26 L121.79 109.27 L121.99 109.29 L122.19 109.32 L122.39 109.35 L122.59 109.39 L122.78 109.43 L122.97 109.48 L123.17 109.53" stroke-opacity="0.05" stroke-width="0.2"></path>
+                </g>
+              </g>
+              <!-- the label's edge, flush with the vinyl -->
+              <circle cx="114" cy="114" r="40" fill="none" stroke="#000000" stroke-opacity=".5" stroke-width=".35"></circle>
+            </svg>
+          </div>
+        </div>
+        <svg class="arm" viewBox="0 0 360 360" aria-hidden="true">
+          <defs>
+            <!-- the strobe lamp sits low at the lower left, so shadows fall long toward the upper right -->
+            <filter id="armSh{{t.cls}}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+              <feGaussianBlur in="SourceAlpha" stdDeviation="2.4"></feGaussianBlur><feOffset dx="6" dy="-5" result="far"></feOffset>
+              <feFlood flood-color="#000000" flood-opacity=".72"></feFlood><feComposite in2="far" operator="in" result="s1"></feComposite>
+              <feGaussianBlur in="SourceAlpha" stdDeviation=".9"></feGaussianBlur><feOffset dx="1.6" dy="-1.2" result="near"></feOffset>
+              <feFlood flood-color="#000000" flood-opacity=".6"></feFlood><feComposite in2="near" operator="in" result="s2"></feComposite>
+              <feMerge><feMergeNode in="s1"></feMergeNode><feMergeNode in="s2"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+            </filter>
+            <filter id="baseSh{{t.cls}}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+              <feGaussianBlur in="SourceAlpha" stdDeviation="1.6"></feGaussianBlur><feOffset dx="2.4" dy="-1.8" result="o"></feOffset>
+              <feFlood flood-color="#000000" flood-opacity=".7"></feFlood><feComposite in2="o" operator="in" result="s"></feComposite>
+              <feMerge><feMergeNode in="s"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+            </filter>
+            <!-- metal across a part's width: the lamp's side (local -x) catches a warm specular band, the far side a faint cool rim from the LED -->
+            <linearGradient id="tubeX{{t.cls}}" gradientUnits="userSpaceOnUse" x1="-2.6" y1="0" x2="2.6" y2="0">
+              <stop offset="0" stop-color="#4A3426"></stop><stop offset=".12" stop-color="#C38A60"></stop><stop offset=".21" stop-color="#F2C29A"></stop>
+              <stop offset=".31" stop-color="#8A6046"></stop><stop offset=".5" stop-color="#2E2B2A"></stop><stop offset=".74" stop-color="#131315"></stop>
+              <stop offset=".9" stop-color="#1D1D26"></stop><stop offset="1" stop-color="#3A3852"></stop>
+            </linearGradient>
+            <linearGradient id="collarX{{t.cls}}" href="#tubeX{{t.cls}}" x1="-3.5" x2="3.5"></linearGradient>
+            <linearGradient id="stubX{{t.cls}}" href="#tubeX{{t.cls}}" x1="-1.8" x2="1.8"></linearGradient>
+            <linearGradient id="cwX{{t.cls}}" gradientUnits="userSpaceOnUse" x1="-7.6" y1="0" x2="7.6" y2="0">
+              <stop offset="0" stop-color="#3E2C22"></stop><stop offset=".07" stop-color="#B07E5A"></stop><stop offset=".14" stop-color="#E4B088"></stop>
+              <stop offset=".24" stop-color="#6E5040"></stop><stop offset=".45" stop-color="#2A2827"></stop><stop offset=".75" stop-color="#121214"></stop>
+              <stop offset=".93" stop-color="#1C1C25"></stop><stop offset="1" stop-color="#34324A"></stop>
+            </linearGradient>
+            <linearGradient id="yokeX{{t.cls}}" href="#cwX{{t.cls}}" x1="-9" x2="9"></linearGradient>
+            <linearGradient id="shellX{{t.cls}}" href="#cwX{{t.cls}}" x1="-6.6" x2="6.6"></linearGradient>
+            <filter id="leverSh{{t.cls}}" x="-60%" y="-40%" width="220%" height="180%"><feGaussianBlur stdDeviation=".6"></feGaussianBlur></filter>
+            <linearGradient id="shaftY{{t.cls}}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#000000" stop-opacity=".5"></stop><stop offset=".55" stop-color="#000000" stop-opacity=".24"></stop>
+              <stop offset="1" stop-color="#000000" stop-opacity="0"></stop>
+            </linearGradient>
+            <!-- the cue lever: a round rod, lit across its width like the tonearm, and a round cap on its end -->
+            <linearGradient id="rodX{{t.cls}}" href="#tubeX{{t.cls}}" x1="-.5" x2=".5"></linearGradient>
+            <linearGradient id="capX{{t.cls}}" href="#tubeX{{t.cls}}" x1="-1.3" x2="1.3"></linearGradient>
+            <linearGradient id="capBackY{{t.cls}}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#000000" stop-opacity=".55"></stop><stop offset=".6" stop-color="#000000" stop-opacity="0"></stop>
+            </linearGradient>
+            <!-- the cap's end face is tipped toward the lamp, so it is the brightest part, lit from its lower left -->
+            <linearGradient id="faceL{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#B8875F"></stop><stop offset=".35" stop-color="#6E5040"></stop><stop offset=".75" stop-color="#2E2826"></stop><stop offset="1" stop-color="#1E1C1E"></stop>
+            </linearGradient>
+            <linearGradient id="faceRim{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#F0C098"></stop><stop offset=".3" stop-color="#8A6448"></stop><stop offset=".7" stop-color="#2A2624"></stop><stop offset="1" stop-color="#3A3852"></stop>
+            </linearGradient>
+            <!-- the cue housing: a plain satin-black block -->
+            <linearGradient id="cueTop{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#27231F"></stop><stop offset=".5" stop-color="#1A1A1C"></stop><stop offset="1" stop-color="#141416"></stop>
+            </linearGradient>
+            <!-- the lamp's light falls off along the arm: the pivot end, furthest from it, darkest -->
+            <linearGradient id="fall{{t.cls}}" gradientUnits="userSpaceOnUse" x1="0" y1="-40" x2="0" y2="172">
+              <stop offset="0" stop-color="#09090B" stop-opacity=".66"></stop><stop offset=".45" stop-color="#09090B" stop-opacity=".34"></stop><stop offset="1" stop-color="#09090B" stop-opacity="0"></stop>
+            </linearGradient>
+            <linearGradient id="spec{{t.cls}}" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="0" y2="166">
+              <stop offset="0" stop-color="#FFD8B2" stop-opacity=".12"></stop><stop offset=".6" stop-color="#FFD8B2" stop-opacity=".5"></stop><stop offset="1" stop-color="#FFE2C4" stop-opacity=".95"></stop>
+            </linearGradient>
+            <radialGradient id="cap{{t.cls}}" cx=".3" cy=".72" r=".85">
+              <stop offset="0" stop-color="#E8B48C"></stop><stop offset=".28" stop-color="#7A5A44"></stop><stop offset=".6" stop-color="#242222"></stop><stop offset="1" stop-color="#111113"></stop>
+            </radialGradient>
+            <radialGradient id="housing{{t.cls}}" cx=".3" cy=".72" r=".8">
+              <stop offset="0" stop-color="#9C7254"></stop><stop offset=".35" stop-color="#3A3330"></stop><stop offset=".75" stop-color="#19191B"></stop><stop offset="1" stop-color="#101012"></stop>
+            </radialGradient>
+            <radialGradient id="board{{t.cls}}" cx=".34" cy=".68" r=".75">
+              <stop offset="0" stop-color="#2C2724"></stop><stop offset=".55" stop-color="#18181A"></stop><stop offset="1" stop-color="#111113"></stop>
+            </radialGradient>
+            <linearGradient id="boardRim{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#B07C58"></stop><stop offset=".45" stop-color="#3A302A"></stop><stop offset="1" stop-color="#1A1A1C"></stop>
+            </linearGradient>
+            <!-- the spindle: polished steel, a rounded chamfer round a flat top, lit from the lamp at the lower left -->
+            <!-- the strobe lamp's housing: an upright round tower whose window faces the platter -->
+            <filter id="towerAO{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.3"></feGaussianBlur></filter>
+            <filter id="lensBloom{{t.cls}}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3.2"></feGaussianBlur></filter>
+            <filter id="lensGlow{{t.cls}}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation=".8"></feGaussianBlur></filter>
+            <radialGradient id="towerTop{{t.cls}}" cx=".42" cy=".58" r=".6">
+              <stop offset="0" stop-color="#1D1D21"></stop><stop offset=".7" stop-color="#151518"></stop><stop offset="1" stop-color="#0E0E10"></stop>
+            </radialGradient>
+            <linearGradient id="towerRim{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#121214"></stop><stop offset=".45" stop-color="#232327"></stop><stop offset=".8" stop-color="#4E3828"></stop><stop offset="1" stop-color="#7A5640"></stop>
+            </linearGradient>
+            <filter id="spinSh{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.1"></feGaussianBlur></filter>
+            <filter id="spinContact{{t.cls}}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".45"></feGaussianBlur></filter>
+            <linearGradient id="spinCham{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#F6CDA6"></stop><stop offset=".15" stop-color="#C98F64"></stop><stop offset=".33" stop-color="#5A4232"></stop>
+              <stop offset=".55" stop-color="#1C1A1B"></stop><stop offset=".82" stop-color="#121214"></stop><stop offset="1" stop-color="#34324A"></stop>
+            </linearGradient>
+            <linearGradient id="spinTop{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#4E3D32"></stop><stop offset=".45" stop-color="#242021"></stop><stop offset="1" stop-color="#141416"></stop>
+            </linearGradient>
+            <linearGradient id="spinTopRim{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#F0C098"></stop><stop offset=".3" stop-color="#7A5840"></stop><stop offset=".65" stop-color="#0C0C0E"></stop><stop offset="1" stop-color="#2E2C42"></stop>
+            </linearGradient>
+            <!-- the front controls: behind the lamp's window, so lit only by what bounces off the plinth it lights, up and to their right -->
+            <linearGradient id="ctlTop{{t.cls}}" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#121214"></stop><stop offset=".6" stop-color="#18181B"></stop><stop offset="1" stop-color="#211E1E"></stop>
+            </linearGradient>
+          </defs>
+
+          <!-- the spindle through the label: its long shadow up and to the right, the dark ring where it goes through the hole, then the
+               chamfer, catching the lamp at its lower left, round a darker polished top, and the lamp's glint on the chamfer -->
+          <g>
+            <path d="M182.88 183.46 L188.88 178.46 A4.5 4.5 0 0 0 183.12 171.54 L177.12 176.54 A4.5 4.5 0 0 0 182.88 183.46 Z" fill="#000000" fill-opacity=".72" filter="url(#spinSh{{t.cls}})"></path>
+            <circle cx="180.7" cy="179.4" r="4.9" fill="#000000" fill-opacity=".85" filter="url(#spinContact{{t.cls}})"></circle>
+            <circle cx="180" cy="180" r="4.85" fill="#050506"></circle>
+            <circle cx="180" cy="180" r="4.5" fill="url(#spinCham{{t.cls}})"></circle>
+            <circle cx="180" cy="180" r="2.95" fill="url(#spinTop{{t.cls}})" stroke="url(#spinTopRim{{t.cls}})" stroke-width=".3"></circle>
+            <circle cx="180" cy="180" r="4.5" fill="none" stroke="#000000" stroke-opacity=".5" stroke-width=".22"></circle>
+            <path d="M178.666 183.665 A3 3 0 0 1 176.335 181.334 A8 8 0 0 0 178.666 183.665 Z" fill="#FFC9A0" fill-opacity=".55" filter="url(#spinContact{{t.cls}})"></path>
+            <path d="M178.666 183.665 A3 3 0 0 1 176.335 181.334 A8 8 0 0 0 178.666 183.665 Z" fill="#FFE8D0" fill-opacity=".9"></path>
+          </g>
+
+          <!-- the arm board, the arm rest and the cue lift: they sit on the plinth -->
+          <g filter="url(#baseSh{{t.cls}})">
+            <circle cx="314" cy="62" r="19" fill="url(#board{{t.cls}})" stroke="url(#boardRim{{t.cls}})" stroke-width=".9"></circle>
+            <circle cx="314" cy="62" r="15.6" fill="none" stroke="#08080A" stroke-opacity=".7" stroke-width=".7"></circle>
+            <circle cx="314" cy="62" r="16.1" fill="none" stroke="#FFBE8C" stroke-opacity=".1" stroke-width=".4"></circle>
+            <circle cx="314" cy="62" r="10.8" fill="url(#housing{{t.cls}})" stroke="#07070A" stroke-opacity=".8" stroke-width=".5"></circle>
+            <!-- anti-skate dial -->
+            <circle cx="306.4" cy="49.4" r="3.6" fill="url(#cap{{t.cls}})"></circle>
+            <circle cx="306.4" cy="49.4" r="3.6" fill="none" stroke="#0A0A0C" stroke-width=".5" stroke-dasharray=".45 .45"></circle>
+            <line x1="306.4" y1="49.4" x2="304.6" y2="46.6" stroke="#E8BC96" stroke-width=".45" stroke-linecap="round"></line>
+            <!-- arm rest: post and empty cradle. The arm rests along a line 2° right of straight ahead, clear of the platter, with the cue lift outboard of it -->
+            <circle cx="317.4" cy="158" r="3.4" fill="url(#housing{{t.cls}})"></circle>
+            <g transform="translate(317.4 158) rotate(-2)">
+              <rect x="-5.2" y="-2.6" width="10.4" height="5.2" rx="1.4" fill="url(#yokeX{{t.cls}})"></rect>
+              <rect x="-2.3" y="-2.6" width="4.6" height="5.2" fill="#0B0B0D"></rect>
+              <line x1="-2.3" y1="-2.4" x2="-2.3" y2="2.4" stroke="#C99A76" stroke-opacity=".55" stroke-width=".35"></line>
+            </g>
+          </g>
+
+          <!-- cue lift, seen from above like the rest and square to the plinth: a plain block with a slot along its top, front to back,
+               and a lever standing up out of the slot, pivoted inside the block. It toggles: tipped back raises the arm, tipped forward
+               lowers it. The arm is playing, so it leans forward, about 35° from upright: the rod runs foreshortened from the slot toward
+               the front, and its round cap is seen tilted, its end face an ellipse with the back of the cap showing behind it. It stands
+               tall, so the low lamp throws its shadow long, off to the right -->
+          <g transform="translate(326 104) scale(1.8)">
+            <g filter="url(#baseSh{{t.cls}})">
+              <rect x="-2.8" y="-5" width="5.6" height="9" rx=".8" fill="url(#cueTop{{t.cls}})" stroke="url(#boardRim{{t.cls}})" stroke-width=".35"></rect>
+              <rect x="-.55" y="-3.3" width="1.1" height="5.8" rx=".55" fill="#040405"></rect>
+            </g>
+            <!-- the lever's shadow: short where the rod leaves the slot, longest under the cap -->
+            <g fill="#000000" fill-opacity=".88" filter="url(#leverSh{{t.cls}})">
+              <line x1="1.1" y1="-1" x2="6.8" y2="2.1" stroke="#000000" stroke-width="1" stroke-linecap="round"></line>
+              <ellipse cx="7.5" cy="2.5" rx="2.2" ry="1.45" transform="rotate(10 7.5 2.5)"></ellipse>
+            </g>
+            <!-- the rod, darkest where it goes down into the slot -->
+            <rect x="-.5" y="-.4" width="1" height="7.7" rx=".5" fill="url(#rodX{{t.cls}})"></rect>
+            <rect x="-.5" y="-.4" width="1" height="7.7" rx=".5" fill="url(#shaftY{{t.cls}})"></rect>
+            <!-- the cap: the back of its round side, then its end face -->
+            <path d="M-1.3 7.2 A1.3 1.07 0 0 1 1.3 7.2 V9.04 A1.3 1.07 0 0 1 -1.3 9.04 Z" fill="url(#capX{{t.cls}})"></path>
+            <path d="M-1.3 7.2 A1.3 1.07 0 0 1 1.3 7.2 V9.04 A1.3 1.07 0 0 1 -1.3 9.04 Z" fill="url(#capBackY{{t.cls}})"></path>
+            <ellipse cx="0" cy="9.04" rx="1.3" ry="1.07" fill="url(#faceL{{t.cls}})" stroke="url(#faceRim{{t.cls}})" stroke-width=".28"></ellipse>
+            <ellipse cx="0" cy="9.04" rx=".98" ry=".8" fill="none" stroke="#000000" stroke-opacity=".22" stroke-width=".14"></ellipse>
+          </g>
+
+          <!-- the arm: it floats above the record, so its shadow falls further -->
+          <g filter="url(#armSh{{t.cls}})">
+            <g transform="translate(314 62) rotate(22)">
+              <!-- rear stub, through the counterweight to its end cap -->
+              <rect x="-1.8" y="-41" width="3.6" height="37" rx="1" fill="url(#stubX{{t.cls}})"></rect>
+              <!-- counterweight: knurled rear band, a groove, a scale ring, a locking screw on the lit side -->
+              <rect x="-7.6" y="-36.5" width="15.2" height="17.5" rx="2.2" fill="url(#cwX{{t.cls}})"></rect>
+              <g stroke="#060608" stroke-opacity=".55" stroke-width=".32">
+                <line x1="-7.2" y1="-35.4" x2="7.2" y2="-35.4"></line><line x1="-7.4" y1="-34.3" x2="7.4" y2="-34.3"></line><line x1="-7.4" y1="-33.2" x2="7.4" y2="-33.2"></line>
+                <line x1="-7.4" y1="-32.1" x2="7.4" y2="-32.1"></line><line x1="-7.4" y1="-31" x2="7.4" y2="-31"></line>
+              </g>
+              <g stroke="#FFC9A0" stroke-opacity=".16" stroke-width=".28">
+                <line x1="-7.2" y1="-34.85" x2="7.2" y2="-34.85"></line><line x1="-7.4" y1="-33.75" x2="7.4" y2="-33.75"></line><line x1="-7.4" y1="-32.65" x2="7.4" y2="-32.65"></line><line x1="-7.4" y1="-31.55" x2="7.4" y2="-31.55"></line>
+              </g>
+              <line x1="-7.6" y1="-28.2" x2="7.6" y2="-28.2" stroke="#060608" stroke-width=".7"></line>
+              <line x1="-7.6" y1="-27.5" x2="7.6" y2="-27.5" stroke="#FFC9A0" stroke-opacity=".18" stroke-width=".3"></line>
+              <line x1="-7.4" y1="-21.4" x2="7.4" y2="-21.4" stroke="#FFC9A0" stroke-opacity=".22" stroke-width=".3" stroke-dasharray=".3 .9"></line>
+              <rect x="-7.6" y="-36.5" width="15.2" height="17.5" rx="2.2" fill="url(#fall{{t.cls}})"></rect>
+              <circle cx="-7.1" cy="-24.6" r="1.1" fill="url(#cap{{t.cls}})"></circle>
+              <rect x="-2.3" y="-43.2" width="4.6" height="2.6" rx="1" fill="url(#collarX{{t.cls}})"></rect>
+              <!-- the tube, opaque, tapering toward the headshell, with its specular streak -->
+              <path d="M-2.6 4 L-2.2 170 L2.2 170 L2.6 4 Z" fill="url(#tubeX{{t.cls}})"></path>
+              <path d="M-2.6 4 L-2.2 170 L2.2 170 L2.6 4 Z" fill="url(#fall{{t.cls}})"></path>
+              <line x1="-1.48" y1="12" x2="-1.28" y2="164" stroke="url(#spec{{t.cls}})" stroke-width=".5" stroke-linecap="round"></line>
+              <!-- collars: the bearing sleeve and the headshell's bayonet -->
+              <rect x="-3.5" y="4" width="7" height="10" rx=".9" fill="url(#collarX{{t.cls}})"></rect>
+              <rect x="-3.5" y="4" width="7" height="10" rx=".9" fill="url(#fall{{t.cls}})"></rect>
+              <line x1="-3.5" y1="11.2" x2="3.5" y2="11.2" stroke="#060608" stroke-opacity=".6" stroke-width=".4"></line>
+              <rect x="-3.3" y="163" width="6.6" height="8.5" rx=".9" fill="url(#collarX{{t.cls}})"></rect>
+              <line x1="-3.3" y1="166.2" x2="3.3" y2="166.2" stroke="#060608" stroke-opacity=".6" stroke-width=".4"></line>
+              <!-- the gimbal yoke across the bearing, its two pivot screws, the vertical bearing's cap -->
+              <rect x="-9" y="-5" width="18" height="10" rx="2.2" fill="url(#yokeX{{t.cls}})"></rect>
+                            <line x1="-9" y1="-2.4" x2="9" y2="-2.4" stroke="#060608" stroke-opacity=".45" stroke-width=".35"></line>
+              <circle cx="-9.4" cy="0" r="1.7" fill="url(#cap{{t.cls}})"></circle>
+              <circle cx="9.4" cy="0" r="1.7" fill="url(#cap{{t.cls}})"></circle>
+              <circle cx="0" cy="0" r="2.8" fill="url(#cap{{t.cls}})" stroke="#060608" stroke-opacity=".6" stroke-width=".35"></circle>
+              <line x1="-1.6" y1="0" x2="1.6" y2="0" stroke="#060608" stroke-opacity=".8" stroke-width=".55"></line>
+              <!-- the headshell, turned in toward the spindle: cartridge, plate, slots and screws, finger lift -->
+              <g transform="translate(0 170.5) rotate(20)">
+                <rect x="-5" y="11" width="10" height="23" rx="1" fill="#0E0E10"></rect>
+                <rect x="-5" y="31.2" width="10" height="2.8" rx=".6" fill="#1A1514"></rect>
+                <line x1="-4.8" y1="31.4" x2="-4.8" y2="33.8" stroke="#D9A47C" stroke-width=".45"></line>
+                <line x1="0" y1="34" x2="-.25" y2="36.6" stroke="#E6C2A2" stroke-width=".5" stroke-linecap="round"></line>
+                <path d="M-2.6 0 L-5.6 7 L-6.6 27 Q-6.6 30 -3.6 30 L3.6 30 Q6.6 30 6.6 27 L5.6 7 L2.6 0 Z" fill="url(#shellX{{t.cls}})"></path>
+                <path d="M-2.6 0 L-5.6 7 L-6.6 27" fill="none" stroke="#FFD0A8" stroke-opacity=".55" stroke-width=".35"></path>
+                <rect x="-4.3" y="13" width="2" height="7.5" rx="1" fill="#070709"></rect>
+                <rect x="2.3" y="13" width="2" height="7.5" rx="1" fill="#070709"></rect>
+                <circle cx="-3.3" cy="16.6" r="1.05" fill="url(#cap{{t.cls}})"></circle>
+                <circle cx="3.3" cy="16.6" r="1.05" fill="url(#cap{{t.cls}})"></circle>
+                <path d="M5.9 9.5 Q10.5 8.6 13.4 5.2" fill="none" stroke="#1C1B1C" stroke-width="1.7" stroke-linecap="round"></path>
+                <path d="M6 10.3 Q10.6 9.4 13.5 6" fill="none" stroke="#3C3A52" stroke-opacity=".7" stroke-width=".35" stroke-linecap="round"></path>
+                <path d="M5.9 8.7 Q10.4 7.8 13.2 4.5" fill="none" stroke="#C99670" stroke-opacity=".5" stroke-width=".35" stroke-linecap="round"></path>
+              </g>
+            </g>
+          </g>
+          <!-- the front controls in the corner below the lamp, centred on the LED's line (y 324): start/stop, then the 33 and 45 buttons.
+               Start/stop's recess is 12 in from the left and front edges, the 33/45 pair 12 to its right, and the lamp 12 clear of both.
+               No direct light reaches them, so each has only a soft contact shadow, a faint warm edge toward the lit plinth and the LED's
+               faint cool line on its right -->
+          <g font-family="Inter,system-ui,sans-serif" font-weight="600">
+            <!-- start/stop: a broad flat button in a recess, its legend printed on it -->
+            <rect x="25.2" y="313.2" width="30" height="21.6" rx="3.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="26" y="314" width="28.4" height="20" rx="3.2" fill="#050506"></rect>
+            <rect x="27.2" y="315.2" width="26" height="17.6" rx="2.4" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".6"></rect>
+            <rect x="28.3" y="316.3" width="23.8" height="15.4" rx="1.8" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".25"></rect>
+            <line x1="53.2" y1="317.6" x2="53.2" y2="330.4" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".35" stroke-linecap="round"></line>
+            <text x="40.2" y="325.2" text-anchor="middle" font-size="3.3" letter-spacing=".35" fill="#4A4650">START·STOP</text>
+            <!-- the speed buttons: two long, low push buttons in their own recesses, half start/stop's height, the speed printed on
+                 each. 33 is pressed in: it sits below the plinth's surface, so it throws no shadow, more of its recess shows round it, the
+                 recess wall on its upper right shades its edge, and the lower left wall, facing the lit plinth, catches a faint warm line.
+                 45 stands up like start/stop -->
+            <rect x="66.4" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
+            <rect x="67.7" y="320.3" width="21.4" height="7.4" rx="1.4" fill="#111113"></rect>
+            <path d="M68.1 320.7 H88 Q88.7 320.7 88.7 321.4 V327.3" fill="none" stroke="#000000" stroke-opacity=".6" stroke-width=".7"></path>
+            <path d="M66.7 321 V327.6 Q66.7 328.7 67.8 328.7 H88.1" fill="none" stroke="#6A4C38" stroke-opacity=".4" stroke-width=".3"></path>
+            <text x="78.4" y="325.4" text-anchor="middle" font-size="4" fill="#57525C">33</text>
+            <rect x="92.4" y="318.6" width="25.4" height="10.8" rx="2.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="92.8" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
+            <rect x="93.6" y="319.8" width="22.4" height="8.4" rx="1.6" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".5"></rect>
+            <rect x="94.5" y="320.7" width="20.6" height="6.6" rx="1.1" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".22"></rect>
+            <line x1="116" y1="321.4" x2="116" y2="326.6" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".3" stroke-linecap="round"></line>
+            <text x="104.8" y="325.4" text-anchor="middle" font-size="4" fill="#38353D">45</text>
+          </g>
+          <!-- the strobe lamp: an upright tower at the front left, its window turned to the platter. Its light leaves only through the
+               window, so the top stays dark; the window's lens glows along the rim facing the platter, and the beam it throws lies on the
+               plinth beneath (.beam) and lights the platter's edge -->
+          <g>
+            <circle cx="66.53" cy="298.04" r="9.8" fill="#000000" fill-opacity=".75" filter="url(#towerAO{{t.cls}})"></circle>
+            <path d="M67.91 290.07 A8.8 8.8 0 0 1 74.5 296.66" fill="none" stroke="#FFA560" stroke-opacity=".85" stroke-width="3.4" filter="url(#lensBloom{{t.cls}})"></path>
+            <!-- the cap: a flat top inside a rounded edge, dark, since the lamp shines out sideways; the edge facing the platter catches
+                 a little warm light back off the lit plinth, and the LED leaves a faint cool line on its right -->
+            <circle cx="65.93" cy="298.64" r="8.5" fill="url(#towerTop{{t.cls}})"></circle>
+            <circle cx="65.93" cy="298.64" r="7.75" fill="none" stroke="url(#towerRim{{t.cls}})" stroke-width="1.3"></circle>
+            <circle cx="65.93" cy="298.64" r="7.05" fill="url(#towerTop{{t.cls}})" stroke="#000000" stroke-opacity=".35" stroke-width=".25"></circle>
+            <circle cx="65.93" cy="298.64" r="8.5" fill="none" stroke="#000000" stroke-opacity=".55" stroke-width=".35"></circle>
+            <path d="M74.43 297.24 A8.5 8.5 0 0 1 73.53 302.44" fill="none" stroke="#8D86FA" stroke-opacity=".3" stroke-width=".45" stroke-linecap="round"></path>
+            <!-- the window's lens, set in the wall facing the platter: seen from above, a glowing band along that side of the rim -->
+            <path d="M67.91 290.07 A8.8 8.8 0 0 1 74.5 296.66" fill="none" stroke="#FFB878" stroke-width="2.2" filter="url(#lensGlow{{t.cls}})"></path>
+            <path d="M68.03 290.49 A8.4 8.4 0 0 1 74.08 296.54" fill="none" stroke="#FFF1DC" stroke-opacity=".95" stroke-width="1"></path>
+          </g>
+        </svg>
+        <div class="led"></div>
+      </div>
+      <div style="font-size:12px;font-weight:500;color:#4A4A50">{{t.name}}</div>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":450}}'>
+class Component extends DCLogic {
+renderVals() {
+return { themes: [{ cls: 'dark', name: 'Dark' }, { cls: 'light', name: 'Light' }] };
+}
+}
+</script>
+</body>
+</html>

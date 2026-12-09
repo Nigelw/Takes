@@ -660,7 +660,7 @@ These are here to prevent parallel implementations and subtle regressions:
 - With no version to show, the cover shows placeholder artwork
   ([docs/placeholder-artwork-spec.md](docs/placeholder-artwork-spec.md)),
   never on a playlist row: with no current track, the empty-state artwork
-  (seven designs), and in blind compare, the Blind Listening artwork (three).
+  (nine designs), and in blind compare, the Blind Listening artwork (three).
   `WorkspaceView.shownCover` retains the resolved cover and derives its
   `ShownCover` kind (`.version`, `.empty`, `.blind`). The empty-state artwork
   is drawn once per launch (`PlaceholderArtwork.emptyStateForThisLaunch`), never the previous
