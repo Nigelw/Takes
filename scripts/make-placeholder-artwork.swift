@@ -87,7 +87,7 @@ let designs: [Design] = [
                prefix: "record-thumbnail", folder: ""),
     ]),
     Design("R3-Empty-Blueprint", imageSet: "PlaceholderEmptyBlueprint", prefix: "empty-blueprint"),
-    Design("R3-Empty-Cassette", imageSet: "PlaceholderEmptyCassette", prefix: "empty-cassette"),
+    Design("R8-Empty-Cassette", imageSet: "PlaceholderEmptyCassette", prefix: "empty-cassette"),
     Design("R3-Empty-HalfOut", imageSet: "PlaceholderEmptyHalfOut", prefix: "empty-half-out"),
     Design("R4-Empty-Sleeve", imageSet: "PlaceholderEmptySleeve", prefix: "empty-sleeve"),
     Design("R6-Empty-MiniDisc", imageSet: "PlaceholderEmptyMiniDisc", prefix: "empty-minidisc"),
