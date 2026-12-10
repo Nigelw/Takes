@@ -15,9 +15,9 @@ body{margin:0}
 .dark{--g0:#17130F;--g1:#0E0E10;--g2:#060607}
 .light{--g0:#2E2824;--g1:#24242A;--g2:#18181C}
 .plinth{position:absolute;left:14px;top:14px;width:332px;height:332px;border-radius:16px;background:linear-gradient(160deg,#151518,#0C0C0E);box-shadow:inset 0 0 0 1px rgba(255,255,255,.035),inset 1.5px -1.5px 0 rgba(255,170,100,.07),0 12px 34px rgba(0,0,0,.7)}
-.beam{position:absolute;left:14px;top:14px;width:332px;height:332px;border-radius:16px;background:conic-gradient(from -13.2deg at 58.15px 278.42px,rgba(255,168,98,0) 0deg,rgba(255,168,98,0) 10deg,rgba(255,168,98,.4) 36deg,rgba(255,168,98,.4) 78deg,rgba(255,168,98,0) 104deg,rgba(255,168,98,0) 360deg);-webkit-mask:radial-gradient(circle at 58.15px 278.42px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);mask:radial-gradient(circle at 58.15px 278.42px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);filter:blur(2.5px)}
-.platter{position:absolute;left:50px;top:50px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 8.52% 93.24%,rgba(255,170,100,.22),rgba(255,170,100,0) 60%),#141416;box-shadow:5px -4px 14px rgba(0,0,0,.72),inset 0 0 0 1px rgba(0,0,0,.6)}
-.falloff{position:absolute;inset:0;border-radius:50%;-webkit-mask:radial-gradient(circle at 8.52% 93.24%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%);mask:radial-gradient(circle at 8.52% 93.24%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%)}
+.beam{position:absolute;left:14px;top:14px;width:332px;height:332px;border-radius:16px;background:conic-gradient(from -13.2deg at 61.61px 274.81px,rgba(255,168,98,0) 0deg,rgba(255,168,98,0) 10deg,rgba(255,168,98,.4) 36deg,rgba(255,168,98,.4) 78deg,rgba(255,168,98,0) 104deg,rgba(255,168,98,0) 360deg);-webkit-mask:radial-gradient(circle at 61.61px 274.81px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);mask:radial-gradient(circle at 61.61px 274.81px,#000 0,rgba(0,0,0,.7) 30px,rgba(0,0,0,.3) 80px,rgba(0,0,0,0) 160px);filter:blur(2.5px)}
+.platter{position:absolute;left:50px;top:50px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 9.85% 91.85%,rgba(255,170,100,.22),rgba(255,170,100,0) 60%),#141416;box-shadow:5px -4px 14px rgba(0,0,0,.72),inset 0 0 0 1px rgba(0,0,0,.6)}
+.falloff{position:absolute;inset:0;border-radius:50%;-webkit-mask:radial-gradient(circle at 9.85% 91.85%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%);mask:radial-gradient(circle at 9.85% 91.85%,#000 0,rgba(0,0,0,.75) 32%,rgba(0,0,0,.15) 62%,rgba(0,0,0,0) 85%)}
 /* the strobe band, after the Technics SL-1200: four rows of raised grey dots on a matte charcoal band, with a polished lip
    inside it. The rows are for +6, +3.3, 0 and -3.3 % at 33⅓ on 60 Hz mains: 204, 209, 216 and 223 dots, the 0 % row the
    largest. The dots reflect the lamp rather than glow; tool/gen-strobe.js writes them */
@@ -517,9 +517,10 @@ body{margin:0}
             <circle cx="306.4" cy="49.4" r="3.6" fill="url(#cap{{t.cls}})"></circle>
             <circle cx="306.4" cy="49.4" r="3.6" fill="none" stroke="#0A0A0C" stroke-width=".5" stroke-dasharray=".45 .45"></circle>
             <line x1="306.4" y1="49.4" x2="304.6" y2="46.6" stroke="#E8BC96" stroke-width=".45" stroke-linecap="round"></line>
-            <!-- arm rest: post and empty cradle. The arm rests along a line 2° right of straight ahead, clear of the platter, with the cue lift outboard of it -->
-            <circle cx="317.4" cy="158" r="3.4" fill="url(#housing{{t.cls}})"></circle>
-            <g transform="translate(317.4 158) rotate(-2)">
+            <!-- arm rest: post and empty cradle. The arm rests along a line 2° right of straight ahead, clear of the platter, 140 from
+                 the pivot: below the platter's widest point (y 180), as far below it as the cue lift's old place was above -->
+            <circle cx="318.9" cy="201.9" r="3.4" fill="url(#housing{{t.cls}})"></circle>
+            <g transform="translate(318.9 201.9) rotate(-2)">
               <rect x="-5.2" y="-2.6" width="10.4" height="5.2" rx="1.4" fill="url(#yokeX{{t.cls}})"></rect>
               <rect x="-2.3" y="-2.6" width="4.6" height="5.2" fill="#0B0B0D"></rect>
               <line x1="-2.3" y1="-2.4" x2="-2.3" y2="2.4" stroke="#C99A76" stroke-opacity=".55" stroke-width=".35"></line>
@@ -531,7 +532,7 @@ body{margin:0}
                lowers it. The arm is playing, so it leans forward, about 35° from upright: the rod runs foreshortened from the slot toward
                the front, and its round cap is seen tilted, its end face an ellipse with the back of the cap showing behind it. It stands
                tall, so the low lamp throws its shadow long, off to the right -->
-          <g transform="translate(326 104) scale(1.8)">
+          <g transform="translate(326 120) scale(1.8)">
             <g filter="url(#baseSh{{t.cls}})">
               <rect x="-2.8" y="-5" width="5.6" height="9" rx=".8" fill="url(#cueTop{{t.cls}})" stroke="url(#boardRim{{t.cls}})" stroke-width=".35"></rect>
               <rect x="-.55" y="-3.3" width="1.1" height="5.8" rx=".55" fill="#040405"></rect>
@@ -608,36 +609,37 @@ body{margin:0}
           </g>
           <!-- the front controls in the corner below the lamp, centred on the LED's line (y 324): start/stop, then the 33 and 45 buttons.
                Start/stop's recess is 12 in from the left and front edges, the 33/45 pair 12 to its right, and the lamp 12 clear of both.
+               Start/stop is wide enough to leave its legend about 4.4 clear of the face's edges, with .8 more either side of the dot.
                No direct light reaches them, so each has only a soft contact shadow, a faint warm edge toward the lit plinth and the LED's
                faint cool line on its right -->
           <g font-family="Inter,system-ui,sans-serif" font-weight="600">
             <!-- start/stop: a broad flat button in a recess, its legend printed on it -->
-            <rect x="25.2" y="313.2" width="30" height="21.6" rx="3.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
-            <rect x="26" y="314" width="28.4" height="20" rx="3.2" fill="#050506"></rect>
-            <rect x="27.2" y="315.2" width="26" height="17.6" rx="2.4" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".6"></rect>
-            <rect x="28.3" y="316.3" width="23.8" height="15.4" rx="1.8" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".25"></rect>
-            <line x1="53.2" y1="317.6" x2="53.2" y2="330.4" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".35" stroke-linecap="round"></line>
-            <text x="40.2" y="325.2" text-anchor="middle" font-size="3.3" letter-spacing=".35" fill="#4A4650">START·STOP</text>
+            <rect x="25.2" y="313.2" width="38.4" height="21.6" rx="3.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="26" y="314" width="36.8" height="20" rx="3.2" fill="#050506"></rect>
+            <rect x="27.2" y="315.2" width="34.4" height="17.6" rx="2.4" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".6"></rect>
+            <rect x="28.3" y="316.3" width="32.2" height="15.4" rx="1.8" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".25"></rect>
+            <line x1="61.6" y1="317.6" x2="61.6" y2="330.4" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".35" stroke-linecap="round"></line>
+            <text x="44.55" y="325.2" text-anchor="middle" font-size="3.3" letter-spacing=".35" fill="#4A4650">START<tspan dx=".8">·</tspan><tspan dx=".8">STOP</tspan></text>
             <!-- the speed buttons: two long, low push buttons in their own recesses, half start/stop's height, the speed printed on
                  each. 33 is pressed in: it sits below the plinth's surface, so it throws no shadow, more of its recess shows round it, the
                  recess wall on its upper right shades its edge, and the lower left wall, facing the lit plinth, catches a faint warm line.
                  45 stands up like start/stop -->
-            <rect x="66.4" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
-            <rect x="67.7" y="320.3" width="21.4" height="7.4" rx="1.4" fill="#111113"></rect>
-            <path d="M68.1 320.7 H88 Q88.7 320.7 88.7 321.4 V327.3" fill="none" stroke="#000000" stroke-opacity=".6" stroke-width=".7"></path>
-            <path d="M66.7 321 V327.6 Q66.7 328.7 67.8 328.7 H88.1" fill="none" stroke="#6A4C38" stroke-opacity=".4" stroke-width=".3"></path>
-            <text x="78.4" y="325.4" text-anchor="middle" font-size="4" fill="#57525C">33</text>
-            <rect x="92.4" y="318.6" width="25.4" height="10.8" rx="2.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
-            <rect x="92.8" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
-            <rect x="93.6" y="319.8" width="22.4" height="8.4" rx="1.6" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".5"></rect>
-            <rect x="94.5" y="320.7" width="20.6" height="6.6" rx="1.1" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".22"></rect>
-            <line x1="116" y1="321.4" x2="116" y2="326.6" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".3" stroke-linecap="round"></line>
-            <text x="104.8" y="325.4" text-anchor="middle" font-size="4" fill="#38353D">45</text>
+            <rect x="74.8" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
+            <rect x="76.1" y="320.3" width="21.4" height="7.4" rx="1.4" fill="#111113"></rect>
+            <path d="M76.5 320.7 H96.4 Q97.1 320.7 97.1 321.4 V327.3" fill="none" stroke="#000000" stroke-opacity=".6" stroke-width=".7"></path>
+            <path d="M75.1 321 V327.6 Q75.1 328.7 76.2 328.7 H96.5" fill="none" stroke="#6A4C38" stroke-opacity=".4" stroke-width=".3"></path>
+            <text x="86.8" y="325.4" text-anchor="middle" font-size="4" fill="#57525C">33</text>
+            <rect x="100.8" y="318.6" width="25.4" height="10.8" rx="2.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="101.2" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
+            <rect x="102" y="319.8" width="22.4" height="8.4" rx="1.6" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".5"></rect>
+            <rect x="102.9" y="320.7" width="20.6" height="6.6" rx="1.1" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".22"></rect>
+            <line x1="124.4" y1="321.4" x2="124.4" y2="326.6" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".3" stroke-linecap="round"></line>
+            <text x="113.2" y="325.4" text-anchor="middle" font-size="4" fill="#38353D">45</text>
           </g>
           <!-- the strobe lamp: an upright tower at the front left, its window turned to the platter. Its light leaves only through the
                window, so the top stays dark; the window's lens glows along the rim facing the platter, and the beam it throws lies on the
                plinth beneath (.beam) and lights the platter's edge -->
-          <g>
+          <g transform="translate(3.46 -3.61)">
             <circle cx="66.53" cy="298.04" r="9.8" fill="#000000" fill-opacity=".75" filter="url(#towerAO{{t.cls}})"></circle>
             <path d="M67.91 290.07 A8.8 8.8 0 0 1 74.5 296.66" fill="none" stroke="#FFA560" stroke-opacity=".85" stroke-width="3.4" filter="url(#lensBloom{{t.cls}})"></path>
             <!-- the cap: a flat top inside a rounded edge, dark, since the lamp shines out sideways; the edge facing the platter catches
