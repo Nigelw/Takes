@@ -2630,6 +2630,25 @@ struct SessionTests {
         #expect(grabber.width == 14 + padding * 2)
     }
 
+    @Test
+    func playheadKeylinesBackEachLaneStripAroundTheLine() {
+        // 1.5 pt either side of the 2 pt line.
+        #expect(PlayheadKeyline.width == 5)
+
+        let frames = PlayheadKeyline.frames(laneCount: 3)
+        #expect(frames.count == 3)
+        for (index, frame) in frames.enumerated() {
+            // Centred on the line, the strip's height, one lane step apart.
+            #expect(frame.midX == 0)
+            #expect(frame.minY == CGFloat(index) * CompareLaneLayout.laneStep)
+            #expect(frame.height == CompareLaneLayout.stripFrameHeight)
+            // Over the strip only: the waveform below runs a plain line.
+            #expect(frame.maxY <= CompareLaneLayout.waveformBand().minY + CGFloat(index) * CompareLaneLayout.laneStep)
+        }
+        #expect(PlayheadKeyline.frames(laneCount: 0).isEmpty)
+        #expect(PlayheadKeyline.frames(laneCount: -1).isEmpty)
+    }
+
     @MainActor
     @Test
     func laneOffsetFieldGrowsWithItsText() {

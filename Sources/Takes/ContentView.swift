@@ -470,6 +470,39 @@ enum PlayheadGeometry {
     }
 }
 
+/// Where the playhead line crosses a lane strip it draws over the strip's
+/// text, with a keyline on each side in the strip's own colour (canvas
+/// "Over · Outline"): it cuts a clean gap through the glyphs instead of
+/// touching them. Over the waveform the line runs plain.
+enum PlayheadKeyline {
+    /// Each keyline's width either side of the 2 pt line.
+    static let inset: CGFloat = 1.5
+    /// The line and both keylines.
+    static var width: CGFloat { PlayheadGeometry.lineWidth + inset * 2 }
+
+    /// One backing per lane strip in the line's coordinates (x centred on
+    /// the line; y from the lanes' top, one lane step apart), as tall as the
+    /// strip's frame.
+    static func frames(laneCount: Int) -> [CGRect] {
+        (0..<max(laneCount, 0)).map { index in
+            CGRect(
+                x: -width / 2,
+                y: CGFloat(index) * CompareLaneLayout.laneStep,
+                width: width,
+                height: CompareLaneLayout.stripFrameHeight
+            )
+        }
+    }
+}
+
+/// What a keyline repeats of the surface under its strip: the active lane's
+/// fill and the band's state. Static per lane; it changes on a lane switch,
+/// a hover or a reorder, never per frame.
+struct PlayheadStripBacking: Equatable {
+    var isActive: Bool
+    var isHovered: Bool
+}
+
 enum TimelineLaneDragMode: Equatable {
     case playhead
     case loopSelection
@@ -1258,6 +1291,9 @@ struct ContentView: View {
     @State private var reorderRevealingID: SessionTrack.ID?
     @State private var laneListIsDropTargeted = false
     @State private var focusedOffsetTrackID: SessionTrack.ID?
+    /// The lane strip under the pointer: its band brightens, and so do the
+    /// playhead's keylines across it.
+    @State private var hoveredStripTrackID: SessionTrack.ID?
     @State private var mainWindow: NSWindow?
     @State private var mainWindowIsKey = true
     @State private var loopDraft: LoopDraft?
@@ -1575,9 +1611,6 @@ struct ContentView: View {
 
                             if controller.session.isPlayable {
                                 loopSelectionOverlay(waveformWidth: waveformWidth, contentHeight: contentHeight)
-                                // Behind the strips, so their badges, titles
-                                // and offset fields draw over it.
-                                timelinePlayhead(.line, waveformWidth: waveformWidth, height: contentHeight)
                             }
 
                             VStack(spacing: 0) {
@@ -1589,6 +1622,15 @@ struct ContentView: View {
                                 }
                             }
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: coordinator.rowMoveRevision)
+
+                            if controller.session.isPlayable {
+                                // Over the strips, with keylines in each
+                                // strip's colour where it crosses one.
+                                timelinePlayhead(
+                                    .line, waveformWidth: waveformWidth, height: contentHeight,
+                                    strips: playheadStripBackings
+                                )
+                            }
                         }
                         .frame(width: proxy.size.width)
                         .background {
@@ -1728,8 +1770,9 @@ struct ContentView: View {
 
     /// One part of the playhead. The grabber sits on the ruler's bottom edge
     /// in an overlay above the whole section; the line runs down through the
-    /// lanes inside their scroll content, beneath the lane strips, so the
-    /// strips draw over it. Both parts take the same inputs from the same
+    /// lanes inside their scroll content, over the lane strips, with a
+    /// keyline in each strip's colour where it crosses one
+    /// (`PlayheadKeyline`). Both parts take the same inputs from the same
     /// update, so they seat their tweens together.
     ///
     /// Visuals only: each part's layers are moved by a single Core Animation
@@ -1743,7 +1786,9 @@ struct ContentView: View {
     /// playhead parks at the pointer as a preview; the transport itself
     /// doesn't move (and audio keeps playing from the old position) until
     /// mouse-up.
-    private func timelinePlayhead(_ part: PlayheadPart, waveformWidth: CGFloat, height: CGFloat) -> some View {
+    private func timelinePlayhead(
+        _ part: PlayheadPart, waveformWidth: CGFloat, height: CGFloat, strips: [PlayheadStripBacking] = []
+    ) -> some View {
         // The x-positioning lives in a leaf that alone reads the per-event
         // transport/window state, so a scroll or anchor event re-runs only
         // the leaf (one representable update), not this section body.
@@ -1752,12 +1797,24 @@ struct ContentView: View {
             part: part,
             playheadDragX: playheadDragX,
             waveformWidth: waveformWidth,
-            height: height
+            height: height,
+            strips: strips
         )
         // Clipped by the layer view's masksToBounds, so a position off
         // either edge never draws.
         .frame(width: waveformWidth, height: height, alignment: .topLeading)
         .allowsHitTesting(false)
+    }
+
+    /// What the line's keylines repeat of each strip, in lane order. None
+    /// while lanes are being reordered: the strips slide to open a gap, and
+    /// keylines at the resting rows would cut the wrong text.
+    private var playheadStripBackings: [PlayheadStripBacking] {
+        guard reorderDraggingID == nil, reorderRevealingID == nil else { return [] }
+        let activeID = controller.session.activeTrackID
+        return controller.session.tracks.map { track in
+            PlayheadStripBacking(isActive: track.id == activeID, isHovered: track.id == hoveredStripTrackID)
+        }
     }
 
     /// Comfortable ruler grab target a bit wider than the visible grabber.
@@ -1862,6 +1919,7 @@ struct ContentView: View {
             isMissing: track.isMissing,
             isRejected: track.isRejected,
             isOffsetFocused: focusedOffsetTrackID == trackID,
+            isHovered: !isDragPreview && hoveredStripTrackID == trackID,
             offsetConfiguration: settings.offsetConfiguration,
             indexBadgeAppearance: settings.indexBadgeAppearance,
             showsDebugLabel: settings.showsComponentDebugLabels,
@@ -1887,6 +1945,13 @@ struct ContentView: View {
                     if isComparisonActive { coordinator.toggleRejection(versionIDs: [trackID], undoManager: undoManager) }
                 }
             ),
+            onHoverChange: { hovered in
+                if hovered {
+                    hoveredStripTrackID = trackID
+                } else if hoveredStripTrackID == trackID {
+                    hoveredStripTrackID = nil
+                }
+            },
             onSelect: {
                 if isComparisonActive { controller.selectActiveTrack(trackID) }
             },
@@ -3404,16 +3469,23 @@ private struct TrackRowView: View, Equatable {
     }
 }
 
-/// A lane's info strip (A2 §8): a 21 pt band across the top of the lane, in
-/// the space above the waveform (so it needs no fade), holding the index
-/// badge, the version's title and format, and its offset field. Every input is per-track static data — nothing varies with
-/// scroll or zoom — so, like `TrackRowView`, it is an equatable value
-/// (`.equatable()` at the call site) and its closures are excluded from `==`.
+/// A lane's info strip (A2 §8): a band across the top of the lane, in the
+/// space above the waveform, holding the index badge, the version's title
+/// and format, and its offset field. The band (canvas option F,
+/// `Theme.laneStripBand`) fills the strip's full width and height and
+/// brightens while the pointer is anywhere over the strip, marking where a
+/// click switches tracks and a drag starts; the badge and the offset field
+/// sit the same 8 pt in from each edge. Every input is per-track static
+/// data — nothing varies with scroll or zoom — so, like `TrackRowView`, it
+/// is an equatable value (`.equatable()` at the call site) and its closures
+/// are excluded from `==`.
 ///
-/// It sits above the lanes' gesture surface and the playhead line. Only the
-/// badge, title and format (the drag source behind them) and the offset
-/// field take regular clicks; the strip's empty middle passes them
-/// through to seeking, loop selection and the playhead band.
+/// It sits above the lanes' gesture surface; the playhead line draws over
+/// it, with keylines in the band's colour where it crosses
+/// (`PlayheadKeyline`). Only the badge, title and format (the drag source
+/// behind them) and the offset field take regular clicks; the band and the
+/// strip's empty middle pass them through to seeking, loop selection and
+/// the playhead band.
 private struct LaneStripView: View, Equatable {
     var index: Int
     var trackID: SessionTrack.ID
@@ -3427,12 +3499,15 @@ private struct LaneStripView: View, Equatable {
     /// Changes only on a rejection edit, never on scroll or zoom.
     var isRejected: Bool
     var isOffsetFocused: Bool
+    /// The pointer is over the strip: its band brightens.
+    var isHovered: Bool
     var offsetConfiguration: NumericControlConfiguration
     var indexBadgeAppearance: IndexBadgeAppearance
     var showsDebugLabel: Bool
     var width: CGFloat
 
     var menuActions: LaneStripMenuActions
+    var onHoverChange: (Bool) -> Void
     var onSelect: () -> Void
     var onSetOffsetMs: (Int) -> Void
     var onOffsetFocusChange: (Bool) -> Void
@@ -3444,7 +3519,9 @@ private struct LaneStripView: View, Equatable {
 
     /// Gap between the badge, title and format, and before the offset field.
     static let spacing: CGFloat = 6
-    static let leadingInset: CGFloat = 9
+    /// The badge sits as far in from the lane's leading edge as the offset
+    /// field does from its trailing edge (canvas option F).
+    static let leadingInset: CGFloat = 8
     static let trailingInset: CGFloat = 8
     static let titleFontSize: CGFloat = 11.5
     static let formatFontSize: CGFloat = 10
@@ -3461,6 +3538,7 @@ private struct LaneStripView: View, Equatable {
             && lhs.isMissing == rhs.isMissing
             && lhs.isRejected == rhs.isRejected
             && lhs.isOffsetFocused == rhs.isOffsetFocused
+            && lhs.isHovered == rhs.isHovered
             && lhs.offsetConfiguration == rhs.offsetConfiguration
             && lhs.indexBadgeAppearance == rhs.indexBadgeAppearance
             && lhs.showsDebugLabel == rhs.showsDebugLabel
@@ -3509,6 +3587,18 @@ private struct LaneStripView: View, Equatable {
         .padding(.trailing, Self.trailingInset)
         // Centred between the divider above the lane and the waveform.
         .frame(height: CompareLaneLayout.stripFrameHeight)
+        // The band takes no clicks, so the empty middle still seeks. Its
+        // hover comes from an AppKit tracking area across the whole strip,
+        // which never takes a click either.
+        .background {
+            Rectangle()
+                .fill(Theme.laneStripBand(isActive: isActive, isHovered: isHovered))
+                .overlay {
+                    if makeDragImage != nil { HoverSensor(onHover: onHoverChange) }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .componentDebugLabel("Lane Strip", enabled: showsDebugLabel, color: .green)
         .onPreferenceChange(LaneStripTruncation.self) { isInfoTruncated = $0 }
         .frame(
@@ -4063,6 +4153,8 @@ private struct TimelinePlayheadOverlayView: View {
     var waveformWidth: CGFloat
     /// The grabber's overlay spans the section; the line's spans the lanes.
     var height: CGFloat
+    /// The line's keylines, one per lane strip; empty for the grabber.
+    var strips: [PlayheadStripBacking] = []
 
     var body: some View {
         let position = controller.displayTransportPosition()
@@ -4072,7 +4164,11 @@ private struct TimelinePlayheadOverlayView: View {
             endX: xPosition(for: controller.session.playbackEnd),
             remaining: max(0, controller.session.playbackEnd - position),
             isPlaying: controller.session.isPlaying && playheadDragX == nil,
-            height: height
+            height: height,
+            strips: strips,
+            // A loop tints the strips it spans; playback stays inside it, so
+            // the keylines carry the tint whenever the playhead is in it.
+            isInLoop: controller.session.loopRegion.map { position >= $0.start && position <= $0.end } ?? false
         )
         // Purely decorative (the caller disables hit testing too, and the layer
         // view overrides `hitTest` to nil); kept here so the leaf can never
@@ -4639,12 +4735,16 @@ private struct TimelinePlayheadVisual: NSViewRepresentable {
     var isPlaying: Bool
     /// The line's length; the grabber ignores it.
     var height: CGFloat
+    /// The line's keylines, one per lane strip; the grabber ignores them.
+    var strips: [PlayheadStripBacking]
+    var isInLoop: Bool
 
     func makeNSView(context: Context) -> PlayheadLayerView {
         PlayheadLayerView(part: part)
     }
 
     func updateNSView(_ view: PlayheadLayerView, context: Context) {
+        view.setKeylines(strips: strips, isInLoop: isInLoop)
         view.apply(
             currentX: currentX,
             endX: endX,
@@ -4655,9 +4755,9 @@ private struct TimelinePlayheadVisual: NSViewRepresentable {
     }
 }
 
-/// The two halves of the playhead, hosted in separate layer views so the
-/// lane strips can sit between them: the grabber over the ruler, the line
-/// beneath the strips.
+/// The two halves of the playhead, hosted in separate layer views: the
+/// grabber over the ruler, above the whole section, and the line in the
+/// lanes' scroll content, over the strips.
 enum PlayheadPart {
     case grabber
     case line
@@ -4674,6 +4774,11 @@ final class PlayheadLayerView: NSView {
     private let carrier = CALayer()
     private let line = CALayer()
     private let grabber = CALayer()
+    /// The line's keylines, one per lane strip, beneath it in the carrier so
+    /// they ride the same tween.
+    private let keylines = CALayer()
+    private var strips: [PlayheadStripBacking] = []
+    private var isInLoop = false
 
     /// Padding around the rasterized grabber art so its drop shadow isn't
     /// clipped by the image bounds.
@@ -4699,7 +4804,14 @@ final class PlayheadLayerView: NSView {
         carrier.bounds = .zero
         line.anchorPoint = .zero
         grabber.anchorPoint = .zero
-        carrier.addSublayer(part == .line ? line : grabber)
+        keylines.anchorPoint = .zero
+        keylines.frame = .zero
+        if part == .line {
+            carrier.addSublayer(keylines)
+            carrier.addSublayer(line)
+        } else {
+            carrier.addSublayer(grabber)
+        }
         layer?.addSublayer(carrier)
     }
 
@@ -4714,6 +4826,49 @@ final class PlayheadLayerView: NSView {
     /// scrub strip. (SwiftUI's `allowsHitTesting(false)` alone does not stop
     /// an AppKit-hosted view from hit-testing.)
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// Rebuild the keylines when the strips under them change (a lane
+    /// switch, a hover, a reorder, a loop). Never per frame: they move with
+    /// the line's tween.
+    func setKeylines(strips: [PlayheadStripBacking], isInLoop: Bool) {
+        guard part == .line, strips != self.strips || isInLoop != self.isInLoop else { return }
+        self.strips = strips
+        self.isInLoop = isInLoop
+        rebuildKeylines()
+    }
+
+    /// Each keyline repeats the surface under its strip's text, bottom to
+    /// top: the window background, the lanes' well shade, the active lane's
+    /// fill, the band, and the loop's tint. Solid colours stand in for the
+    /// window's material, which the keylines can't sample.
+    private func rebuildKeylines() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        keylines.sublayers?.forEach { $0.removeFromSuperlayer() }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = NSColor.windowBackgroundColor.cgColor
+            let well = NSColor(Theme.timelineWellShade).cgColor
+            let activeFill = NSColor(Theme.activeLaneFill).cgColor
+            let loopTint = NSColor(Theme.secondary.opacity(0.16)).cgColor
+            for (strip, frame) in zip(strips, PlayheadKeyline.frames(laneCount: strips.count)) {
+                let backing = CALayer()
+                backing.frame = frame
+                backing.backgroundColor = base
+                var fills = [well]
+                if strip.isActive { fills.append(activeFill) }
+                fills.append(NSColor(Theme.laneStripBand(isActive: strip.isActive, isHovered: strip.isHovered)).cgColor)
+                if isInLoop { fills.append(loopTint) }
+                for fill in fills {
+                    let layer = CALayer()
+                    layer.frame = CGRect(origin: .zero, size: frame.size)
+                    layer.backgroundColor = fill
+                    backing.addSublayer(layer)
+                }
+                keylines.addSublayer(backing)
+            }
+        }
+        CATransaction.commit()
+    }
 
     func apply(
         currentX: CGFloat,
@@ -4787,6 +4942,7 @@ final class PlayheadLayerView: NSView {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 line.backgroundColor = NSColor(Theme.secondary).cgColor
             }
+            rebuildKeylines()
             return
         }
 

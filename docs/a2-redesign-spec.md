@@ -501,10 +501,15 @@ None open. The version check for a missing file was decided in milestone 3
   line there; v2.9.0 hid it under the info column's edge. The ruler has no
   fill of its own: it shares the well with the lanes rather than the
   canvas's lighter band.
-- **Lane strip** (milestone 4). No fade or background (dropped in review):
-  it sits in the empty space above the waveform, its contents centred
-  between the divider above the lane and the waveform (26 pt, review). 9 pt leading and 8 pt
-  trailing insets, 6 pt gaps. Badge 15 pt, 4 pt radius, 10 pt bold digits, keeping the tunable
+- **Lane strip** (milestone 4). No fade (dropped in review): it sits in
+  the empty space above the waveform, its contents centred between the
+  divider above the lane and the waveform (26 pt, review). A faint band
+  fills that frame across the lane (canvas option F, chosen after the
+  milestone): white 2.5% in dark, black 3% in light, 6% and 5.5% while the
+  pointer is over the strip, primary 8% and 14% on the active lane. It
+  marks where a click switches tracks and a drag starts; it takes no
+  clicks. 8 pt leading and trailing insets, so the badge and the offset
+  field sit symmetrically; 6 pt gaps. Badge 15 pt, 4 pt radius, 10 pt bold digits, keeping the tunable
   bevel (`IndexBadgeAppearance`). Title: the version-row rule (title tag, else
   filename without extension), 11.5 pt semibold, middle truncation; it
   outranks the metadata, which truncates first. Comparison Metadata settings
@@ -530,8 +535,11 @@ None open. The version check for a missing file was decided in milestone 3
   the clicked lane and replaces the info column's
   hover trash button. The strip's empty middle passes clicks through, so
   seeking, loop drags and the playhead band work across the whole lane. The
-  strip draws over the playhead line (review); the grabber stays on the
-  ruler, above everything.
+  playhead line draws over the strip (canvas "Over · Outline", replacing
+  the review's line beneath it): where it crosses a strip, a 1.5 pt
+  keyline each side in the strip's own colour cuts a clean gap through the
+  text; over the waveform it runs plain. The grabber stays on the ruler,
+  above everything.
 - **Light lane values** (milestone 4). Active lane: light primary at 10%
   (dark: primary 11%). Ruler border and lane dividers: black 10% (dark 30%,
   the canvas's #18181A on #1F1F21). Offset field: white 85% with a black 16%
