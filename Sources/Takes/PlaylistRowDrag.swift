@@ -279,6 +279,7 @@ struct PlaylistRowDragPreview {
     let includesSelection: Bool
     let image: NSImage
     private let rowOffset: NSPoint
+    private let leftStackExtent: CGFloat
     private let icon: NSRect
     private let rowComponent: NSDraggingImageComponent
 
@@ -296,36 +297,40 @@ struct PlaylistRowDragPreview {
             row: row, additionalRowCount: additionalRowCount,
             appearance: appearance, opaqueBackground: opaqueBackground
         )
+        leftStackExtent = image.size.width - row.size.width
         // AppKit measures the component relative to the bottom left of the file square.
         let component = NSDraggingImageComponent(key: Self.rowComponentKey)
-        component.frame = NSRect(x: -icon.minX, y: icon.maxY - image.size.height,
+        component.frame = NSRect(x: -icon.minX - leftStackExtent, y: icon.maxY - image.size.height,
                                  width: image.size.width, height: image.size.height)
         component.contents = image
         rowComponent = component
     }
 
     func configure(_ item: NSDraggingItem, at pointer: NSPoint) {
-        let origin = imageFrame(at: pointer).origin
-        item.draggingFrame = icon.offsetBy(dx: origin.x, dy: origin.y)
+        item.draggingFrame = icon.offsetBy(dx: pointer.x + rowOffset.x, dy: pointer.y + rowOffset.y)
         item.imageComponentsProvider = { [rowComponent] in [rowComponent] }
     }
 
     /// The preview in the outline's flipped coordinates.
     func imageFrame(at pointer: NSPoint) -> NSRect {
-        NSRect(x: pointer.x + rowOffset.x, y: pointer.y + rowOffset.y, width: image.size.width, height: image.size.height)
+        imageFrame(alignedToRowAt: NSPoint(x: pointer.x + rowOffset.x, y: pointer.y + rowOffset.y))
+    }
+
+    func imageFrame(alignedToRowAt origin: NSPoint) -> NSRect {
+        NSRect(origin: NSPoint(x: origin.x - leftStackExtent, y: origin.y), size: image.size)
     }
 
     static func makeImage(
         row: NSImage, additionalRowCount: Int = 0,
         appearance: NSAppearance, opaqueBackground: Bool = false
     ) -> NSImage {
-        let front = PlaylistRowMetrics.highlightRect(in: NSRect(origin: .zero, size: row.size))
         let radius = PlaylistRowMetrics.highlightRadius
         let depth = max(additionalRowCount, 0)
         // Keep one edge per payload item, with a 24 pt cap on the stack.
         let previewStack = CardStack(shrink: 1, step: 4)
         let fullExtent = previewStack.extent(depth: depth)
         let extent = min(fullExtent, 24)
+        let front = PlaylistRowMetrics.highlightRect(in: NSRect(x: extent, y: 0, width: row.size.width, height: row.size.height))
         let scale = fullExtent > 0 ? extent / fullExtent : 1
         let stack = CardStack(shrink: previewStack.shrink * scale, step: previewStack.step * scale)
         let strips = stack.visibleStrips(behind: front, depth: depth, radius: radius)
@@ -350,7 +355,7 @@ struct PlaylistRowDragPreview {
                 }
             }
             context.restoreGState()
-            row.draw(in: NSRect(origin: NSPoint(x: 0, y: extent), size: row.size))
+            row.draw(in: NSRect(origin: NSPoint(x: extent, y: extent), size: row.size))
             return true
         }
     }

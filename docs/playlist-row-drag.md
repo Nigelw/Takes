@@ -34,7 +34,7 @@ of their own) and carries files out to Finder or another app.
   a nearly opaque surface behind those contents. For multiple tracks or
   versions, the stack uses the grouped artwork's translucent edge colors.
   The nearest strip is stronger and the farther strips use the fainter shade.
-  Each strip shows 3 pt below and to the right. The deduplicated payload
+  Each strip shows 3 pt below and to the left. The deduplicated payload
   determines the stack and badge, and the strips narrow once the stack
   reaches 24 pt.
 - The grabbed row leads the drag from the start, including a version that

@@ -3079,6 +3079,7 @@ struct SessionTests {
 
     // MARK: A2 playlist rows (milestone 3)
 
+    @MainActor
     @Test
     func playlistRowMetricsAlignThumbnailsChecksAndTitles() {
         typealias M = PlaylistRowMetrics
@@ -3097,25 +3098,25 @@ struct SessionTests {
             #expect(M.trailingX(rowWidth: width) == width - 18)
         }
         // The far stacked card, 2 pt smaller each side, reaches 4 pt below
-        // and right of the tile.
+        // and left of the tile.
         #expect(PlaylistThumbnailView.stackExtent == 4)
-        let tile = NSRect(x: 0, y: 0, width: M.thumbnailSide, height: M.thumbnailSide)
+        let tile = PlaylistThumbnailView.tileRect
         let stack = M.thumbnailStack.rects(behind: tile, depth: M.thumbnailStackDepth)
-        #expect(stack.last == NSRect(x: 8, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
-        #expect(PlaylistThumbnailView.tileRect.minX == 0)
+        #expect(stack.last == NSRect(x: 0, y: 8, width: M.thumbnailSide - 4, height: M.thumbnailSide - 4))
+        #expect(tile.minX == PlaylistThumbnailView.stackExtent)
         // Each edge draws only its visible strip, so the translucent fills
         // never overlap the tile or each other.
         let strips = M.thumbnailStack.visibleStrips(behind: tile, depth: M.thumbnailStackDepth, radius: M.thumbnailRadius)
         #expect(strips.count == 2)
         let nearStrip = CGPoint(x: 24, y: 35), farStrip = CGPoint(x: 24, y: 37)
-        let nearRight = CGPoint(x: 35, y: 20), farRight = CGPoint(x: 37, y: 20)
+        let nearLeft = CGPoint(x: 3, y: 20), farLeft = CGPoint(x: 1, y: 20)
         for point in [CGPoint(x: 17, y: 17), CGPoint(x: 31, y: 31)] {
             #expect(!strips[0].contains(point) && !strips[1].contains(point))
         }
         #expect(strips[0].contains(nearStrip) && !strips[1].contains(nearStrip))
-        #expect(strips[0].contains(nearRight) && !strips[1].contains(nearRight))
+        #expect(strips[0].contains(nearLeft) && !strips[1].contains(nearLeft))
         #expect(strips[1].contains(farStrip) && !strips[0].contains(farStrip))
-        #expect(strips[1].contains(farRight) && !strips[0].contains(farRight))
+        #expect(strips[1].contains(farLeft) && !strips[0].contains(farLeft))
     }
 
     @Test

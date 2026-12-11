@@ -362,8 +362,9 @@ These are here to prevent parallel implementations and subtle regressions:
   - The preview snapshots the grabbed row (`PlaylistRowView.dragImage`) at
     its displayed width and height, aligned to the original grab point.
     Unselected previews have a nearly opaque surface. Multi-row drags use
-    the grouped artwork's translucent backing-card colors on 3 pt strips,
-    with a 24 pt limit for the stack. The deduplicated payload sizes the stack.
+    the grouped artwork's translucent backing-card colors on 3 pt strips
+    below and to the left, with a 24 pt limit for the stack.
+    The deduplicated payload sizes the stack.
     The grabbed row leads even if it shares a file with a selected
     parent. The leading item's frame is a square in the artwork column.
     One custom image component draws the whole row and stack. Every other file gets
@@ -432,8 +433,8 @@ These are here to prevent parallel implementations and subtle regressions:
   titles truncate in the middle; item metadata truncates at the tail.
   Item rows use their key version's title tag or filename stem, duration,
   thumbnail, and metadata. A multi-version item's thumbnail shows two
-  card edges below and right of the tile (`PlaylistRowMetrics.thumbnailStack`:
-  each 1 pt smaller per side and 3 pt further down and right, a 2 pt strip).
+  card edges below and left of the tile (`PlaylistRowMetrics.thumbnailStack`:
+  each 1 pt smaller per side and 3 pt further down and left, a 2 pt strip).
   The edges are translucent (`PlaylistRowPalette.stackNearEdge`/`stackFarEdge`,
   the far one fainter) so a selected row's colour shows through. Each draws only
   its visible strip (`CardStack.visibleStrips`, a `PlaylistShapeView`), so

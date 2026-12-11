@@ -1240,11 +1240,15 @@ struct TrackDropHighlightTests {
                 let extent = CGFloat(min(additionalRowCount * 3, 24))
                 let imageSize = NSSize(width: size.width + extent, height: size.height + extent)
                 #expect(item.draggingFrame == icon.offsetBy(dx: origin.x, dy: origin.y))
-                #expect(preview.imageFrame(at: pointer) == NSRect(origin: origin, size: imageSize))
+                let imageOrigin = NSPoint(x: origin.x - extent, y: origin.y)
+                #expect(preview.imageFrame(at: pointer) == NSRect(origin: imageOrigin, size: imageSize))
+                #expect(preview.imageFrame(alignedToRowAt: sourceFrame.origin) == NSRect(
+                    origin: NSPoint(x: sourceFrame.minX - extent, y: sourceFrame.minY), size: imageSize
+                ))
                 let components = try #require(item.imageComponents)
                 #expect(components.map(\.key) == [PlaylistRowDragPreview.rowComponentKey])
                 let component = try #require(components.first)
-                #expect(component.frame == NSRect(origin: NSPoint(x: -icon.minX, y: icon.maxY - imageSize.height),
+                #expect(component.frame == NSRect(origin: NSPoint(x: -icon.minX - extent, y: icon.maxY - imageSize.height),
                                                   size: imageSize))
                 #expect((component.contents as? NSImage) === preview.image)
             }
@@ -1264,6 +1268,14 @@ struct TrackDropHighlightTests {
         let near = try #require(bitmap.colorAt(x: x, y: Int((row.size.height + 1) * scale))?.usingColorSpace(.sRGB))
         let far = try #require(bitmap.colorAt(x: x, y: Int((row.size.height + 4) * scale))?.usingColorSpace(.sRGB))
         #expect(front.alphaComponent == 0)
+        let midRowY = Int(row.size.height / 2 * scale)
+        let leftInset = PlaylistRowMetrics.edgeInset
+        let nearLeft = try #require(bitmap.colorAt(x: Int((leftInset + 4) * scale), y: midRowY))
+        let farLeft = try #require(bitmap.colorAt(x: Int((leftInset + 1) * scale), y: midRowY))
+        let right = try #require(bitmap.colorAt(x: Int((stack.size.width - leftInset + 1) * scale), y: midRowY))
+        #expect(abs(nearLeft.alphaComponent - near.alphaComponent) < 0.02)
+        #expect(abs(farLeft.alphaComponent - far.alphaComponent) < 0.02)
+        #expect(right.alphaComponent == 0)
         for (strip, color) in zip([near, far], [PlaylistRowPalette.stackNearEdge, PlaylistRowPalette.stackFarEdge]) {
             // Rasterize the reference through the same color space as the preview.
             let swatch = NSImage(size: NSSize(width: 4, height: 4), flipped: false) { bounds in
@@ -1451,7 +1463,7 @@ struct TrackDropHighlightTests {
         #expect(drag.items.first === rows[1])
         #expect(preview.source === nodes[1])
         #expect(preview.image.size.height == sourceFrame.height + 3)
-        #expect(preview.imageFrame(at: pointer).origin == NSPoint(x: sourceFrame.minX + 6, y: sourceFrame.minY + 9))
+        #expect(preview.imageFrame(at: pointer).origin == NSPoint(x: sourceFrame.minX + 3, y: sourceFrame.minY + 9))
         let icon = drag.items[0].draggingFrame
         #expect(icon.minX == sourceFrame.minX + 6 + PlaylistRowMetrics.thumbnailX)
         #expect(icon.midY == sourceFrame.midY + 9)

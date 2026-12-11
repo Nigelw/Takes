@@ -92,7 +92,7 @@ enum PlaylistRowMetrics {
     static let disclosureOverlap: CGFloat = 4
     static let thumbnailSide: CGFloat = 34
     static let thumbnailRadius: CGFloat = 4
-    /// The stacked-card edges below and right of a multi-version item's
+    /// The stacked-card edges below and left of a multi-version item's
     /// thumbnail: each a 2 pt strip.
     static let thumbnailStack = CardStack(shrink: 1, step: 3)
     static let thumbnailStackDepth = 2
@@ -116,8 +116,8 @@ enum PlaylistRowMetrics {
 }
 
 /// Cards stacked behind a thumbnail or row preview. Each card is `shrink`
-/// smaller on every side and `step` further down and to the right than the
-/// one in front, so an L-shaped strip of it shows below and right of it.
+/// smaller on every side and `step` further down and to the left than the
+/// one in front, so an L-shaped strip of it shows below and left of it.
 /// Flipped coordinates.
 struct CardStack {
     let shrink: CGFloat
@@ -128,7 +128,7 @@ struct CardStack {
         guard depth > 0 else { return [] }
         return (1...depth).map { index in
             let n = CGFloat(index)
-            return front.insetBy(dx: n * shrink, dy: n * shrink).offsetBy(dx: n * step, dy: n * step)
+            return front.insetBy(dx: n * shrink, dy: n * shrink).offsetBy(dx: -n * step, dy: n * step)
         }
     }
 
@@ -155,7 +155,7 @@ struct CardStack {
     }
 
     /// How far the farthest card shows past the front one, both below and
-    /// to the right.
+    /// to the left.
     func extent(depth: Int) -> CGFloat { CGFloat(max(depth, 0)) * (step - shrink) }
 }
 
@@ -1511,7 +1511,7 @@ final class PlaylistNSOutlineView: NSOutlineView {
         guard row >= 0 else { return false }
         let rowFrame = rect(ofRow: row)
         let pointer = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
-        let imageAtSource = NSRect(origin: rowFrame.origin, size: preview.image.size)
+        let imageAtSource = preview.imageFrame(alignedToRowAt: rowFrame.origin)
         let start = preview.imageFrame(at: pointer)
         let destination = RowDragReturn.destination(row: rowFrame, image: imageAtSource, viewport: convert(clip.bounds, from: clip))
         let startInHost = host.convert(start, from: self)
@@ -2354,7 +2354,7 @@ final class PlaylistDisclosureButton: NSView {
 /// placeholder, `RecordPlaceholder.thumbnail`), the
 /// stacked-card edges of a multi-version item, the now-playing or
 /// missing-file overlay, and a rejected track's broken-heart badge. Laid out flipped;
-/// the stack edges show `stackExtent` below and right of the tile
+/// the stack edges show `stackExtent` below and left of the tile
 /// (`CardStack`).
 /// A dimmed track's tile goes greyscale at 45% (culling §9.1).
 final class PlaylistThumbnailView: NSView {
@@ -2367,9 +2367,9 @@ final class PlaylistThumbnailView: NSView {
     static var size: NSSize {
         NSSize(width: PlaylistRowMetrics.thumbnailSide + stackExtent, height: PlaylistRowMetrics.thumbnailSide + stackExtent)
     }
-    /// The tile, at the top left; the stack shows below and right of it.
+    /// The tile leaves room for the stack on its left.
     static var tileRect: NSRect {
-        NSRect(x: 0, y: 0, width: PlaylistRowMetrics.thumbnailSide, height: PlaylistRowMetrics.thumbnailSide)
+        NSRect(x: stackExtent, y: 0, width: PlaylistRowMetrics.thumbnailSide, height: PlaylistRowMetrics.thumbnailSide)
     }
     /// The broken-heart badge: 16 pt, overhanging the tile's corner by
     /// 4 pt right and 3 pt down, so the badge and its 2 pt ring stay inside
@@ -2460,7 +2460,7 @@ final class PlaylistThumbnailView: NSView {
         typealias M = PlaylistRowMetrics
         let tileRect = Self.tileRect
         // Each card is the tile shrunk by 1 pt per step and moved down and
-        // right, so a 2 pt strip of it shows past the card in front
+        // left, so a 2 pt strip of it shows past the card in front
         // (`CardStack`). Each edge draws only that strip: the fills are
         // translucent.
         let edges = [(nearEdge, PlaylistRowPalette.stackNearEdge), (farEdge, PlaylistRowPalette.stackFarEdge)]
@@ -2491,7 +2491,7 @@ final class PlaylistThumbnailView: NSView {
         cards.cutout = nil
         addSubview(cards)
         addSubview(badge)
-        // The badge's ring reaches past the bottom edge, inside the row.
+        // The badge's ring reaches past the right and bottom edges, inside the row.
         clipsToBounds = false
         setAccessibilityElement(false)
     }

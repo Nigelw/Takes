@@ -159,7 +159,7 @@ Replaces the current column table. Still an `NSOutlineView`
   titles align whether or not a row has versions. Chevron only on items
   with more than one version; rotates when expanded.
 - 34 pt artwork thumbnail, 4 pt radius. Items with versions show a stacked
-  look: two offset card edges up and to the right (`3,-3` and `6,-6`).
+  look: two offset card edges down and to the left (`-3,3` and `-6,6`).
   Items without artwork show a neutral tile with a music-note glyph.
 - Key version's title (13 pt semibold) over its artist (11 pt secondary).
 - Trailing duration (12 pt, tabular digits).
