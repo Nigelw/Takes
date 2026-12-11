@@ -201,11 +201,11 @@ macOS **small** controls (`.controlSize(.small)`, 20 pt tall, 10 pt glyphs).
 
 | Mode | Left | Right |
 |---|---|---|
-| Playlist | `+`/`−` segmented (Add Files / Remove Selected) · Reject button · `…` pull-down menu (the organisation commands from `PlaylistCommandContext`) | `6 tracks · 19:35` (item count and total duration) |
+| Playlist | `+`/`−` segmented (Add Files / Remove Selected) · Reject button | `6 tracks · 19:35` (item count and total duration) |
 | Compare | `+`/`−` segmented (Add Version / Remove Active Version) · Align button · Reject button | Zoom: magnifier − · small slider · magnifier + (no Fit button) |
 
 Built in milestone 5; the decisions it settled (surface and light values,
-the pull-down's contents, the summary, Remove Active Version, Align, zoom,
+the summary, Remove Active Version, Align, zoom,
 and the window minimum) are in §13.
 
 ## 8. Compare area
@@ -297,8 +297,8 @@ Each is meant to fit one session and leave the app working.
    commands stay in the menus (§13).
 5. **Bottom bars.** *Done.* One 30 pt small-control bar layout for both
    modes, below the playlist table and the compare lanes. Playlist: Add
-   Files… / Remove Selected, the `…` pull-down with the Playlist menu's
-   organisation commands, and the `6 tracks · 19:35` summary. Compare: Add
+   Files… / Remove Selected, the Reject button, and the
+   `6 tracks · 19:35` summary. Compare: Add
    Version… / Remove Active Version, the Align button (its progress, outcome
    flash and "Analyze Further" popover back from the pre-A2 header, replacing
    the interim alert), and zoom. Settled the window minimum height (§13).
@@ -580,17 +580,10 @@ None open. The version check for a missing file was decided in milestone 3
   Remove Selected; Add Version… / Remove Active Version). + opens ⌘O's
   dialog, whose import destination is captured as usual (new items in the
   playlist, the compared item in compare); − runs Delete's command.
-- **`…` pull-down** (milestone 5). A standard pull-down button (ellipsis and
-  indicator) holding the Playlist menu's list, shared as one view
-  (`playlistOrganizationMenuItems`): Move Up, Move Down, Group as
-  Versions and Ungroup Versions. It leaves out Reject, which has its own
-  button beside the pull-down. The commands act on the selection with the
-  menu's validation. The pull-down is disabled while the playlist is
-  empty, when every command in it is.
 - **Reject button** (after milestone 5). A small bordered button with the
   broken heart (`RejectedMark.templateImage`, 12 pt) in both bars
-  (`BottomBarRejectButton`): in the playlist between the +/− control and
-  the `…` pull-down, in compare after Align. It runs Reject / Clear
+  (`BottomBarRejectButton`), after the +/− control in the playlist and
+  after Align in compare. It runs Reject / Clear
   Rejection (culling §4.1) with the menu's targets and validation: the
   selection in the playlist, the active lane in compare. The heart is
   filled when every target is rejected (the command reads Clear Rejection)

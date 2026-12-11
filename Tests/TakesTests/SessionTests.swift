@@ -966,6 +966,17 @@ struct SessionTests {
     }
 
     @Test
+    func musicPlaylistScriptPassesStructuredArgumentsOffTheMainActor() async throws {
+        let value = "A filename with quotes \"and\" a\nline break.wav"
+        let reply = try await Task.detached {
+            let script = try MusicPlaylistScript(source: "on echoPath(sourcePath)\nreturn {\"ok\", sourcePath}\nend echoPath")
+            let result = try script.call("echoPath", [value])
+            return [result.atIndex(1)?.stringValue, result.atIndex(2)?.stringValue]
+        }.value
+        #expect(reply == ["ok", value])
+    }
+
+    @Test
     func infoPlistDeclaresAppleEventsUsageDescription() throws {
         let plistURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -980,7 +991,7 @@ struct SessionTests {
         )
 
         let usage = plist["NSAppleEventsUsageDescription"] as? String
-        #expect(usage == "Takes needs to get the current selection from Finder and Apple Music.")
+        #expect(usage == "Takes reads selected files from Finder and Music and adds tracks to playlists you choose in Music.")
     }
 
     @Test
@@ -2869,12 +2880,11 @@ struct SessionTests {
 
     @MainActor
     @Test
-    func playlistBottomBarFollowsTheSelectionCommands() {
+    func playlistRemoveCommandAcceptsSelectedItemsAndVersions() {
         let empty = PlaylistCommandContext(
             coordinator: PlaylistCoordinator(), presentation: PlaylistPresentationState(), undoManager: nil
         )
-        #expect(PlaylistBottomBarState(context: empty) == PlaylistBottomBarState(itemCount: 0, canRemoveSelection: false))
-        #expect(!PlaylistBottomBarState(context: empty).canShowActions)
+        #expect(!empty.canRemove)
 
         let taxman = makeSummaryItem("Taxman", durations: [159, 161])
         let rigby = makeSummaryItem("Eleanor Rigby", durations: [127])
@@ -2884,18 +2894,13 @@ struct SessionTests {
             presentation: presentation,
             undoManager: nil
         )
-        // Nothing selected: nothing to remove, but Clear Playlist is in the
-        // pull-down.
-        var state = PlaylistBottomBarState(context: context)
-        #expect(!state.canRemove)
-        #expect(state.canShowActions)
+        #expect(!context.canRemove)
 
         presentation.selection = [.item(rigby.id)]
-        state = PlaylistBottomBarState(context: context)
-        #expect(state.canRemove)
+        #expect(context.canRemove)
 
         presentation.selection = [.version(taxman.versions[1].id)]
-        #expect(PlaylistBottomBarState(context: context).canRemove)
+        #expect(context.canRemove)
     }
 
     @Test
@@ -3026,9 +3031,9 @@ struct SessionTests {
     func windowFittingHeightsCoverEveryRowOrLane() {
         #expect(TakesWindowPolicy.playlistControlBarHeight(showsArtwork: true) == 130)
         #expect(TakesWindowPolicy.playlistControlBarHeight(showsArtwork: false) == 142)
-        // 360 + 130 + 6 + 4 × 46 + 2 × 30 + 6 + 30.
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: true, width: 360) == 764)
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: false, width: 360) == 416)
+        // 360 + 130 + 5 + 4 × 46 + 2 × 30 + 5 + 30.
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: true, width: 360) == 774)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: false, width: 360) == 426)
         // Few or no rows never go below the minimum.
         #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 0, versionRows: 0, showsArtwork: true, width: 260) == 519)
         #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 0, showsArtwork: true, width: 360) == 619)

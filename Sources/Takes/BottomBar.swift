@@ -178,27 +178,8 @@ enum PlaylistSummaryText {
     }
 }
 
-/// Which playlist bar controls are enabled (A2 §7). Each follows the
-/// validation of the commands it shares an action with.
-struct PlaylistBottomBarState: Equatable {
-    /// Remove Selected: Delete's rule, any selected item or version.
-    var canRemove: Bool
-    /// The `…` pull-down: every command in it needs at least one item.
-    var canShowActions: Bool
-
-    init(itemCount: Int, canRemoveSelection: Bool) {
-        canRemove = canRemoveSelection
-        canShowActions = itemCount > 0
-    }
-
-    @MainActor
-    init(context: PlaylistCommandContext) {
-        self.init(itemCount: context.coordinator.workspace.items.count, canRemoveSelection: context.canRemove)
-    }
-}
-
 /// The playlist's bottom bar (A2 §7): Add Files… / Remove Selected, Reject,
-/// the `…` pull-down with the Playlist menu's organisation commands, and the summary.
+/// and the summary.
 struct PlaylistBottomBar: View {
     let coordinator: PlaylistCoordinator
     @ObservedObject var presentation: PlaylistPresentationState
@@ -207,14 +188,12 @@ struct PlaylistBottomBar: View {
 
     var body: some View {
         let context = PlaylistCommandContext(coordinator: coordinator, presentation: presentation, undoManager: undoManager)
-        let state = PlaylistBottomBarState(context: context)
-        let availability = PlaylistOrganizationAvailability(context)
         let items = coordinator.workspace.items
         BottomBarLayout {
             BottomBarAddRemoveControl(
                 addLabel: "Add Files…",
                 removeLabel: "Remove Selected",
-                canRemove: state.canRemove,
+                canRemove: context.canRemove,
                 // ⌘O and Delete: the shared import path, and the selection-
                 // aware removal.
                 add: {
@@ -224,21 +203,8 @@ struct PlaylistBottomBar: View {
             )
             .fixedSize()
             BottomBarRejectButton(
-                clears: availability.rejectionClears, isEnabled: availability.canReject, action: context.toggleRejection
+                clears: context.rejectionClears, isEnabled: context.canToggleRejection, action: context.toggleRejection
             )
-            Menu {
-                playlistOrganizationMenuItems(
-                    // Reject has its own button beside the pull-down.
-                    context: context, availability: availability, move: context.moveSelection, toggleRejection: nil
-                )
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuIndicator(.visible)
-            .fixedSize()
-            .disabled(!state.canShowActions)
-            .help("Playlist Actions")
-            .accessibilityLabel("Playlist Actions")
         } trailing: {
             Text(PlaylistSummaryText.text(for: items, selection: presentation.selection))
                 .font(.system(size: 11))

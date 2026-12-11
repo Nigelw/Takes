@@ -13,6 +13,7 @@ final class PlaylistPresentationState: ObservableObject {
     @Published var selection: Set<PlaylistRowID> = []
     @Published var expanded: Set<UUID> = []
     @Published var locateVersionID: UUID?
+    @Published var musicPlaylistRequest: MusicPlaylistRequest?
     @Published var listHasFocus = false
 
     /// Rows in display order: each item, then its versions while a
@@ -77,6 +78,19 @@ struct PlaylistCommandContext {
     func selectAll() {
         guard isPlaylist else { return }
         presentation.selection = Set(presentation.visibleRows(in: coordinator.workspace))
+    }
+
+    func canSelectTracks(rejected: Bool) -> Bool {
+        guard isPlaylist else { return false }
+        let items = coordinator.workspace.items
+        return items.contains(where: \.isRejected) && (rejected || items.contains { !$0.isRejected })
+    }
+
+    func selectTracks(rejected: Bool) {
+        guard canSelectTracks(rejected: rejected) else { return }
+        presentation.selection = Set(coordinator.workspace.items.lazy
+            .filter { $0.isRejected == rejected }
+            .map { .item($0.id) })
     }
 
     func deselectAll() {
@@ -160,7 +174,7 @@ struct PlaylistCommandContext {
         coordinator.toggleRejection(itemIDs: targets.items, versionIDs: targets.versions, undoManager: undoManager)
     }
 
-    /// View ▸ Compare Versions (⌘]): the one multi-version item the selection points
+    /// Playback ▸ Compare Versions (⌘]): the one multi-version item the selection points
     /// at, as the row's Compare pill and context menu allow.
     var compareItemID: UUID? {
         let rows = targetRows
@@ -197,6 +211,24 @@ struct PlaylistCommandContext {
     func locate() {
         guard isPlaylist else { return }
         presentation.locateVersionID = locateVersionID
+    }
+
+    var musicPlaylistVersions: [PlaylistVersion] {
+        let rows = targetRows
+        guard !rows.isEmpty else { return [] }
+        return coordinator.workspace.items.flatMap { item in
+            if rows.contains(.item(item.id)) {
+                return item.versions.filter { !$0.isRejected }
+            }
+            return item.versions.filter { rows.contains(.version($0.id)) }
+        }
+    }
+
+    func addToMusicPlaylist() {
+        guard presentation.musicPlaylistRequest == nil else { return }
+        let versions = musicPlaylistVersions
+        guard !versions.isEmpty else { return }
+        presentation.musicPlaylistRequest = MusicPlaylistRequest(versions: versions)
     }
 
     private struct Move {
@@ -242,7 +274,7 @@ struct PlaylistCommandContext {
 }
 
 /// Culling's Reject / Clear Rejection command, shared by the Playlist menu,
-/// the bottom bar's pull-down, the row and lane-strip context menus, and the
+/// the bottom bars, the row and lane-strip context menus, and the
 /// key monitor.
 enum PlaylistRejectionCommand {
     static let key: KeyEquivalent = "r"
@@ -262,10 +294,12 @@ struct PlaylistOrganizationAvailability: Equatable {
     let canMoveDown: Bool
     let canReject: Bool
     let rejectionClears: Bool
+    let canAddToMusicPlaylist: Bool
 
     @MainActor
     init(_ context: PlaylistCommandContext) {
         let isPlaylist = context.coordinator.mode == .playlist
+        canAddToMusicPlaylist = !context.musicPlaylistVersions.isEmpty
         canGroup = isPlaylist && context.canGroup
         canSeparate = isPlaylist && context.canSeparate
         canMoveUp = isPlaylist ? context.canMove(.up) : context.coordinator.canMoveActiveComparisonVersion(.up)
@@ -333,19 +367,39 @@ struct PlaylistCommands: Commands {
                 Divider()
             }
 
-            playlistOrganizationMenuItems(context: context, availability: availability, move: { direction in
-                if coordinator.mode == .playlist {
-                    context?.moveSelection(direction)
-                } else {
-                    coordinator.moveActiveComparisonVersion(direction, undoManager: NSApp.mainWindow?.undoManager)
-                }
-            }, toggleRejection: {
+            Button("Move Up") { move(.up) }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(availability?.canMoveUp != true)
+            Button("Move Down") { move(.down) }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(availability?.canMoveDown != true)
+
+            Divider()
+
+            Button("Group Versions") { context?.group() }
+                .keyboardShortcut("g", modifiers: [.command])
+                .disabled(availability?.canGroup != true)
+            Button("Ungroup Versions") { context?.separate() }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(availability?.canSeparate != true)
+
+            Divider()
+
+            Button(availability?.rejectionTitle ?? PlaylistRejectionCommand.title(clears: false)) {
                 if let active = coordinator.activeComparisonVersionID {
                     coordinator.toggleRejection(versionIDs: [active], undoManager: NSApp.mainWindow?.undoManager)
                 } else {
                     context?.toggleRejection()
                 }
-            })
+            }
+            .keyboardShortcut(PlaylistRejectionCommand.key, modifiers: PlaylistRejectionCommand.modifiers)
+            .disabled(availability?.canReject != true)
+
+            if !isComparison {
+                Divider()
+                Button("Add to Music Playlist…") { context?.addToMusicPlaylist() }
+                    .disabled(availability?.canAddToMusicPlaylist != true)
+            }
 
             Divider()
 
@@ -362,40 +416,19 @@ struct PlaylistCommands: Commands {
             .disabled(openFileCommandState == nil || canClearTracks != true || canUseGlobalMenuShortcuts != true)
         }
     }
-}
 
-/// The organisation commands, acting on the selection. The Playlist menu and
-/// the bottom bar's `…` pull-down (A2 §7) both show this one list; the
-/// pull-down leaves out Reject, which has its own button beside it.
-@MainActor @ViewBuilder
-func playlistOrganizationMenuItems(
-    context: PlaylistCommandContext?, availability: PlaylistOrganizationAvailability?,
-    move: @escaping (RowMoveDirection) -> Void, toggleRejection: (() -> Void)?
-) -> some View {
-    Button("Move Up") { move(.up) }
-        .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-        .disabled(availability?.canMoveUp != true)
-    Button("Move Down") { move(.down) }
-        .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-        .disabled(availability?.canMoveDown != true)
-    Divider()
-    Button("Group Versions") { context?.group() }
-        .keyboardShortcut("g", modifiers: [.command])
-        .disabled(availability?.canGroup != true)
-    Button("Ungroup Versions") { context?.separate() }
-        .keyboardShortcut("g", modifiers: [.command, .shift])
-        .disabled(availability?.canSeparate != true)
-    if let toggleRejection {
-        Divider()
-        Button(availability?.rejectionTitle ?? PlaylistRejectionCommand.title(clears: false)) { toggleRejection() }
-            .keyboardShortcut(PlaylistRejectionCommand.key, modifiers: PlaylistRejectionCommand.modifiers)
-            .disabled(availability?.canReject != true)
+    private func move(_ direction: RowMoveDirection) {
+        if isComparison {
+            coordinator.moveActiveComparisonVersion(direction, undoManager: NSApp.mainWindow?.undoManager)
+        } else {
+            context?.moveSelection(direction)
+        }
     }
 }
 
 /// The playlist list (A2 §6). There is no header bar: the bottom bar below
-/// it (`PlaylistBottomBar`, A2 §7) carries Add Files…, Remove Selected and
-/// organisation commands shared with the Playlist menu.
+/// it (`PlaylistBottomBar`, A2 §7) carries Add Files…, Remove Selected,
+/// Reject and the summary.
 struct PlaylistView: View {
     let coordinator: PlaylistCoordinator
     @ObservedObject var presentation: PlaylistPresentationState

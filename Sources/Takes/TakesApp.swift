@@ -521,12 +521,13 @@ enum TakesWindowPolicy {
             + ControlBarMetrics.readoutTopSpacing + PlaylistControlBarReadout.height + ControlBarMetrics.readoutBottomPadding
     }
 
-    /// The window height that shows every row of the playlist table without
-    /// scrolling, never below the minimum.
+    /// The window height that fits the playlist rows and their end padding,
+    /// never below the minimum.
     @MainActor
     static func playlistFittingHeight(itemRows: Int, versionRows: Int, showsArtwork: Bool, width: CGFloat) -> CGFloat {
         let list = PlaylistRowMetrics.itemHeight * CGFloat(itemRows)
             + PlaylistRowMetrics.versionHeight * CGFloat(versionRows)
+            + (itemRows > 0 ? 2 * PlaylistRowMetrics.verticalPadding : 0)
         let height = (showsArtwork ? width : 0) + playlistControlBarHeight(showsArtwork: showsArtwork)
             + list + BottomBarMetrics.height
         return max(height, minimumHeight(showsArtwork: showsArtwork, width: width))
@@ -1092,6 +1093,12 @@ private struct EditCommands: Commands {
                 .keyboardShortcut("a", modifiers: [.command])
                 .disabled(selectAllResponder == nil)
             }
+            if !isComparison, let playlistContext {
+                Button("Select Rejected") { playlistContext.selectTracks(rejected: true) }
+                    .disabled(!selectsPlaylistRows || !playlistContext.canSelectTracks(rejected: true))
+                Button("Select Kept") { playlistContext.selectTracks(rejected: false) }
+                    .disabled(!selectsPlaylistRows || !playlistContext.canSelectTracks(rejected: false))
+            }
             Button(isComparison ? "Deselect" : "Deselect All") {
                 if isComparison {
                     coordinator.deselectLoop()
@@ -1121,7 +1128,9 @@ private struct PlaybackCommands: Commands {
     let coordinator: PlaylistCoordinator
     private var controller: PlaybackController { coordinator.controller }
     private var isComparison: Bool { coordinator.mode.itemID != nil }
+    @FocusedValue(\.playlistCommandContext) private var playlistContext
     @FocusedValue(\.canUseGlobalMenuShortcuts) private var canUseGlobalMenuShortcuts
+    @FocusedValue(\.mainWindowCommandState) private var mainWindowCommandState
 
     var body: some Commands {
         CommandMenu("Playback") {
@@ -1230,6 +1239,16 @@ private struct PlaybackCommands: Commands {
 
             Divider()
 
+            Button("Compare Versions") { playlistContext?.compare() }
+                .keyboardShortcut("]", modifiers: [.command])
+                .disabled(!showsPlaylist || isComparison || playlistContext?.compareItemID == nil)
+
+            Button("Back to Playlist") { Task { await coordinator.backToPlaylist() } }
+                .keyboardShortcut("[", modifiers: [.command])
+                .disabled(!showsPlaylist || !isComparison)
+
+            Divider()
+
             Button("Auto-Align Tracks") {
                 controller.autoAlignTracks()
             }
@@ -1273,13 +1292,13 @@ private struct PlaybackCommands: Commands {
         }
     }
 
+    private var showsPlaylist: Bool { mainWindowCommandState?.visibility.showsPlaylist == true }
     private var skipModifiers: EventModifiers { isComparison ? [] : [.option] }
 }
 
 private struct ViewCommands: Commands {
     let coordinator: PlaylistCoordinator
     private var controller: PlaybackController { coordinator.controller }
-    @FocusedValue(\.playlistCommandContext) private var playlistContext
     @FocusedValue(\.canUseGlobalMenuShortcuts) private var canUseGlobalMenuShortcuts
     @FocusedValue(\.mainWindowCommandState) private var mainWindowCommandState
 
@@ -1292,13 +1311,6 @@ private struct ViewCommands: Commands {
                 .keyboardShortcut(region.visibilityShortcut)
                 .disabled(mainWindowCommandState?.visibility.canToggle(region) != true)
             }
-            Divider()
-            Button("Compare Versions") { playlistContext?.compare() }
-                .keyboardShortcut("]", modifiers: [.command])
-                .disabled(!showsPlaylist || coordinator.mode.itemID != nil || playlistContext?.compareItemID == nil)
-            Button("Back to Playlist") { Task { await coordinator.backToPlaylist() } }
-                .keyboardShortcut("[", modifiers: [.command])
-                .disabled(!showsPlaylist || coordinator.mode.itemID == nil)
             Divider()
             Button("Zoom In") {
                 controller.stepZoom(zoomingIn: true)
@@ -1331,8 +1343,6 @@ private struct ViewCommands: Commands {
             Divider()
         }
     }
-
-    private var showsPlaylist: Bool { mainWindowCommandState?.visibility.showsPlaylist == true }
 
     private var canUseZoomShortcuts: Bool {
         coordinator.mode.itemID != nil && canUseGlobalMenuShortcuts == true

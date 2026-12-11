@@ -73,11 +73,10 @@ Key ownership:
   `BottomBarLayout` and `BottomBarMetrics`, the +/− segmented control
   (`BottomBarAddRemoveControl`), the Reject button
   (`BottomBarRejectButton`), the playlist bar (`PlaylistBottomBar`, its
-  `…` pull-down and summary text, `PlaylistSummaryText`), the compare bar
+  summary text in `PlaylistSummaryText`), the compare bar
   (`CompareBottomBar`: `CompareAlignButton` with the "Couldn't Align Tracks"
   popover and `AlignmentOfferText`, and the zoom leaf `CompareZoomControl`),
-  and each bar's enablement (`PlaylistBottomBarState`,
-  `CompareBottomBarState`).
+  and the compare bar's enablement (`CompareBottomBarState`).
 - `DotMatrixReadout.swift`: the playlist readout
   (`PlaylistControlBarReadout`, its title rule in `ControlBarReadoutTitle`),
   the elapsed-time leaf both modes use (`ControlBarElapsedDigits`), the
@@ -103,12 +102,9 @@ Key ownership:
   header bar), selection/expansion presentation state, the Playlist menu, and
   the selection-aware organization commands (`PlaylistCommandContext`,
   including Reject / Clear Rejection's targets, `rejectionTargets`); the
-  shared organization menu builder (`playlistOrganizationMenuItems`) and
-  focused validation (`PlaylistOrganizationAvailability`) for the Playlist
-  menu and the bottom bar's `…` pull-down (Move Up/Down, Group/Ungroup
-  Versions, Reject, in that order; the pull-down passes no
-  `toggleRejection` and leaves Reject out, since the bar has a Reject
-  button); and `PlaylistRejectionCommand`
+  Playlist menu's focused validation (`PlaylistOrganizationAvailability`)
+  for Move Up/Down, Group/Ungroup Versions, and Reject, in that order;
+  and `PlaylistRejectionCommand`
   (the command's title rule and its R key).
 - `PlaylistOutlineView.swift`: the playlist table — an `NSOutlineView` wrapped
   in `NSViewRepresentable` (items with versions as children), the A2 rows
@@ -207,6 +203,11 @@ Key ownership:
   `AVURLAsset`, and audio-runtime file preparation.
 - `LibraryTrackSelectionLoader.swift`: AppleScript-based Music.app selection
   loading.
+- `MusicPlaylistLibrary.swift` and `MusicPlaylistSheet.swift`: playlist-only
+  Add to Music Playlist… from the Playlist and row menus. Track rows send all
+  kept versions in order and cover selected child rows. A selected child on
+  its own sends that version. Music's playlist picker uses persistent IDs, and
+  the AppleScript transfer reuses existing entries and reports partial results.
 - `StreamingTrackImport.swift`: streaming URL metadata, yt-dlp management, and
   downloaded audio import.
 - `SoftwareUpdater.swift`: Sparkle and yt-dlp update state, including the
@@ -384,6 +385,11 @@ These are here to prevent parallel implementations and subtle regressions:
   vertical autoscroll step by elapsed time and eases the speed toward the
   viewport edge. Trackpad and wheel scrolling bypass that cap. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
+  The playlist's 5 pt end padding scrolls with the rows (`PlaylistClipView`).
+  The empty outline shares the populated outline's top scroll origin so the
+  first import shows the top padding even when the rows overflow the window.
+  When files are added or removed, the outline retains the first visible row
+  as a scroll anchor when possible and clamps the offset to the padded range.
 - Finder file drops are position
   independent: they go through the shared import path, which merges into a
   metadata match or appends. Holding Shift at drop time creates one new
@@ -479,9 +485,8 @@ These are here to prevent parallel implementations and subtle regressions:
   (`PlaylistCommandContext.rejectionTargets`), where a selected item row
   targets the track only and version rows their versions; in compare the
   active lane, or the right-clicked lane in Compare. It appears in
-  the Playlist menu (`playlistOrganizationMenuItems`), the row context
-  menu, both bottom bars' Reject button and the lane menu, not the
-  bottom bar's `…`. ⌘R runs it in both modes through the key monitor
+  the Playlist menu, the row context menu, both bottom bars' Reject button
+  and the lane menu. ⌘R runs it in both modes through the key monitor
   (`PlaylistRejectionCommand.keyCode`). Rejecting never moves rows, never
   changes the selection and never refreshes the audio runtime
   (`runtimeRequiresRefresh` ignores the flags): the current track or version
@@ -517,9 +522,7 @@ These are here to prevent parallel implementations and subtle regressions:
   (⌘O's dialog) and Remove Selected (Delete's selection-aware removal),
   Reject (`BottomBarRejectButton`, the menu's targets; its heart is
   filled when every target is rejected, an outline otherwise, mixed
-  selections included, like Photos' Favorite button), the
-  `…` pull-down with the Playlist menu's organization commands except
-  Reject, and the
+  selections included, like Photos' Favorite button), and the
   `N tracks · m:ss` summary (one track per item, at its key version's
   duration; rejected tracks are left out). Selecting multiple track rows
   shows `N of M tracks · m:ss` with the selected duration. This view
@@ -566,7 +569,10 @@ These are here to prevent parallel implementations and subtle regressions:
   unavailable. The control bar's buttons and the media keys use the same
   commands. ⌥← / ⌥→ skip (⇧ for 10 s), since plain arrows move through the
   list. Edit ▸ Select All (⌘A) selects all visible rows in playlist mode when
-  the list is shown and has tracks. Edit ▸ Deselect All (⌘D) and Esc clear the selection. Playlist ▸ Go
+  the list is shown and has tracks. Select Rejected and Select Kept replace
+  the selection with matching track rows regardless of expansion. Both
+  require a rejected track, and Select Kept also requires a kept track.
+  Edit ▸ Deselect All (⌘D) and Esc clear the selection. Playlist ▸ Go
   to Current Song (⌘L) selects the current item. Compare: X / ⇧X Switch Track (passing
   over rejected and missing lanes in displayed order, Blind Listening's included,
   wrapping; disabled when `ComparisonSession.canSwitchPlayback` finds no
@@ -578,8 +584,9 @@ These are here to prevent parallel implementations and subtle regressions:
   for Show/Hide Artwork, Player and Playlist
   (`WorkspaceVisibility.Region.visibilityShortcut`, through
   `MainWindowCommandState.toggleVisibility`, the titlebar toggles' path).
-  Compare's Auto-Align Tracks is ⇧⌘A. Playlist only: ⌘] Compare Versions (`PlaylistCommandContext.compare`,
-  one multi-version item), ⌥⌘S Shuffle, ⌘G / ⇧⌘G Group / Ungroup Versions,
+  Playback has Compare Versions (⌘], `PlaylistCommandContext.compare`, one
+  multi-version item) and Back to Playlist (⌘[) together above Auto-Align
+  Tracks (⇧⌘A). Playlist only: ⌥⌘S Shuffle, ⌘G / ⇧⌘G Group / Ungroup Versions,
   File ▸ Locate File… (`locateVersionID`). Both modes: ⌥⌘↑ / ⌥⌘↓
   Move Up / Down. The Playback menu ends with Nudge Track (⌘J / ⌘K, ⇧ for
   larger steps), Reset Offset for the active compare lane, and Reset All
@@ -618,7 +625,7 @@ These are here to prevent parallel implementations and subtle regressions:
   Track fit, in both modes
   (`TakesWindowPolicy.frameFittingContent`): adding tracks grows a window
   too short to show every row (`playlistFittingHeight`: item rows and
-  expanded version rows; `compareFittingHeight`: one lane per version),
+  expanded version rows, with 5 pt above and below; `compareFittingHeight`: one lane per version),
   removing tracks shrinks a window taller than the rest need, and a window
   already tall enough keeps its height; top edge fixed, growth stops at the
   screen's bottom. `WorkspaceView.scheduleContentFit` follows the
@@ -886,7 +893,7 @@ These are here to prevent parallel implementations and subtle regressions:
   shortens their scroll area, never a lane. Every control runs an existing
   command (`OpenFileCommandState`, `PlaylistCommandContext`, the
   controller's align and zoom methods) and follows that command's
-  validation (`PlaylistBottomBarState`, `CompareBottomBarState`); do not add
+  validation (`PlaylistCommandContext`, `CompareBottomBarState`); do not add
   parallel add, remove, organize, align or zoom paths. Remove Active Version
   follows the lane strip's Remove Version: enabled for any active version,
   and removing an item's last version removes the item and returns to the

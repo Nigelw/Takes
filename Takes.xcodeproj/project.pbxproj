@@ -15,6 +15,8 @@
 		A10000000000000000000026 /* TakesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* TakesApp.swift */; };
 		A10000000000000000000027 /* TransportMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* TransportMapping.swift */; };
 		A10000000000000000000028 /* LibraryTrackSelectionLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001B /* LibraryTrackSelectionLoader.swift */; };
+		B17DD2D3F949460A9CA06001 /* MusicPlaylistLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17DD2D3F949460A9CA06003 /* MusicPlaylistLibrary.swift */; };
+		B17DD2D3F949460A9CA06002 /* MusicPlaylistSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17DD2D3F949460A9CA06004 /* MusicPlaylistSheet.swift */; };
 		A10000000000000000000029 /* Assets/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001C /* Assets/Assets.xcassets */; };
 		A10000000000000000000031 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* SessionTests.swift */; };
 		A10000000000000000000032 /* TransportMappingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019 /* TransportMappingTests.swift */; };
@@ -110,6 +112,8 @@
 		A10000000000000000000019 /* TransportMappingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportMappingTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001A /* Takes-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Takes-Info.plist"; sourceTree = "<group>"; };
 		A1000000000000000000001B /* LibraryTrackSelectionLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTrackSelectionLoader.swift; sourceTree = "<group>"; };
+		B17DD2D3F949460A9CA06003 /* MusicPlaylistLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicPlaylistLibrary.swift; sourceTree = "<group>"; };
+		B17DD2D3F949460A9CA06004 /* MusicPlaylistSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicPlaylistSheet.swift; sourceTree = "<group>"; };
 		A1000000000000000000001C /* Assets/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets/Assets.xcassets; sourceTree = "<group>"; };
 		A1000000000000000000001D /* TrackDropHighlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackDropHighlightTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001E /* Takes.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Takes.entitlements; sourceTree = "<group>"; };
@@ -280,6 +284,8 @@
 				A1000000000000000000C00E /* RejectedMark.swift */,
 				A10000000000000000000013 /* KeyMonitor.swift */,
 				A1000000000000000000001B /* LibraryTrackSelectionLoader.swift */,
+				B17DD2D3F949460A9CA06003 /* MusicPlaylistLibrary.swift */,
+				B17DD2D3F949460A9CA06004 /* MusicPlaylistSheet.swift */,
 				A10000000000000000000014 /* Models.swift */,
 				7A10C0DE5A11E57B00000002 /* PlaylistOutlineView.swift */,
 				A1000000000000000000C00F /* PlaylistRowDrag.swift */,
@@ -472,6 +478,8 @@
 				A1000000000000000000B101 /* DotMatrixReadout.swift in Sources */,
 				A10000000000000000000023 /* KeyMonitor.swift in Sources */,
 				A10000000000000000000028 /* LibraryTrackSelectionLoader.swift in Sources */,
+				B17DD2D3F949460A9CA06001 /* MusicPlaylistLibrary.swift in Sources */,
+				B17DD2D3F949460A9CA06002 /* MusicPlaylistSheet.swift in Sources */,
 				A10000000000000000000024 /* Models.swift in Sources */,
 				7A10C0DE5A11E57B00000001 /* PlaylistOutlineView.swift in Sources */,
 				A1000000000000000000C01F /* PlaylistRowDrag.swift in Sources */,

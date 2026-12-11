@@ -295,6 +295,9 @@ struct WorkspaceView: View {
             .sheet(isPresented: $openFiles.isPromptingForStreamingURL) {
                 withVersionLimitAlert(streamingSheet, isActive: true)
             }
+            .sheet(item: $presentation.musicPlaylistRequest, onDismiss: refreshTextInputFocus) { request in
+                MusicPlaylistSheet(request: request)
+            }
     }
 
     private func withVersionLimitAlert(_ content: some View, isActive: Bool) -> some View {
@@ -367,6 +370,7 @@ struct WorkspaceView: View {
     /// first responder at each key press instead.
     private var shortcutsAreAvailable: Bool {
         persistence.restorationComplete && !openFiles.isPromptingForStreamingURL && !hasFileDialogRequest
+            && presentation.musicPlaylistRequest == nil
     }
 
     private func workspaceContent(artworkFraction: CGFloat, coverHeight: CGFloat) -> some View {

@@ -143,6 +143,8 @@ A macOS or Finder update can change any of them.
 AppKit chooses the scroll zone and direction. `PlaylistRowDragScroll`
 eases the speed as the pointer moves toward the viewport edge and caps the
 step by elapsed time. Trackpad and wheel scrolling bypass the cap.
+The playlist's 5 pt end padding is part of the scrollable document, so
+the viewport has zero content insets.
 
 ## Checking by hand
 

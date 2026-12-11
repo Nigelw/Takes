@@ -81,6 +81,7 @@ enum PlaylistRowMetrics {
     static let versionHeight: CGFloat = 30
     /// Edge inset of every row background and the selection highlight.
     static let edgeInset: CGFloat = 10
+    static let verticalPadding: CGFloat = 5
     static let highlightRadius: CGFloat = 6
     /// Content padding inside the highlight.
     static let leadingPadding: CGFloat = 4
@@ -339,7 +340,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
         let scrollView = PlaylistScrollView()
         scrollView.controller = self
+        scrollView.contentView = PlaylistClipView()
         scrollView.documentView = outline
+        outline.setFrameOrigin(NSPoint(x: 0, y: PlaylistRowMetrics.verticalPadding))
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -394,6 +397,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             || metadataFields != self.metadataFields
         let becameActive = isActive && !self.isActive
         let previousItems = items
+        let fileCountChanged = structureChanged
+            && newItems.reduce(0) { $0 + $1.versions.count } != previousItems.reduce(0) { $0 + $1.versions.count }
+        let scrollPosition = fileCountChanged ? outlineView.captureScrollPosition() : nil
         outlineView.reduceDragMotion = reduceMotion
         let animateMove = hasLoaded && isActive && self.isActive && !reduceMotion && moveRevision != self.moveRevision
         if structureChanged || !isActive || reduceMotion { finishMoveAnimation() }
@@ -436,6 +442,7 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             reloadContent()
         }
         applyExpansion()
+        if let scrollPosition { outlineView.restoreScrollPosition(scrollPosition) }
         applySelection()
         if structureChanged || contentChanged {
             refreshHover()
@@ -978,6 +985,9 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         ) {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }]
+        files.append(ClosureMenuItem("Add to Music Playlist…", enabled: !context.musicPlaylistVersions.isEmpty) {
+            context.addToMusicPlaylist()
+        })
         if let single {
             let candidates: [PlaylistVersion]
             switch single {
@@ -1220,6 +1230,31 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
 // MARK: - Outline view
 
+/// The end padding is part of the document, leaving AppKit's scroll-view
+/// content insets at zero so its drag-scroll zones reach the viewport edges.
+private final class PlaylistClipView: NSClipView {
+    override var documentRect: NSRect {
+        var rect = super.documentRect
+        guard let outline = documentView as? NSOutlineView else { return rect }
+        // The outline is offset by the top padding even before it has rows.
+        // Keep the same scroll origin so the first reload preserves that padding.
+        rect.origin.y = 0
+        rect.size.height = bounds.height
+        if outline.numberOfRows > 0 {
+            let lastRow = outline.rect(ofRow: outline.numberOfRows - 1)
+            rect.size.height = max(rect.height, outline.frame.minY + lastRow.maxY + PlaylistRowMetrics.verticalPadding)
+        }
+        return rect
+    }
+
+    func scrollVertically(to y: CGFloat) {
+        var proposed = bounds
+        proposed.origin.y = y
+        scroll(to: constrainBoundsRect(proposed).origin)
+        enclosingScrollView?.reflectScrolledClipView(self)
+    }
+}
+
 private final class PlaylistScrollView: NSScrollView {
     weak var controller: PlaylistOutlineController?
     private var isHandlingScrollWheel = false
@@ -1258,6 +1293,42 @@ private final class PlaylistScrollView: NSScrollView {
 
 final class PlaylistNSOutlineView: NSOutlineView {
     private static let springLoadPause: TimeInterval = 0.65
+
+    struct ScrollPosition {
+        let originY: CGFloat
+        let topRow: PlaylistNode?
+        let offsetInRow: CGFloat
+    }
+
+    func captureScrollPosition() -> ScrollPosition? {
+        guard let clip = enclosingScrollView?.contentView else { return nil }
+        let top = convert(clip.bounds.origin, from: clip).y
+        let index = row(at: NSPoint(x: bounds.midX, y: top))
+        let topRow = index >= 0 ? item(atRow: index) as? PlaylistNode : nil
+        let offset = topRow == nil ? 0 : top - rect(ofRow: index).minY
+        return ScrollPosition(originY: clip.bounds.minY, topRow: topRow, offsetInRow: offset)
+    }
+
+    func restoreScrollPosition(_ position: ScrollPosition) {
+        guard let clip = enclosingScrollView?.contentView as? PlaylistClipView else { return }
+        let index = position.topRow.map { row(forItem: $0) } ?? -1
+        let y = index >= 0
+            ? convert(rect(ofRow: index), to: clip).minY + position.offsetInRow
+            : position.originY
+        clip.scrollVertically(to: y)
+    }
+
+    override func scrollRowToVisible(_ row: Int) {
+        guard row >= 0, row < numberOfRows, row == 0 || row == numberOfRows - 1,
+              let clip = enclosingScrollView?.contentView as? PlaylistClipView else {
+            super.scrollRowToVisible(row)
+            return
+        }
+        let rowRect = convert(rect(ofRow: row), to: clip)
+        let padding = PlaylistRowMetrics.verticalPadding
+        let y = row == 0 ? rowRect.minY - padding : rowRect.maxY + padding - clip.bounds.height
+        clip.scrollVertically(to: y)
+    }
 
     weak var controller: PlaylistOutlineController?
     private var lastDragScrollTime: TimeInterval?

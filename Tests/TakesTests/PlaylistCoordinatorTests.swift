@@ -1775,6 +1775,75 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
+    @Test func selectRejectedAndKeptTracksUseTrackFlagsRegardlessOfExpansion() {
+        var rejectedVersion = makeVersion("kept-track-version.wav")
+        rejectedVersion.isRejected = true
+        let kept = PlaylistItem(title: "Kept", versions: [rejectedVersion, makeVersion("kept-track-other.wav")])
+        let group = PlaylistItem(title: "Group", versions: [makeVersion("group-1.wav"), makeVersion("group-2.wav")])
+        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [kept, group]))
+        let presentation = PlaylistPresentationState()
+        presentation.expanded = [kept.id]
+        presentation.selection = [.version(rejectedVersion.id)]
+        let command = PlaylistCommandContext(coordinator: coordinator, presentation: presentation, undoManager: nil)
+
+        #expect(!command.canSelectTracks(rejected: true))
+        #expect(!command.canSelectTracks(rejected: false))
+        command.selectTracks(rejected: true)
+        command.selectTracks(rejected: false)
+        #expect(presentation.selection == [.version(rejectedVersion.id)])
+
+        #expect(coordinator.toggleRejection(itemIDs: [group.id], undoManager: nil))
+        #expect(command.canSelectTracks(rejected: true))
+        #expect(command.canSelectTracks(rejected: false))
+        command.selectTracks(rejected: true)
+        #expect(presentation.selection == [.item(group.id)])
+        #expect(presentation.expanded == [kept.id])
+
+        presentation.expanded.insert(group.id)
+        command.selectTracks(rejected: true)
+        #expect(presentation.selection == [.item(group.id)])
+        command.selectTracks(rejected: false)
+        #expect(presentation.selection == [.item(kept.id)])
+        #expect(presentation.expanded == [kept.id, group.id])
+
+        #expect(coordinator.toggleRejection(itemIDs: [kept.id], undoManager: nil))
+        #expect(!command.canSelectTracks(rejected: false))
+        command.selectTracks(rejected: true)
+        #expect(presentation.selection == [.item(kept.id), .item(group.id)])
+    }
+
+    @MainActor
+    @Test func musicPlaylistRequestCapturesKeptVersionsAndExplicitVersionsInOrder() {
+        let first = makeVersion("first.wav")
+        var rejected = makeVersion("rejected.wav")
+        rejected.isRejected = true
+        let last = makeVersion("last.wav")
+        let grouped = PlaylistItem(title: "Grouped", versions: [first, rejected, last], isRejected: true)
+        var otherRejected = makeVersion("other-rejected.wav")
+        otherRejected.isRejected = true
+        let other = PlaylistItem(title: "Other", versions: [makeVersion("other.wav"), otherRejected])
+        let empty = PlaylistItem(title: "All rejected", versions: [PlaylistVersion(
+            file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/all-rejected.wav")),
+            metadata: PlaylistMetadata(displayName: "All rejected"), isRejected: true
+        )])
+        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [grouped, other, empty]))
+        let presentation = PlaylistPresentationState()
+        presentation.expanded = [grouped.id, other.id]
+        let command = PlaylistCommandContext(coordinator: coordinator, presentation: presentation, undoManager: nil)
+
+        presentation.selection = [.item(empty.id)]
+        #expect(!PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
+        command.addToMusicPlaylist()
+        #expect(presentation.musicPlaylistRequest == nil)
+
+        presentation.selection = [.version(otherRejected.id), .item(grouped.id), .version(rejected.id), .item(empty.id)]
+        #expect(PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
+        command.addToMusicPlaylist()
+        presentation.selection = []
+        #expect(presentation.musicPlaylistRequest?.versions == [first, last, otherRejected])
+    }
+
+    @MainActor
     @Test func rejectUndoesAndRedoesAsOneEdit() {
         let a = PlaylistItem(title: "A", versions: ["a1", "a2"].map { makeVersion("\($0).wav") })
         let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [a]))

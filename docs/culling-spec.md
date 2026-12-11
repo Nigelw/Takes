@@ -94,15 +94,12 @@ always available to explicit play.
   row targets the track only, not its versions (unlike Move Up/Down, where a
   selected track covers its child rows). Selected version rows target those
   versions.
-- Where it appears: the Playlist menu (built by
-  `playlistOrganizationMenuItems`), the row context menu, and the Reject
+- Where it appears: the Playlist menu, the row context menu, and the Reject
   button in both bottom bars (`BottomBarRejectButton`; in compare it
   targets the active lane). The button's heart is filled when the command
   reads Clear Rejection and an outline otherwise, so a mixed selection
-  shows the outline. The playlist bar's `…` pull-down shares the
-  menu's builder but leaves Reject out, since the button sits beside it.
-  Enablement comes from `PlaylistOrganizationAvailability`: enabled when
-  there is at least one target.
+  shows the outline. The command is enabled when there is at least one
+  target.
 - Shortcut: see §8, question 1.
 - Undo: each Reject / Clear Rejection is one undoable organization edit
   ("Undo Reject", "Undo Clear Rejection"), rebased by stable ID like the
@@ -258,8 +255,7 @@ not offer it.
   `selectPreviousTrack` skipping, Switch & Repeat's `canSwitch`.
 - `PlaylistOutlineView.swift`: remove the key mark, hover circle and menu
   item; rejected row and version styling; context menu item.
-- `PlaylistView.swift`: Playlist menu item, `PlaylistOrganizationAvailability`,
-  `playlistOrganizationMenuItems`.
+- `PlaylistView.swift`: Playlist menu item and `PlaylistOrganizationAvailability`.
 - `ContentView.swift`: lane and strip treatment, strip context menu item.
 - `Theme.swift`: rejected colors in `PlaylistRowPalette` and the lane theme.
 - `RejectedMark.swift` (new, added to the Takes target): the broken-heart

@@ -152,6 +152,104 @@ struct TrackDropHighlightTests {
     }
 
     @MainActor
+    @Test
+    func firstPlaylistImportShowsTopPaddingWhenRowsOverflowTheWindow() throws {
+        let items = (0..<20).map { index in
+            PlaylistItem(title: "Track \(index)", versions: [
+                PlaylistVersion(
+                    file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/first-import-\(index).wav")),
+                    metadata: PlaylistMetadata(displayName: "Track \(index)")
+                )
+            ])
+        }
+        let fixture = try RowDropFixture.outline(items: [], expanded: [])
+        let outline = fixture.outline
+        let scroll = fixture.scroll
+        let clip = scroll.contentView
+        scroll.frame.size.height = 180
+        scroll.layoutSubtreeIfNeeded()
+        clip.scroll(to: clip.constrainBoundsRect(.init(origin: .zero, size: clip.bounds.size)).origin)
+
+        fixture.controller.update(
+            items: items, fileIssues: [:], currentItemID: nil, currentVersionID: nil,
+            isPlaying: false, isActive: true, moveRevision: 0, reduceMotion: true, metadataFields: []
+        )
+        scroll.frame.size.height = 520
+        scroll.layoutSubtreeIfNeeded()
+
+        let viewport = outline.convert(clip.bounds, from: clip)
+        #expect(clip.documentRect.height > viewport.height)
+        #expect(outline.rect(ofRow: 0).minY - viewport.minY == 5)
+    }
+
+    @MainActor
+    @Test
+    func playlistFitsBothEndMarginsAroundExpandedRows() throws {
+        let items = RowDropFixture.items()
+        let group = items[2]
+        let fixture = try RowDropFixture.outline(items: [items[0], group], expanded: [group.id])
+        let outline = fixture.outline
+        let scroll = fixture.scroll
+        let clip = scroll.contentView
+        let first = outline.rect(ofRow: 0)
+        let last = outline.rect(ofRow: outline.numberOfRows - 1)
+        scroll.frame.size.height = last.maxY - first.minY + 10
+        scroll.layoutSubtreeIfNeeded()
+        let viewport = outline.convert(clip.bounds, from: clip)
+        #expect(first.minY - viewport.minY == 5)
+        #expect(viewport.maxY - last.maxY == 5)
+        #expect(clip.documentRect.height == clip.bounds.height)
+    }
+
+    @MainActor
+    @Test
+    func playlistPreservesScrollThroughFileChangesAndClampsToPaddedEnds() throws {
+        let items = (0..<9).map { index in
+            PlaylistItem(title: "Track \(index)", versions: [
+                PlaylistVersion(
+                    file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/padding-\(index).wav")),
+                    metadata: PlaylistMetadata(displayName: "Track \(index)")
+                )
+            ])
+        }
+        let fixture = try RowDropFixture.outline(items: Array(items.dropLast()), expanded: [])
+        let outline = fixture.outline
+        let scroll = fixture.scroll
+        let clip = scroll.contentView
+        scroll.frame.size.height = 140
+        scroll.layoutSubtreeIfNeeded()
+        let originalY = 5 + 3 * PlaylistRowMetrics.itemHeight + 12
+        clip.scroll(to: NSPoint(x: 0, y: originalY))
+
+        func update(_ updated: ArraySlice<PlaylistItem>) {
+            fixture.controller.update(
+                items: Array(updated), fileIssues: [:], currentItemID: nil, currentVersionID: nil,
+                isPlaying: false, isActive: true, moveRevision: 0, reduceMotion: true, metadataFields: []
+            )
+        }
+
+        update(items[...])
+        #expect(clip.bounds.minY == originalY)
+        update(items.dropFirst())
+        #expect(clip.bounds.minY == originalY - PlaylistRowMetrics.itemHeight)
+
+        outline.scrollRowToVisible(outline.numberOfRows - 1)
+        #expect(outline.convert(clip.bounds, from: clip).maxY - outline.rect(ofRow: outline.numberOfRows - 1).maxY == 5)
+        update(items.dropFirst().dropLast(2))
+        #expect(outline.convert(clip.bounds, from: clip).maxY - outline.rect(ofRow: outline.numberOfRows - 1).maxY == 5)
+
+        outline.scrollRowToVisible(0)
+        #expect(outline.rect(ofRow: 0).minY - outline.convert(clip.bounds, from: clip).minY == 5)
+
+        outline.scrollRowToVisible(outline.numberOfRows - 1)
+        scroll.frame.size.height = clip.documentRect.height
+        scroll.layoutSubtreeIfNeeded()
+        let fittedViewport = outline.convert(clip.bounds, from: clip)
+        #expect(outline.rect(ofRow: 0).minY - fittedViewport.minY == 5)
+        #expect(fittedViewport.maxY - outline.rect(ofRow: outline.numberOfRows - 1).maxY == 5)
+    }
+
+    @MainActor
     @Test(arguments: [-1.0, 1.0])
     func playlistRowDragLimitsAutoscrollStep(direction: Double) async throws {
         let items = (0..<30).map { index in
@@ -343,7 +441,11 @@ struct TrackDropHighlightTests {
             )
         }
         let item = PlaylistItem(title: "Takes", versions: versions)
-        let playlist = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [item]))
+        let rejected = PlaylistItem(title: "Rejected", versions: [
+            PlaylistVersion(file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/\(UUID()).wav")),
+                            metadata: PlaylistMetadata(displayName: "Rejected"))
+        ], isRejected: true)
+        let playlist = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [item, rejected]))
         let presentation = PlaylistPresentationState()
         presentation.expanded = [item.id]
         let command = PlaylistCommandContext(coordinator: playlist, presentation: presentation, undoManager: nil)
@@ -379,6 +481,9 @@ struct TrackDropHighlightTests {
         outline.selectAll(nil)
         command.selectAll()
         command.deselectAll()
+        #expect(!command.canSelectTracks(rejected: true))
+        #expect(!command.canSelectTracks(rejected: false))
+        command.selectTracks(rejected: true)
         #expect(outline.selectedRowIndexes == [0])
         #expect(presentation.selection == [.item(item.id)])
 
