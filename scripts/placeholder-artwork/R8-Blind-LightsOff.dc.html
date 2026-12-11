@@ -607,15 +607,17 @@ body{margin:0}
               </g>
             </g>
           </g>
-          <!-- the front controls in the corner below the lamp, centred on the LED's line (y 324): start/stop, then the 33 and 45 buttons.
-               Start/stop's recess is 12 in from the left and front edges, the 33/45 pair 12 to its right, and the lamp 12 clear of both.
+          <!-- the front controls in the corner below the lamp: start/stop, centred on the LED's line (y 324), then the 33 and 45
+               buttons, the bottom edges of their faces level with start/stop's. Start/stop's recess is 12 in from the left and
+               front edges, the 33/45 pair 12 to its right, and the lamp 12 clear of start/stop. Each recess's corners follow
+               its button's: the face's radius plus the gap round it.
                Start/stop is wide enough to leave its legend about 4.4 clear of the face's edges, with .8 more either side of the dot.
                No direct light reaches them, so each has only a soft contact shadow, a faint warm edge toward the lit plinth and the LED's
                faint cool line on its right -->
           <g font-family="Inter,system-ui,sans-serif" font-weight="600">
             <!-- start/stop: a broad flat button in a recess, its legend printed on it -->
-            <rect x="25.2" y="313.2" width="38.4" height="21.6" rx="3.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
-            <rect x="26" y="314" width="36.8" height="20" rx="3.2" fill="#050506"></rect>
+            <rect x="25.2" y="313.2" width="38.4" height="21.6" rx="4.4" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="26" y="314" width="36.8" height="20" rx="3.6" fill="#050506"></rect>
             <rect x="27.2" y="315.2" width="34.4" height="17.6" rx="2.4" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".6"></rect>
             <rect x="28.3" y="316.3" width="32.2" height="15.4" rx="1.8" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".25"></rect>
             <line x1="61.6" y1="317.6" x2="61.6" y2="330.4" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".35" stroke-linecap="round"></line>
@@ -624,17 +626,17 @@ body{margin:0}
                  each. 33 is pressed in: it sits below the plinth's surface, so it throws no shadow, more of its recess shows round it, the
                  recess wall on its upper right shades its edge, and the lower left wall, facing the lit plinth, catches a faint warm line.
                  45 stands up like start/stop -->
-            <rect x="74.8" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
-            <rect x="76.1" y="320.3" width="21.4" height="7.4" rx="1.4" fill="#111113"></rect>
-            <path d="M76.5 320.7 H96.4 Q97.1 320.7 97.1 321.4 V327.3" fill="none" stroke="#000000" stroke-opacity=".6" stroke-width=".7"></path>
-            <path d="M75.1 321 V327.6 Q75.1 328.7 76.2 328.7 H96.5" fill="none" stroke="#6A4C38" stroke-opacity=".4" stroke-width=".3"></path>
-            <text x="86.8" y="325.4" text-anchor="middle" font-size="4" fill="#57525C">33</text>
-            <rect x="100.8" y="318.6" width="25.4" height="10.8" rx="2.6" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
-            <rect x="101.2" y="319" width="24" height="10" rx="2" fill="#050506"></rect>
-            <rect x="102" y="319.8" width="22.4" height="8.4" rx="1.6" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".5"></rect>
-            <rect x="102.9" y="320.7" width="20.6" height="6.6" rx="1.1" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".22"></rect>
-            <line x1="124.4" y1="321.4" x2="124.4" y2="326.6" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".3" stroke-linecap="round"></line>
-            <text x="113.2" y="325.4" text-anchor="middle" font-size="4" fill="#38353D">45</text>
+            <rect x="74.8" y="323.6" width="24" height="10" rx="2.4" fill="#050506"></rect>
+            <rect x="76.1" y="324.9" width="21.4" height="7.4" rx="1.4" fill="#111113"></rect>
+            <path d="M76.5 325.3 H96.4 Q97.1 325.3 97.1 326 V331.9" fill="none" stroke="#000000" stroke-opacity=".6" stroke-width=".7"></path>
+            <path d="M75.1 326 V331.2 Q75.1 333.3 77.2 333.3 H96.1" fill="none" stroke="#6A4C38" stroke-opacity=".4" stroke-width=".3"></path>
+            <text x="86.8" y="330" text-anchor="middle" font-size="4" fill="#57525C">33</text>
+            <rect x="100.8" y="323.2" width="25.4" height="10.8" rx="2.8" fill="#000000" fill-opacity=".7" filter="url(#towerAO{{t.cls}})"></rect>
+            <rect x="101.2" y="323.6" width="24" height="10" rx="2.4" fill="#050506"></rect>
+            <rect x="102" y="324.4" width="22.4" height="8.4" rx="1.6" fill="url(#ctlTop{{t.cls}})" stroke="url(#towerRim{{t.cls}})" stroke-width=".5"></rect>
+            <rect x="102.9" y="325.3" width="20.6" height="6.6" rx="1.1" fill="none" stroke="#000000" stroke-opacity=".35" stroke-width=".22"></rect>
+            <line x1="124.4" y1="326" x2="124.4" y2="331.2" stroke="#8D86FA" stroke-opacity=".22" stroke-width=".3" stroke-linecap="round"></line>
+            <text x="113.2" y="330" text-anchor="middle" font-size="4" fill="#38353D">45</text>
           </g>
           <!-- the strobe lamp: an upright tower at the front left, its window turned to the platter. Its light leaves only through the
                window, so the top stays dark; the window's lens glows along the rim facing the platter, and the beam it throws lies on the
