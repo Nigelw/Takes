@@ -800,17 +800,28 @@ These are here to prevent parallel implementations and subtle regressions:
   loop tint) as solid layers in the line's carrier, so it rides the same
   tween. They rebuild only when `PlayheadStripBacking` changes (lane switch,
   hover, reorder, loop), and are left out while lanes are being reordered.
-  The leading inset, badge, title,
-  and format form the drag source for reordering and dragging out to Finder.
+  The loop's edges and resize handles draw over the strips too
+  (`LoopOverlayContentView.Layer.edges`, keylines from `LaneStripSurface`);
+  its tint and the lane gesture stay beneath (`.selection`). Over a strip,
+  the edges' handles and the line take clicks before the strip's controls
+  (`TimelineStripHitPolicy`: a loop edge first, then the line, 6 pt either
+  side). The line has no SwiftUI hit target, since it moves on Core
+  Animation: `PlayheadLayerView.hitTest` claims a left click in a strip row
+  against the carrier's presentation-layer x and passes the drag to the
+  playhead drag handlers. The cursor manager (`updateTimelineCursor`) checks
+  the loop edges and the line before the strip controls to match.
+  The whole strip, all but the offset field, is the drag source for
+  reordering and dragging out to Finder; a click there selects the lane.
   `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
-  The drag source fills the strip's height
-  from the lane's top to the waveform band. The offset field takes clicks for editing.
-  The strip's empty middle passes clicks through. The context menu
+  The offset field takes clicks for editing. Seeking and loop selection
+  start on the waveform below the strip. The context menu
   starts with Reject / Clear Rejection for that lane. Don't fold the
   strip into `TrackRowView` or put it under the gesture surface: its controls
   would stop receiving clicks. The
-  strip's frame runs from the lane's top to the waveform band
-  (`CompareLaneLayout.stripFrameHeight`), its contents centred. The offset
+  strip's frame runs 26 pt from the lane's top
+  (`CompareLaneLayout.stripFrameHeight`), its contents centred; the
+  waveform band starts 5 pt below it, the same inset as below the waveform
+  (`waveformVerticalInset`). The offset
   field (`LaneOffsetField`) sizes itself to its number. Typing and arrow-key
   nudges stay in the field editor until Return or focus loss. Escape discards
   the edit. Hovering the field shows an "Offset" label to its left that takes room in
@@ -996,7 +1007,7 @@ these reintroduces the exact regressions it fixed):
   thumbnail cache (visible-only queue, concurrency bound, capacity, cover
   reuse, the cover's crop-or-fit rule and decode sizes), the A2 compact compare geometry (ruler and seat, the fixed lane
   height, the waveform band, ruler notches and labels, the playhead's line,
-  grabber and keylines), the lane strip's text and blind rules, the offset field's
+  grabber and keylines; the line and loop edges taking clicks over the strips), the lane strip's text and blind rules, the offset field's
   width, the bottom bars (the playlist summary's count and total, rejected
   tracks left out, both
   bars' enablement, the zoom slider sharing the timeline zoom model, the

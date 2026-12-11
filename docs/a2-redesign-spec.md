@@ -502,13 +502,13 @@ None open. The version check for a missing file was decided in milestone 3
   fill of its own: it shares the well with the lanes rather than the
   canvas's lighter band.
 - **Lane strip** (milestone 4). No fade (dropped in review): it sits in
-  the empty space above the waveform, its contents centred between the
-  divider above the lane and the waveform (26 pt, review). A faint band
-  fills that frame across the lane (canvas option F, chosen after the
-  milestone): white 2.5% in dark, black 3% in light, 6% and 5.5% while the
-  pointer is over the strip, primary 8% and 14% on the active lane. It
-  marks where a click switches tracks and a drag starts; it takes no
-  clicks. 8 pt leading and trailing insets, so the badge and the offset
+  the empty space above the waveform, its contents centred in a 26 pt
+  frame below the divider above the lane (review). A faint band fills that
+  frame across the lane (canvas option F, chosen after the milestone):
+  white 2.5% in dark, black 3% in light, 6% and 5.5% while the pointer is
+  over the strip, primary 8% and 14% on the active lane. It marks where a
+  click switches tracks and a drag starts. The waveform sits 5 pt below
+  the band, the same gap as below the waveform. 8 pt leading and trailing insets, so the badge and the offset
   field sit symmetrically; 6 pt gaps. Badge 15 pt, 4 pt radius, 10 pt bold digits, keeping the tunable
   bevel (`IndexBadgeAppearance`). Title: the version-row rule (title tag, else
   filename without extension), 11.5 pt semibold, middle truncation; it
@@ -527,19 +527,22 @@ None open. The version check for a missing file was decided in milestone 3
   takes room in the strip, so a long title or format truncates rather than
   running under it (review).
 - **Strip interaction** (milestone 4). The strip is its own layer above the
-  lanes' seek and loop gestures. The drag target behind the leading inset,
-  badge, title and metadata reaches the lane's top edge. Dragging there
-  reorders the lane or copies the file out to Finder. A plain click makes the
-  lane active. A right-click anywhere on the lane opens Remove Version,
+  lanes' seek and loop gestures. The whole band, all but the offset field,
+  is the drag target. Dragging there reorders the lane or copies the file
+  out to Finder. A plain click makes the lane active. A right-click anywhere on the lane opens Remove Version,
   Reveal in Finder (disabled while blind) and Reset Offset. The menu acts on
   the clicked lane and replaces the info column's
-  hover trash button. The strip's empty middle passes clicks through, so
-  seeking, loop drags and the playhead band work across the whole lane. The
+  hover trash button. Seeking and loop drags start on the waveform below
+  the band. The
   playhead line draws over the strip (canvas "Over · Outline", replacing
   the review's line beneath it): where it crosses a strip, a 1.5 pt
   keyline each side in the strip's own colour cuts a clean gap through the
-  text; over the waveform it runs plain. The grabber stays on the ruler,
-  above everything.
+  text; over the waveform it runs plain. The loop's edges and their resize
+  handles draw over the strip too, with the same keylines (its tint stays
+  beneath). Both take their clicks over the strip ahead of its controls,
+  with the grab and resize cursors: within 6 pt of a loop edge the edge
+  resizes, else within 6 pt of the line it drags the playhead. The grabber
+  stays on the ruler, above everything.
 - **Light lane values** (milestone 4). Active lane: light primary at 10%
   (dark: primary 11%). Ruler border and lane dividers: black 10% (dark 30%,
   the canvas's #18181A on #1F1F21). Offset field: white 85% with a black 16%

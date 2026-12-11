@@ -2516,23 +2516,24 @@ struct SessionTests {
     @Test
     func compareWaveformIsCentredBelowTheStrip() {
         let band = CompareLaneLayout.waveformBand()
-        #expect(band.minY == 26)
-        #expect(band.height == 64)
-        // Centred in the 74 pt under the strip: 21 + 74 / 2.
-        #expect(band.minY + band.height / 2 == 58)
+        #expect(band.minY == 31)
+        #expect(band.height == 59)
+        // As far below the strip's band as above the lane's bottom.
+        #expect(band.minY - CompareLaneLayout.stripFrameHeight == 5)
+        #expect(CompareLaneLayout.laneHeight - (band.minY + band.height) == 5)
 
         // A lane no taller than its strip collapses the band instead of
         // inverting it.
         let collapsed = CompareLaneLayout.waveformBand(laneHeight: 15)
-        #expect(collapsed.minY == 21)
+        #expect(collapsed.minY == 15)
         #expect(collapsed.height == 0)
     }
 
     @Test
-    func compareStripSitsCentredBetweenTheDividerAndTheWaveform() {
-        // The strip's frame runs from the lane's top to the waveform band,
-        // and its contents centre in it.
-        #expect(CompareLaneLayout.stripFrameHeight == CompareLaneLayout.waveformBand().minY)
+    func compareStripSitsCentredBelowTheDivider() {
+        // The strip's frame and band: the 21 pt strip and 5 pt under it,
+        // its contents centred in it.
+        #expect(CompareLaneLayout.stripFrameHeight == 26)
         #expect(CompareLaneLayout.stripFrameHeight / 2 == 13)
     }
 
@@ -2647,6 +2648,35 @@ struct SessionTests {
         }
         #expect(PlayheadKeyline.frames(laneCount: 0).isEmpty)
         #expect(PlayheadKeyline.frames(laneCount: -1).isEmpty)
+    }
+
+    @MainActor
+    @Test
+    func playheadAndLoopEdgesTakeClicksWhereTheyCrossALaneStrip() {
+        let step = CompareLaneLayout.laneStep
+        let strip = CompareLaneLayout.stripFrameHeight
+        func hit(_ x: CGFloat, _ y: CGFloat, loop: (start: CGFloat, end: CGFloat)? = nil) -> TimelineStripHit? {
+            TimelineStripHitPolicy.hit(at: CGPoint(x: x, y: y), laneCount: 2, playheadX: 100, loopEdgeXs: loop)
+        }
+
+        // On the line, in either lane's strip, up to 6 pt either side.
+        #expect(hit(100, 10) == .playhead)
+        #expect(hit(106, step + strip - 1) == .playhead)
+        #expect(hit(94, step) == .playhead)
+        #expect(hit(107, 10) == nil)
+        // The waveform below a strip, and past the last lane, stay the lanes'.
+        #expect(hit(100, strip) == nil)
+        #expect(hit(100, step * 2 + 5) == nil)
+        #expect(hit(100, -1) == nil)
+
+        // A loop edge wins over the playhead where both are.
+        #expect(hit(100, 10, loop: (start: 103, end: 300)) == .loopStart)
+        #expect(hit(296, 10, loop: (start: 103, end: 300)) == .loopEnd)
+        #expect(hit(100, 10, loop: (start: 150, end: 300)) == .playhead)
+        #expect(hit(300, strip + 4, loop: (start: 150, end: 300)) == nil)
+
+        #expect(TimelineStripHitPolicy.isInStripRow(y: 0, laneCount: 1))
+        #expect(!TimelineStripHitPolicy.isInStripRow(y: 0, laneCount: 0))
     }
 
     @MainActor
