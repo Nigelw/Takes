@@ -345,7 +345,7 @@ enum TakesWindowPolicy {
 
     static let defaultWidth: CGFloat = 360
     static let minimumWidth = ControlBarMetrics.minimumWidth
-    static let artworkResizeDuration: TimeInterval = 0.24
+    static let visibilityResizeDuration: TimeInterval = 0.24
     /// Control-bar top padding under the cover.
     static let controlBarTopPaddingBelowArtwork: CGFloat = 12
     /// Control-bar top padding when the titlebar overlays the bar, so the
@@ -393,6 +393,30 @@ enum TakesWindowPolicy {
             guard followsWindow else { return showsArtwork ? 1 : 0 }
             let progress = (windowHeight - hiddenFrame.height) / (shownFrame.height - hiddenFrame.height)
             return min(max(progress, 0), 1)
+        }
+    }
+
+    /// The player reveal follows the same window resize even when the screen
+    /// limits how far the frame can travel.
+    struct PlayerResize {
+        let shownFrame: CGRect
+        let hiddenFrame: CGRect
+        let playerHeight: CGFloat
+        var showsPlayer: Bool
+
+        init(from frame: CGRect, to target: CGRect, playerHeight: CGFloat, showsPlayer: Bool) {
+            shownFrame = showsPlayer ? target : frame
+            hiddenFrame = showsPlayer ? frame : target
+            self.playerHeight = playerHeight
+            self.showsPlayer = showsPlayer
+        }
+
+        var targetFrame: CGRect { showsPlayer ? shownFrame : hiddenFrame }
+
+        func fraction(at windowHeight: CGFloat) -> CGFloat? {
+            let travel = shownFrame.height - hiddenFrame.height
+            guard travel > 0.5 else { return nil }
+            return min(max((windowHeight - hiddenFrame.height) / travel, 0), 1)
         }
     }
     static let defaultHeightWithArtwork: CGFloat = 760
@@ -705,13 +729,13 @@ enum TakesWindowPolicy {
     }
 
     @MainActor
-    static func resizeForArtwork(_ window: NSWindow, to frame: CGRect, minimumHeight: CGFloat, animate: Bool) async {
+    static func resizeForVisibility(_ window: NSWindow, to frame: CGRect, minimumHeight: CGFloat, animate: Bool) async {
         // Both the window and the hosting view must allow intermediate
-        // heights until the cover has finished opening.
+        // heights until the region has finished opening or closing.
         window.minSize = CGSize(width: minimumWidth, height: minimumHeight)
         if animate {
             await NSAnimationContext.runAnimationGroup { context in
-                context.duration = artworkResizeDuration
+                context.duration = visibilityResizeDuration
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 window.animator().setFrame(frame, display: true)
             }

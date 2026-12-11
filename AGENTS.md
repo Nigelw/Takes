@@ -611,6 +611,10 @@ These are here to prevent parallel implementations and subtle regressions:
   its height in the final frame (`WorkspaceView.regionResize`), since the
   room reserved below the cover changes before the window reaches its new
   height; the window and content minimums allow both layouts meanwhile.
+  The Player slides behind the cover using the Artwork reveal geometry and
+  timing. Its exposed height follows the window resize (`PlayerResize`),
+  or animates in place when the frame cannot move. The lower region's
+  divider follows the exposed edge of the player.
   Track fit, in both modes
   (`TakesWindowPolicy.frameFittingContent`): adding tracks grows a window
   too short to show every row (`playlistFittingHeight`: item rows and

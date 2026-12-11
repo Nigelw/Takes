@@ -1346,6 +1346,7 @@ struct ContentView: View {
     /// `.onChange`; see `LaneViewport` for why it can't be a row input.
     @State private var laneViewportStore = LaneViewportStore()
     @State private var controlBarHeight: CGFloat = TakesWindowPolicy.controlBarReservedHeight - ControlBarDivider.height
+    @Environment(\.playerReveal) private var playerReveal
 
     /// An in-progress loop drag, in absolute seconds. `start` is where the drag
     /// began; `current` tracks the pointer. Committed to a `LoopRegion` on mouse-up.
@@ -1461,7 +1462,7 @@ struct ContentView: View {
 
     private var contentStack: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if settings.windowVisibility.showsPlayer {
+            WorkspacePlayer(isShown: settings.windowVisibility.showsPlayer) {
                 controlBar
             }
             if settings.windowVisibility.showsPlaylist {
@@ -1485,7 +1486,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             Color.clear
                 .frame(
-                    height: (settings.windowVisibility.showsPlayer ? controlBarHeight : 0)
+                    height: (playerReveal?.visibleHeight ?? (settings.windowVisibility.showsPlayer ? controlBarHeight : 0))
                         + ControlBarDivider.height + CompareInfoBarMetrics.height
                         + (controller.displayedTrackRowCount == 0 ? 0 : CompareLaneLayout.seatBottom)
                 )

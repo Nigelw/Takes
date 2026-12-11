@@ -171,7 +171,7 @@ struct WorkspaceView: View {
             }
             .task(id: artworkResize) {
                 guard let resize = artworkResize, let mainWindow else { return }
-                await TakesWindowPolicy.resizeForArtwork(
+                await TakesWindowPolicy.resizeForVisibility(
                     mainWindow, to: resize.targetFrame, minimumHeight: minimumHeightWithoutArtwork, animate: !reduceMotion
                 )
                 guard !Task.isCancelled, artworkResize == resize else { return }
@@ -180,6 +180,7 @@ struct WorkspaceView: View {
                 // A screen-clamped toggle changes the height beyond the cover's.
                 storePlaylistHeight()
             }
+            .task(id: regionResize?.id) { await animateRegionResize() }
             .onChange(of: contentFitKey) { old, new in scheduleContentFit(from: old, to: new) }
             .onChange(of: coordinator.workspace.items.map { [$0.id] + $0.versions.map(\.id) }) { _, _ in
                 presentation.prune(in: coordinator.workspace)
@@ -229,9 +230,13 @@ struct WorkspaceView: View {
     private var windowContent: some View {
         GeometryReader { proxy in
             let fraction = artworkResize?.fraction(at: proxy.size.height) ?? (visibility.showsArtwork ? 1 : 0)
-            let coverHeight = artworkResize?.coverHeight ?? regionResize?.coverHeight
+            let playerFraction = regionResize?.playerFraction(at: proxy.size.height)
+            let coverHeight = artworkResize?.coverHeight ?? regionResize?.coverHeight(at: playerFraction)
                 ?? coverHeight(in: proxy.size)
             workspaceContent(artworkFraction: fraction, coverHeight: coverHeight)
+                .environment(\.playerReveal, regionResize?.player.flatMap { player in
+                    playerFraction.map { PlayerReveal(height: player.playerHeight, visibleHeight: player.playerHeight * $0) }
+                })
         }
             .frame(minWidth: TakesWindowPolicy.minimumWidth,
                    minHeight: (artworkResize != nil ? minimumHeightWithoutArtwork
@@ -371,11 +376,7 @@ struct WorkspaceView: View {
             // Keep the same cover above the top edge when closed. Its bottom
             // edge travels with the transport on both opening and closing.
             artworkCover
-                .frame(height: coverHeight)
-                .geometryGroup()
-                .offset(y: visibleCoverHeight - coverHeight)
-                .frame(height: visibleCoverHeight, alignment: .top)
-                .clipped()
+                .workspaceReveal(height: coverHeight, visibleHeight: visibleCoverHeight)
                 .componentDebugLabel("Cover", enabled: settings.showsComponentDebugLabels && visibility.showsArtwork)
                 .overlay {
                     if visibility.showsArtwork {
@@ -429,7 +430,7 @@ struct WorkspaceView: View {
         .overlay { if !visibility.showsPlaylist { loadingOverlay } }
         .overlay(alignment: .bottom) { if !visibility.showsPlaylist { persistenceBanner } }
         .environment(\.controlBarTopPadding, TakesWindowPolicy.controlBarTopPadding(artworkFraction: artworkFraction))
-        .animation(animateClampedCover ? .easeInOut(duration: TakesWindowPolicy.artworkResizeDuration) : nil,
+        .animation(animateClampedCover ? .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration) : nil,
                    value: visibility.showsArtwork)
     }
 
@@ -503,7 +504,7 @@ struct WorkspaceView: View {
 
     private var playlistSurface: some View {
         VStack(spacing: 0) {
-            if visibility.showsPlayer {
+            WorkspacePlayer(isShown: visibility.showsPlayer) {
                 PlaylistTransportView(coordinator: coordinator)
                     .windowActivityAppearance(isActive: mainWindowIsKey)
             }
@@ -632,54 +633,109 @@ struct WorkspaceView: View {
         var updated = previous
         updated.toggle(region)
         if region == .artwork {
+            finishRegionResize()
             setArtworkVisibility(updated)
             return
         }
         finishArtworkResize()
+        var player = region == .player ? regionResize?.player : nil
+        if player == nil { finishRegionResize() }
         if region == .playlist && previous.showsPlaylist { storePlaylistHeight() }
         let previousMinimumHeight = windowMinimumSize.height
+        let previousCoverHeight = mainWindow.map { coverHeight(in: $0.frame.size) }
         settings.windowVisibility = updated
-        guard let mainWindow, !mainWindow.styleMask.contains(.fullScreen) else {
+        guard let mainWindow else {
             regionResize = nil
-            updateWindowMinimumSize()
             return
         }
+        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(
+            showsArtwork: updated.showsArtwork, isComparison: isComparison
+        )
         let frame: CGRect?
-        if region == .player && updated.showsPlaylist {
-            let reduction = TakesWindowPolicy.playerHeightWithoutDivider(showsArtwork: updated.showsArtwork, isComparison: isComparison)
-            frame = frameSettingHeight(mainWindow.frame.height + (updated.showsPlayer ? reduction : -reduction), for: mainWindow)
+        if mainWindow.styleMask.contains(.fullScreen) {
+            frame = nil
+        } else if var reversing = player {
+            // Keep the original endpoints, including any screen clamping.
+            reversing.showsPlayer = updated.showsPlayer
+            player = reversing
+            frame = reversing.targetFrame == mainWindow.frame ? nil : reversing.targetFrame
+        } else if region == .player && updated.showsPlaylist {
+            frame = frameSettingHeight(
+                mainWindow.frame.height + (updated.showsPlayer ? playerHeight : -playerHeight), for: mainWindow
+            )
         } else {
             frame = modeHeightFrame(useDefaultPlaylistHeight: true)
         }
-        guard let frame, !reduceMotion else {
+        guard !reduceMotion, frame != nil || region == .player else {
             regionResize = nil
             updateWindowMinimumSize()
             if let frame { mainWindow.setFrame(frame, display: true) }
             return
         }
-        // Allow the heights between both layouts while the window travels.
-        let resize = RegionResize(
-            coverHeight: coverHeight(in: frame.size),
-            minimumHeight: min(previousMinimumHeight, windowMinimumSize.height)
-        )
-        regionResize = resize
-        mainWindow.minSize = CGSize(width: windowMinimumSize.width, height: resize.minimumHeight)
-        Task { @MainActor in
-            await NSAnimationContext.runAnimationGroup { context in
-                context.duration = TakesWindowPolicy.artworkResizeDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                mainWindow.animator().setFrame(frame, display: true)
-            }
-            guard regionResize?.id == resize.id else { return }
-            regionResize = nil
-            updateWindowMinimumSize()
+        if region == .player, player == nil {
+            player = .init(
+                from: mainWindow.frame, to: frame ?? mainWindow.frame,
+                playerHeight: playerHeight, showsPlayer: updated.showsPlayer
+            )
         }
+        // Allow the heights between both layouts while the window travels.
+        regionResize = RegionResize(
+            frame: frame,
+            finalCoverHeight: coverHeight(in: (frame ?? mainWindow.frame).size),
+            initialCoverHeight: frame == nil ? previousCoverHeight : nil,
+            minimumHeight: min(previousMinimumHeight, windowMinimumSize.height),
+            player: player,
+            fallbackPlayerFraction: previous.showsPlayer ? 1 : 0
+        )
     }
 
-    private struct RegionResize: Equatable {
+    private func animateRegionResize() async {
+        guard let resize = regionResize, let mainWindow else { return }
+        if let frame = resize.frame {
+            await TakesWindowPolicy.resizeForVisibility(
+                mainWindow, to: frame, minimumHeight: resize.minimumHeight, animate: !reduceMotion
+            )
+        } else if let player = resize.player, player.fraction(at: mainWindow.frame.height) == nil {
+            // Full-screen or screen-clamped: reveal the bar in the space
+            // available when there is no window height change to follow.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                withAnimation(.easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration)) {
+                    regionResize?.fallbackPlayerFraction = player.showsPlayer ? 1 : 0
+                } completion: {
+                    continuation.resume()
+                }
+            }
+        }
+        guard !Task.isCancelled, regionResize?.id == resize.id else { return }
+        regionResize = nil
+        updateWindowMinimumSize()
+    }
+
+    private func finishRegionResize() {
+        guard let resize = regionResize else { return }
+        regionResize = nil
+        if let frame = resize.frame { mainWindow?.setFrame(frame, display: true) }
+        updateWindowMinimumSize()
+    }
+
+    private struct RegionResize {
         let id = UUID()
-        let coverHeight: CGFloat
+        let frame: CGRect?
+        let finalCoverHeight: CGFloat
+        let initialCoverHeight: CGFloat?
         let minimumHeight: CGFloat
+        let player: TakesWindowPolicy.PlayerResize?
+        var fallbackPlayerFraction: CGFloat
+
+        func playerFraction(at windowHeight: CGFloat) -> CGFloat? {
+            player.map { $0.fraction(at: windowHeight) ?? fallbackPlayerFraction }
+        }
+
+        func coverHeight(at playerFraction: CGFloat?) -> CGFloat {
+            guard let initialCoverHeight, let player, let playerFraction else { return finalCoverHeight }
+            let progress = player.showsPlayer ? playerFraction : 1 - playerFraction
+            return initialCoverHeight + (finalCoverHeight - initialCoverHeight) * progress
+        }
     }
 
     /// The cover's height in a window of this size under the current

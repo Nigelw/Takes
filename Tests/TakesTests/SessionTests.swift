@@ -631,6 +631,35 @@ struct SessionTests {
         #expect(resize.fraction(at: 600) == 0)
     }
 
+    @MainActor
+    @Test(arguments: [false, true])
+    func playerRevealFollowsTheWindowAndReversesAtTheSameHeight(isComparison: Bool) {
+        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(showsArtwork: true, isComparison: isComparison)
+        let hidden = CGRect(x: 0, y: 200, width: 360, height: 570)
+        let shown = hidden.insetBy(dx: 0, dy: -playerHeight / 2).offsetBy(dx: 0, dy: -playerHeight / 2)
+        var resize = TakesWindowPolicy.PlayerResize(from: hidden, to: shown, playerHeight: playerHeight, showsPlayer: true)
+        #expect(resize.fraction(at: hidden.height) == 0)
+        #expect(resize.fraction(at: hidden.height + playerHeight / 2) == 0.5)
+        #expect(resize.fraction(at: shown.height) == 1)
+        #expect(resize.targetFrame == shown)
+        resize.showsPlayer = false
+        #expect(resize.fraction(at: hidden.height + playerHeight / 2) == 0.5)
+        #expect(resize.targetFrame == hidden)
+    }
+
+    @Test
+    func playerRevealUsesTheAvailableWindowTravelWhenClamped() {
+        let hidden = CGRect(x: 0, y: 80, width: 360, height: 570)
+        let shown = CGRect(x: 0, y: 40, width: 360, height: 610)
+        let clamped = TakesWindowPolicy.PlayerResize(from: hidden, to: shown, playerHeight: 129, showsPlayer: true)
+        #expect(clamped.fraction(at: 590) == 0.5)
+        #expect(clamped.fraction(at: 611) == 1)
+        #expect(clamped.fraction(at: 569) == 0)
+
+        let stationary = TakesWindowPolicy.PlayerResize(from: shown, to: shown, playerHeight: 129, showsPlayer: false)
+        #expect(stationary.fraction(at: shown.height) == nil)
+    }
+
     @Test
     func windowPolicyShowingArtworkNearTheScreenBottomMovesUpOnlyAsFarAsNeeded() {
         let visibleFrame = CGRect(x: 0, y: 40, width: 1440, height: 860)

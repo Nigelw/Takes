@@ -667,6 +667,41 @@ extension EnvironmentValues {
     /// An external file drag is over the main window.
     @Entry var isFileDropTargeted = false
     @Entry var controlBarTopPadding: CGFloat = TakesWindowPolicy.controlBarTopPaddingBelowArtwork
+    @Entry var playerReveal: PlayerReveal?
+}
+
+struct PlayerReveal {
+    let height: CGFloat
+    let visibleHeight: CGFloat
+}
+
+/// The transport travels under the cover as the window opens or closes.
+/// The divider belongs to the region below and follows the exposed edge.
+struct WorkspacePlayer<Bar: View>: View {
+    @Environment(\.playerReveal) private var reveal
+    let isShown: Bool
+    @ViewBuilder let bar: Bar
+
+    var body: some View {
+        Group {
+            if isShown || reveal != nil { bar }
+        }
+        .workspaceReveal(height: reveal?.height, visibleHeight: reveal?.visibleHeight ?? (isShown ? nil : 0))
+        .allowsHitTesting(isShown && reveal == nil)
+        .disabled(!isShown || reveal != nil)
+        .accessibilityHidden(!isShown || reveal != nil)
+    }
+}
+
+extension View {
+    /// Keeps the full-size view above the opening and clips the sliding edge.
+    func workspaceReveal(height: CGFloat?, visibleHeight: CGFloat?) -> some View {
+        frame(height: height)
+            .geometryGroup()
+            .offset(y: (visibleHeight ?? height ?? 0) - (height ?? 0))
+            .frame(height: visibleHeight, alignment: .top)
+            .clipped()
+    }
 }
 
 extension ControlBarLayout where Readout == EmptyView {
