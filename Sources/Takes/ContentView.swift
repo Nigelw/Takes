@@ -819,8 +819,9 @@ struct LaneStripMenuActions {
 /// out to Finder / other apps / another Takes window, and **cancel** on the menu
 /// bar or any non-target. A plain click (no drag) selects the lane.
 ///
-/// Covers the lane strip from its leading edge through the badge, title and
-/// format. The empty middle passes clicks through to the lane's seek and loop gestures.
+/// Covers the whole lane strip behind its contents; the offset field above it
+/// takes its own clicks, and the playhead line and loop edges, drawn over the
+/// strip, take theirs where they cross it.
 struct TrackRowDragSource: NSViewRepresentable {
     let fileURL: URL
     let trackID: SessionTrack.ID
