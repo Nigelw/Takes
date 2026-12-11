@@ -506,6 +506,22 @@ struct PlayheadStripBacking: Equatable {
     var isHovered: Bool
 }
 
+/// The loop's edges: a rod the playhead line's width at each end, centred on
+/// the loop's time and snapped to whole points as the parked playhead is,
+/// so a playhead at either end covers the rod exactly.
+enum LoopEdgeGeometry {
+    static let rodWidth: CGFloat = PlayheadGeometry.lineWidth
+
+    /// An edge's x, on the parked playhead's whole-point grid.
+    static func edgeX(_ x: CGFloat) -> CGFloat { x.rounded() }
+
+    /// The rod's frame along x for an edge at `x`.
+    static func rodSpan(atX x: CGFloat) -> ClosedRange<CGFloat> {
+        let centre = edgeX(x)
+        return (centre - rodWidth / 2)...(centre + rodWidth / 2)
+    }
+}
+
 /// The playhead line draws over everything in the lanes (the strips, the
 /// loop edges and their resize handles), so a click on it is its own.
 enum TimelinePlayheadHitPolicy {
@@ -4279,8 +4295,8 @@ private struct LoopOverlayContentView: View {
     var onHandleChanged: (_ isStart: Bool, _ value: DragGesture.Value) -> Void
     var onHandleEnded: (_ isStart: Bool, _ value: DragGesture.Value) -> Void
 
-    /// The edge rod's width; it sits just inside the loop at each end.
-    static let rodWidth: CGFloat = 2
+    /// The edge rod's width (`LoopEdgeGeometry`), centred on each end.
+    static let rodWidth: CGFloat = LoopEdgeGeometry.rodWidth
 
     var body: some View {
         // The only per-scroll-event reads: this leaf re-runs, the tree above
@@ -4292,8 +4308,8 @@ private struct LoopOverlayContentView: View {
             if let range = loopTimeRange {
                 let x0 = xPosition(for: range.lowerBound, visibleStart: visibleStart, visibleEnd: visibleEnd)
                 let x1 = xPosition(for: range.upperBound, visibleStart: visibleStart, visibleEnd: visibleEnd)
-                let lower = min(x0, x1)
-                let upper = max(lower + 1, max(x0, x1))
+                let lower = LoopEdgeGeometry.edgeX(min(x0, x1))
+                let upper = max(lower + 1, LoopEdgeGeometry.edgeX(max(x0, x1)))
                 switch layer {
                 case .selection:
                     Rectangle()
@@ -4306,14 +4322,16 @@ private struct LoopOverlayContentView: View {
                     // while drag-selecting, the edges stay plain lines.
                     let showsGrips = displayedLoop != nil
                     Group {
-                        edgeKeylines(rodMinX: lower, loopRange: lower...upper)
-                        edgeKeylines(rodMinX: upper - Self.rodWidth, loopRange: lower...upper)
+                        // Each rod is centred on its end, like the playhead
+                        // line on its time, so it straddles the tint's edge.
+                        edgeKeylines(rodMinX: lower - Self.rodWidth / 2, loopRange: lower...upper)
+                        edgeKeylines(rodMinX: upper - Self.rodWidth / 2, loopRange: lower...upper)
                         loopEdge(showsGrip: showsGrips)
                             .frame(height: height)
-                            .offset(x: lower + Self.rodWidth / 2 - Self.edgeWidth / 2)
+                            .offset(x: lower - Self.edgeWidth / 2)
                         loopEdge(showsGrip: showsGrips)
                             .frame(height: height)
-                            .offset(x: upper - Self.rodWidth / 2 - Self.edgeWidth / 2)
+                            .offset(x: upper - Self.edgeWidth / 2)
                     }
                     .allowsHitTesting(false)
                 }
@@ -4323,11 +4341,15 @@ private struct LoopOverlayContentView: View {
             // so playback is rebound only once on mouse-up.
             if layer == .edges, let loop = displayedLoop {
                 resizeHandle(
-                    atX: xPosition(for: loop.start, visibleStart: visibleStart, visibleEnd: visibleEnd),
+                    atX: LoopEdgeGeometry.edgeX(
+                        xPosition(for: loop.start, visibleStart: visibleStart, visibleEnd: visibleEnd)
+                    ),
                     isStart: true
                 )
                 resizeHandle(
-                    atX: xPosition(for: loop.end, visibleStart: visibleStart, visibleEnd: visibleEnd),
+                    atX: LoopEdgeGeometry.edgeX(
+                        xPosition(for: loop.end, visibleStart: visibleStart, visibleEnd: visibleEnd)
+                    ),
                     isStart: false
                 )
             }

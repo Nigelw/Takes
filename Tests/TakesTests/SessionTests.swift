@@ -2650,6 +2650,20 @@ struct SessionTests {
         #expect(PlayheadKeyline.frames(laneCount: -1).isEmpty)
     }
 
+    @Test
+    func loopEdgeRodsLineUpWithAParkedPlayhead() {
+        // A parked playhead snaps to a whole point and centres its line on
+        // it; a loop edge's rod does the same, at the start and the end.
+        for x: CGFloat in [40, 40.3, 40.5, 157.8] {
+            let line = PlayheadGeometry.lineFrame(lineHeight: 10)
+            let parked = x.rounded()
+            let rod = LoopEdgeGeometry.rodSpan(atX: x)
+            #expect(rod.lowerBound == parked + line.minX)
+            #expect(rod.upperBound == parked + line.maxX)
+        }
+        #expect(LoopEdgeGeometry.rodWidth == PlayheadGeometry.lineWidth)
+    }
+
     @MainActor
     @Test
     func playheadLineTakesClicksAlongItsLengthInEveryLane() {

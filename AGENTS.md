@@ -806,7 +806,9 @@ These are here to prevent parallel implementations and subtle regressions:
   its tint and the lane gesture stay beneath (`.selection`). Bottom to top:
   strips, the playhead's keylines, the loop edges' keylines and rods, the
   playhead line, so a keyline cuts through strip text but never through a
-  loop edge or the line. Clicks follow the same order: the line first,
+  loop edge or the line. Each loop edge's 2 pt rod is centred on its time
+  and snapped to whole points (`LoopEdgeGeometry`), as the parked playhead
+  line is, so a playhead at either end of the loop covers it exactly. Clicks follow the same order: the line first,
   anywhere in the lanes (`TimelinePlayheadHitPolicy`, 6 pt either side),
   then the loop edges' resize handles, then the strip's controls. The line
   has no SwiftUI hit target, since it moves on Core Animation:

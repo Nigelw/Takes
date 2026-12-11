@@ -539,7 +539,9 @@ None open. The version check for a missing file was decided in milestone 3
   keyline each side in the strip's own colour cuts a clean gap through the
   text; over the waveform it runs plain. The loop's edges and their resize
   handles draw over the strip too, with the same keylines (its tint stays
-  beneath). Keylines sit under every line, so the playhead's never cut
+  beneath). Each edge's rod is centred on the loop's time and snapped to
+  whole points, like the parked playhead, so the playhead covers it
+  exactly at either end. Keylines sit under every line, so the playhead's never cut
   through a loop edge it passes. Both take their clicks over the strip
   ahead of its controls,
   with the grab and resize cursors. The line is on top, so it wins where
