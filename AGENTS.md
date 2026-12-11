@@ -788,18 +788,46 @@ These are here to prevent parallel implementations and subtle regressions:
   marker, guide and notch don't draw a stray line on the window's edge when
   the timeline starts at 0:00.
 - Each lane's 21 pt info strip (`LaneStripView`) is its own layer ABOVE the
-  lanes' seek/loop gesture surface and the playhead line, with the lane
-  visuals below them; it has no background. The leading inset, badge, title,
-  and format form the drag source for reordering and dragging out to Finder.
+  lanes' seek/loop gesture surface, with the lane visuals below it. Its
+  band (canvas option F, `Theme.laneStripBand`) fills the strip frame's
+  full width: white 2.5% in dark (black 3% light), 6% (5.5%) while the
+  pointer is anywhere over the strip (a `HoverSensor` across it, reported
+  up as `hoveredStripTrackID`), primary 8%/14% on the active lane. The band
+  takes no clicks. The badge and offset field sit 8 pt in from each edge.
+  The playhead line draws OVER the strips; where it crosses one, a 1.5 pt
+  keyline each side (`PlayheadKeyline`, canvas "Over · Outline") repeats
+  the strip's surface (window background, well shade, active fill, band,
+  loop tint) as solid layers in their own layer view (`PlayheadPart.keylines`),
+  moved by the same tween as the line. They rebuild only when
+  `PlayheadStripBacking` changes (lane switch, hover, reorder, loop), and
+  are left out while lanes are being reordered.
+  The loop's edges and resize handles draw over the strips too
+  (`LoopOverlayContentView.Layer.edges`, keylines from `LaneStripSurface`);
+  its tint and the lane gesture stay beneath (`.selection`). Bottom to top:
+  strips, the playhead's keylines, the loop edges' keylines and rods, the
+  playhead line, so a keyline cuts through strip text but never through a
+  loop edge or the line. Each loop edge's 2 pt rod is centred on its time
+  and snapped to whole points (`LoopEdgeGeometry`), as the parked playhead
+  line is, so a playhead at either end of the loop covers it exactly. Clicks follow the same order: the line first,
+  anywhere in the lanes (`TimelinePlayheadHitPolicy`, 6 pt either side),
+  then the loop edges' resize handles, then the strip's controls. The line
+  has no SwiftUI hit target, since it moves on Core Animation:
+  `PlayheadLayerView.hitTest` claims a left click against the carrier's
+  presentation-layer x and passes the drag to the playhead drag handlers.
+  The cursor manager (`updateTimelineCursor`) checks the line, then the
+  loop edges, before the strip controls to match.
+  The whole strip, all but the offset field, is the drag source for
+  reordering and dragging out to Finder; a click there selects the lane.
   `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
-  The drag source fills the strip's height
-  from the lane's top to the waveform band. The offset field takes clicks for editing.
-  The strip's empty middle passes clicks through. The context menu
+  The offset field takes clicks for editing. Seeking and loop selection
+  start on the waveform below the strip. The context menu
   starts with Reject / Clear Rejection for that lane. Don't fold the
   strip into `TrackRowView` or put it under the gesture surface: its controls
-  would stop receiving clicks and the playhead line would cross them. The
-  strip's frame runs from the lane's top to the waveform band
-  (`CompareLaneLayout.stripFrameHeight`), its contents centred. The offset
+  would stop receiving clicks. The
+  strip's frame runs 26 pt from the lane's top
+  (`CompareLaneLayout.stripFrameHeight`), its contents centred; the
+  waveform band starts 5 pt below it, the same inset as below the waveform
+  (`waveformVerticalInset`). The offset
   field (`LaneOffsetField`) sizes itself to its number. Typing and arrow-key
   nudges stay in the field editor until Return or focus loss. Escape discards
   the edit. Hovering the field shows an "Offset" label to its left that takes room in
@@ -984,8 +1012,8 @@ these reintroduces the exact regressions it fixed):
   grounds), the
   thumbnail cache (visible-only queue, concurrency bound, capacity, cover
   reuse, the cover's crop-or-fit rule and decode sizes), the A2 compact compare geometry (ruler and seat, the fixed lane
-  height, the waveform band, ruler notches and labels, the playhead's line
-  and grabber), the lane strip's text and blind rules, the offset field's
+  height, the waveform band, ruler notches and labels, the playhead's line,
+  grabber and keylines; the line taking clicks along its length), the lane strip's text and blind rules, the offset field's
   width, the bottom bars (the playlist summary's count and total, rejected
   tracks left out, both
   bars' enablement, the zoom slider sharing the timeline zoom model, the

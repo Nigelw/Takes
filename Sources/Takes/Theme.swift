@@ -102,6 +102,37 @@ enum Theme {
         dark: (0.235, 0.235, 0.251, 1)
     )
 
+    /// The compare lane strip's band (canvas option F): a faint fill across
+    /// the strip's full width and height, marking where a click switches
+    /// tracks and a drag starts. White 2.5% in dark (black 3% in light),
+    /// 6% (5.5%) under the pointer; on the active lane, primary 8%, 14%
+    /// under the pointer, over the active lane fill.
+    static func laneStripBand(isActive: Bool, isHovered: Bool) -> Color {
+        switch (isActive, isHovered) {
+        case (false, false): laneStripBandRest
+        case (false, true): laneStripBandHover
+        case (true, false): laneStripBandActive
+        case (true, true): laneStripBandActiveHover
+        }
+    }
+
+    private static let laneStripBandRest = dynamicAlpha(
+        light: (0, 0, 0, 0.03),
+        dark: (1, 1, 1, 0.025)
+    )
+    private static let laneStripBandHover = dynamicAlpha(
+        light: (0, 0, 0, 0.055),
+        dark: (1, 1, 1, 0.06)
+    )
+    private static let laneStripBandActive = dynamicAlpha(
+        light: (0.424, 0.388, 0.914, 0.08),
+        dark: (0.561, 0.529, 0.961, 0.08)
+    )
+    private static let laneStripBandActiveHover = dynamicAlpha(
+        light: (0.424, 0.388, 0.914, 0.14),
+        dark: (0.561, 0.529, 0.961, 0.14)
+    )
+
     /// Neutral fill for the index badge on an inactive row (the active row uses
     /// `primary`). Kept subtle so the number reads without competing with the title.
     static let indexBadgeInactiveFill = dynamic(

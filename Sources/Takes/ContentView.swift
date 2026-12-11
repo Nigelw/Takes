@@ -197,7 +197,8 @@ enum CompareLaneLayout {
     static let seatBottom: CGFloat = rulerHeight + dividerHeight
     /// The info strip overlaid at the top of each lane.
     static let stripHeight: CGFloat = 21
-    /// Clearance above and below the waveform in the space under the strip.
+    /// Clearance between the strip's band and the waveform, and below the
+    /// waveform.
     static let waveformVerticalInset: CGFloat = 5
     /// One lane plus its divider. Fixed (milestone 4 review): the height five
     /// versions shared in a 986 pt window with the artwork shown.
@@ -210,18 +211,20 @@ enum CompareLaneLayout {
         laneStep * CGFloat(max(laneCount, 0))
     }
 
-    /// The waveform's band in a lane of `laneHeight`: the space under the
-    /// strip, inset top and bottom, so the waveform is centred beneath it.
-    static func waveformBand(laneHeight: CGFloat = laneHeight) -> (minY: CGFloat, height: CGFloat) {
-        let below = max(laneHeight - stripHeight, 0)
-        let inset = min(waveformVerticalInset, below / 2)
-        return (stripHeight + inset, below - inset * 2)
-    }
+    /// The lane strip's frame, and its band: the strip and the clearance
+    /// under it (milestone 4 review), so its contents sit centred below the
+    /// divider above the lane.
+    static let stripFrameHeight: CGFloat = stripHeight + waveformVerticalInset
 
-    /// The lane strip's frame height: everything from the lane's top (the
-    /// divider above it) down to the waveform band, so the strip's contents
-    /// sit centred between the two (milestone 4 review).
-    static var stripFrameHeight: CGFloat { waveformBand().minY }
+    /// The waveform's band in a lane of `laneHeight`: the space under the
+    /// strip's band, inset top and bottom alike, so the gap above the
+    /// waveform matches the gap below it.
+    static func waveformBand(laneHeight: CGFloat = laneHeight) -> (minY: CGFloat, height: CGFloat) {
+        let top = min(stripFrameHeight, laneHeight)
+        let below = laneHeight - top
+        let inset = min(waveformVerticalInset, below / 2)
+        return (top + inset, below - inset * 2)
+    }
 }
 
 // MARK: - Compare info bar
@@ -467,6 +470,70 @@ enum PlayheadGeometry {
             width: handleWidth + padding * 2,
             height: handleHeight + padding * 2
         )
+    }
+}
+
+/// Where the playhead line crosses a lane strip it draws over the strip's
+/// text, with a keyline on each side in the strip's own colour (canvas
+/// "Over · Outline"): it cuts a clean gap through the glyphs instead of
+/// touching them. Over the waveform the line runs plain.
+enum PlayheadKeyline {
+    /// Each keyline's width either side of the 2 pt line.
+    static let inset: CGFloat = 1.5
+    /// The line and both keylines.
+    static var width: CGFloat { PlayheadGeometry.lineWidth + inset * 2 }
+
+    /// One backing per lane strip in the line's coordinates (x centred on
+    /// the line; y from the lanes' top, one lane step apart), as tall as the
+    /// strip's frame.
+    static func frames(laneCount: Int) -> [CGRect] {
+        (0..<max(laneCount, 0)).map { index in
+            CGRect(
+                x: -width / 2,
+                y: CGFloat(index) * CompareLaneLayout.laneStep,
+                width: width,
+                height: CompareLaneLayout.stripFrameHeight
+            )
+        }
+    }
+}
+
+/// What a keyline repeats of the surface under its strip: the active lane's
+/// fill and the band's state. Static per lane; it changes on a lane switch,
+/// a hover or a reorder, never per frame.
+struct PlayheadStripBacking: Equatable {
+    var isActive: Bool
+    var isHovered: Bool
+}
+
+/// The loop's edges: a rod the playhead line's width at each end, centred on
+/// the loop's time and snapped to whole points as the parked playhead is,
+/// so a playhead at either end covers the rod exactly.
+enum LoopEdgeGeometry {
+    static let rodWidth: CGFloat = PlayheadGeometry.lineWidth
+
+    /// An edge's x, on the parked playhead's whole-point grid.
+    static func edgeX(_ x: CGFloat) -> CGFloat { x.rounded() }
+
+    /// The rod's frame along x for an edge at `x`.
+    static func rodSpan(atX x: CGFloat) -> ClosedRange<CGFloat> {
+        let centre = edgeX(x)
+        return (centre - rodWidth / 2)...(centre + rodWidth / 2)
+    }
+}
+
+/// The playhead line draws over everything in the lanes (the strips, the
+/// loop edges and their resize handles), so a click on it is its own.
+enum TimelinePlayheadHitPolicy {
+    /// Either side of the line: the lanes' playhead hit width (12 pt).
+    static let halfWidth: CGFloat = 6
+
+    /// Whether a click at `point` (lane column coordinates) lands on the
+    /// line at `playheadX`, in any of `laneCount` lanes.
+    static func claims(_ point: CGPoint, laneCount: Int, playheadX: CGFloat) -> Bool {
+        point.y >= 0
+            && point.y < CompareLaneLayout.contentHeight(laneCount: laneCount)
+            && abs(point.x - playheadX) <= halfWidth
     }
 }
 
@@ -1258,6 +1325,9 @@ struct ContentView: View {
     @State private var reorderRevealingID: SessionTrack.ID?
     @State private var laneListIsDropTargeted = false
     @State private var focusedOffsetTrackID: SessionTrack.ID?
+    /// The lane strip under the pointer: its band brightens, and so do the
+    /// playhead's keylines across it.
+    @State private var hoveredStripTrackID: SessionTrack.ID?
     @State private var mainWindow: NSWindow?
     @State private var mainWindowIsKey = true
     @State private var loopDraft: LoopDraft?
@@ -1575,9 +1645,6 @@ struct ContentView: View {
 
                             if controller.session.isPlayable {
                                 loopSelectionOverlay(waveformWidth: waveformWidth, contentHeight: contentHeight)
-                                // Behind the strips, so their badges, titles
-                                // and offset fields draw over it.
-                                timelinePlayhead(.line, waveformWidth: waveformWidth, height: contentHeight)
                             }
 
                             VStack(spacing: 0) {
@@ -1589,6 +1656,21 @@ struct ContentView: View {
                                 }
                             }
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: coordinator.rowMoveRevision)
+
+                            if controller.session.isPlayable {
+                                // The loop edges and the playhead line draw
+                                // over the strips, with keylines in each
+                                // strip's colour where they cross one, and
+                                // take the clicks there. The playhead's
+                                // keylines sit beneath the loop edges, so
+                                // they never cut through one.
+                                timelinePlayhead(
+                                    .keylines, waveformWidth: waveformWidth, height: contentHeight,
+                                    strips: playheadStripBackings
+                                )
+                                loopEdgesOverlay(waveformWidth: waveformWidth, contentHeight: contentHeight)
+                                timelinePlayhead(.line, waveformWidth: waveformWidth, height: contentHeight)
+                            }
                         }
                         .frame(width: proxy.size.width)
                         .background {
@@ -1728,8 +1810,9 @@ struct ContentView: View {
 
     /// One part of the playhead. The grabber sits on the ruler's bottom edge
     /// in an overlay above the whole section; the line runs down through the
-    /// lanes inside their scroll content, beneath the lane strips, so the
-    /// strips draw over it. Both parts take the same inputs from the same
+    /// lanes inside their scroll content, over the lane strips, with a
+    /// keyline in each strip's colour where it crosses one
+    /// (`PlayheadKeyline`). Both parts take the same inputs from the same
     /// update, so they seat their tweens together.
     ///
     /// Visuals only: each part's layers are moved by a single Core Animation
@@ -1743,7 +1826,9 @@ struct ContentView: View {
     /// playhead parks at the pointer as a preview; the transport itself
     /// doesn't move (and audio keeps playing from the old position) until
     /// mouse-up.
-    private func timelinePlayhead(_ part: PlayheadPart, waveformWidth: CGFloat, height: CGFloat) -> some View {
+    private func timelinePlayhead(
+        _ part: PlayheadPart, waveformWidth: CGFloat, height: CGFloat, strips: [PlayheadStripBacking] = []
+    ) -> some View {
         // The x-positioning lives in a leaf that alone reads the per-event
         // transport/window state, so a scroll or anchor event re-runs only
         // the leaf (one representable update), not this section body.
@@ -1752,12 +1837,30 @@ struct ContentView: View {
             part: part,
             playheadDragX: playheadDragX,
             waveformWidth: waveformWidth,
-            height: height
+            height: height,
+            strips: strips,
+            // The line takes its own clicks, ahead of the strips and the
+            // loop edges' handles beneath it.
+            onDrag: part == .line ? { x, isEnded in
+                isEnded
+                    ? handlePlayheadDragEnded(x: x, waveformWidth: waveformWidth)
+                    : handlePlayheadDragChanged(x: x, waveformWidth: waveformWidth)
+            } : nil
         )
         // Clipped by the layer view's masksToBounds, so a position off
         // either edge never draws.
         .frame(width: waveformWidth, height: height, alignment: .topLeading)
-        .allowsHitTesting(false)
+    }
+
+    /// What the line's keylines repeat of each strip, in lane order. None
+    /// while lanes are being reordered: the strips slide to open a gap, and
+    /// keylines at the resting rows would cut the wrong text.
+    private var playheadStripBackings: [PlayheadStripBacking] {
+        guard reorderDraggingID == nil, reorderRevealingID == nil else { return [] }
+        let activeID = controller.session.activeTrackID
+        return controller.session.tracks.map { track in
+            PlayheadStripBacking(isActive: track.id == activeID, isHovered: track.id == hoveredStripTrackID)
+        }
     }
 
     /// Comfortable ruler grab target a bit wider than the visible grabber.
@@ -1772,24 +1875,24 @@ struct ContentView: View {
     private func playheadDragGesture(waveformWidth: CGFloat, in space: String) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
             .onChanged { value in
-                handlePlayheadDragChanged(value: value, waveformWidth: waveformWidth)
+                handlePlayheadDragChanged(x: value.location.x, waveformWidth: waveformWidth)
             }
             .onEnded { value in
-                handlePlayheadDragEnded(value: value, waveformWidth: waveformWidth)
+                handlePlayheadDragEnded(x: value.location.x, waveformWidth: waveformWidth)
             }
     }
 
-    private func handlePlayheadDragChanged(value: DragGesture.Value, waveformWidth: CGFloat) {
+    private func handlePlayheadDragChanged(x: CGFloat, waveformWidth: CGFloat) {
         if playheadDragX == nil {
             NSCursor.closedHand.set()
         }
-        playheadDragX = clampedPlayheadDragX(value.location.x, waveformWidth: waveformWidth)
+        playheadDragX = clampedPlayheadDragX(x, waveformWidth: waveformWidth)
     }
 
-    private func handlePlayheadDragEnded(value: DragGesture.Value, waveformWidth: CGFloat) {
+    private func handlePlayheadDragEnded(x: CGFloat, waveformWidth: CGFloat) {
         playheadDragX = nil
         guard isComparisonActive else { return }
-        commitPlayheadDrag(atX: value.location.x, waveformWidth: waveformWidth)
+        commitPlayheadDrag(atX: x, waveformWidth: waveformWidth)
         // The playhead now sits under the pointer, so the grab cursor is the
         // right resting state. Record it centrally so the next pointer move
         // can reset it if the pointer is no longer on the grabber.
@@ -1862,6 +1965,7 @@ struct ContentView: View {
             isMissing: track.isMissing,
             isRejected: track.isRejected,
             isOffsetFocused: focusedOffsetTrackID == trackID,
+            isHovered: !isDragPreview && hoveredStripTrackID == trackID,
             offsetConfiguration: settings.offsetConfiguration,
             indexBadgeAppearance: settings.indexBadgeAppearance,
             showsDebugLabel: settings.showsComponentDebugLabels,
@@ -1887,6 +1991,13 @@ struct ContentView: View {
                     if isComparisonActive { coordinator.toggleRejection(versionIDs: [trackID], undoManager: undoManager) }
                 }
             ),
+            onHoverChange: { hovered in
+                if hovered {
+                    hoveredStripTrackID = trackID
+                } else if hoveredStripTrackID == trackID {
+                    hoveredStripTrackID = nil
+                }
+            },
             onSelect: {
                 if isComparisonActive { controller.selectActiveTrack(trackID) }
             },
@@ -2113,38 +2224,73 @@ struct ContentView: View {
             // Selection rectangle + resize handles. Their x-positioning depends
             // on the per-scroll-event visible window, so it lives in a leaf that
             // alone reads it; the gesture LOGIC stays here in closures.
-            LoopOverlayContentView(
-                controller: controller,
-                waveformWidth: waveformWidth,
-                height: contentHeight,
-                draftRange: loopDraft.map { min($0.start, $0.current)...max($0.start, $0.current) },
-                displayedLoop: loopDraft == nil ? displayedLoopRegion : nil,
-                onHandleChanged: { isStart, value in
-                    // Don't start resizing on a jitter-sized movement, so a
-                    // plain click stays a click (handled below).
-                    let dx = abs(value.location.x - value.startLocation.x)
-                    guard loopResizeDraft != nil || dx > Self.loopDragThreshold else { return }
-                    let time = globalTime(atX: value.location.x, width: waveformWidth)
-                    isStart ? updateLoopResizeDraft(start: time) : updateLoopResizeDraft(end: time)
-                },
-                onHandleEnded: { isStart, value in
-                    if loopResizeDraft == nil {
-                        // A plain click on the handle strip: the strip sits
-                        // over the lane's own gesture and would otherwise
-                        // swallow it — run the same click-to-seek (and
-                        // deselect-if-outside) behaviour as the lane.
-                        handleLoopSelectionEnded(value: value, waveformWidth: waveformWidth, rowStep: CompareLaneLayout.laneStep)
-                    } else {
-                        let time = globalTime(atX: value.location.x, width: waveformWidth)
-                        isStart ? commitLoopResize(start: time) : commitLoopResize(end: time)
-                    }
-                }
-            )
+            loopOverlayContent(.selection, waveformWidth: waveformWidth, contentHeight: contentHeight)
         }
         .frame(width: waveformWidth, height: contentHeight, alignment: .topLeading)
         .clipped()
         .coordinateSpace(name: Self.loopColumnSpace)
     }
+
+    /// The loop's edges and their resize handles, over the lane strips: the
+    /// edges with a keyline in each strip's colour where they cross one,
+    /// like the playhead line, and the handles taking clicks there before
+    /// the strips' controls do.
+    private func loopEdgesOverlay(waveformWidth: CGFloat, contentHeight: CGFloat) -> some View {
+        loopOverlayContent(.edges, waveformWidth: waveformWidth, contentHeight: contentHeight)
+            .frame(width: waveformWidth, height: contentHeight, alignment: .topLeading)
+            .clipped()
+            .coordinateSpace(name: Self.loopColumnSpace)
+    }
+
+    private func loopOverlayContent(
+        _ layer: LoopOverlayContentView.Layer, waveformWidth: CGFloat, contentHeight: CGFloat
+    ) -> LoopOverlayContentView {
+        LoopOverlayContentView(
+            controller: controller,
+            layer: layer,
+            waveformWidth: waveformWidth,
+            height: contentHeight,
+            draftRange: loopDraft.map { min($0.start, $0.current)...max($0.start, $0.current) },
+            displayedLoop: loopDraft == nil ? displayedLoopRegion : nil,
+            strips: layer == .edges ? playheadStripBackings : [],
+            onHandleChanged: { isStart, value in
+                handleLoopHandleChanged(
+                    isStart: isStart, startX: value.startLocation.x, x: value.location.x,
+                    waveformWidth: waveformWidth
+                )
+            },
+            onHandleEnded: { isStart, value in
+                handleLoopHandleEnded(
+                    isStart: isStart, startX: value.startLocation.x, location: value.location,
+                    waveformWidth: waveformWidth
+                )
+            }
+        )
+    }
+
+    private func handleLoopHandleChanged(isStart: Bool, startX: CGFloat, x: CGFloat, waveformWidth: CGFloat) {
+        // Don't start resizing on a jitter-sized movement, so a plain click
+        // stays a click (handled below).
+        guard loopResizeDraft != nil || abs(x - startX) > Self.loopDragThreshold else { return }
+        let time = globalTime(atX: x, width: waveformWidth)
+        isStart ? updateLoopResizeDraft(start: time) : updateLoopResizeDraft(end: time)
+    }
+
+    private func handleLoopHandleEnded(isStart: Bool, startX: CGFloat, location: CGPoint, waveformWidth: CGFloat) {
+        if loopResizeDraft == nil {
+            // A plain click on the handle: it sits over the lane's own
+            // gesture and would otherwise swallow it — run the same
+            // click-to-seek (and deselect-if-outside) behaviour as the lane.
+            handleLoopSelectionEnded(
+                startX: startX, location: location,
+                waveformWidth: waveformWidth, rowStep: CompareLaneLayout.laneStep
+            )
+        } else {
+            let time = globalTime(atX: location.x, width: waveformWidth)
+            isStart ? commitLoopResize(start: time) : commitLoopResize(end: time)
+        }
+    }
+
 
     private var displayedLoopRegion: LoopRegion? {
         loopResizeDraft ?? controller.session.loopRegion
@@ -2191,7 +2337,7 @@ struct ContentView: View {
 
                 switch mode {
                 case .playhead:
-                    handlePlayheadDragChanged(value: value, waveformWidth: waveformWidth)
+                    handlePlayheadDragChanged(x: value.location.x, waveformWidth: waveformWidth)
                 case .loopSelection:
                     handleLoopSelectionChanged(value: value, waveformWidth: waveformWidth)
                 }
@@ -2205,9 +2351,12 @@ struct ContentView: View {
 
                 switch mode {
                 case .playhead:
-                    handlePlayheadDragEnded(value: value, waveformWidth: waveformWidth)
+                    handlePlayheadDragEnded(x: value.location.x, waveformWidth: waveformWidth)
                 case .loopSelection:
-                    handleLoopSelectionEnded(value: value, waveformWidth: waveformWidth, rowStep: rowStep)
+                    handleLoopSelectionEnded(
+                        startX: value.startLocation.x, location: value.location,
+                        waveformWidth: waveformWidth, rowStep: rowStep
+                    )
                 }
             }
     }
@@ -2230,20 +2379,22 @@ struct ContentView: View {
         }
     }
 
-    private func handleLoopSelectionEnded(value: DragGesture.Value, waveformWidth: CGFloat, rowStep: CGFloat) {
+    private func handleLoopSelectionEnded(
+        startX: CGFloat, location: CGPoint, waveformWidth: CGFloat, rowStep: CGFloat
+    ) {
         guard isComparisonActive else { return }
         if loopDraft != nil {
             loopDraft = nil
             if let region = LoopRegion.normalized(
-                start: globalTime(atX: value.startLocation.x, width: waveformWidth),
-                end: globalTime(atX: value.location.x, width: waveformWidth),
+                start: globalTime(atX: startX, width: waveformWidth),
+                end: globalTime(atX: location.x, width: waveformWidth),
                 timelineStart: controller.session.timelineStart,
                 timelineEnd: controller.session.timelineEnd
             ) {
                 controller.beginLoop(region)
             }
         } else {
-            let t = globalTime(atX: value.location.x, width: waveformWidth)
+            let t = globalTime(atX: location.x, width: waveformWidth)
             let shiftHeld = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
                 || NSEvent.modifierFlags.contains(.shift)
             if shiftHeld {
@@ -2258,7 +2409,7 @@ struct ContentView: View {
                 }
             } else {
                 // A plain click: seek, deselecting first if it lands outside the loop.
-                if let trackID = waveformTrackID(atY: value.location.y, rowStep: rowStep) {
+                if let trackID = waveformTrackID(atY: location.y, rowStep: rowStep) {
                     controller.selectActiveTrack(trackID)
                 }
                 if let loop = controller.session.loopRegion, t < loop.start || t > loop.end {
@@ -2393,15 +2544,15 @@ struct ContentView: View {
             }
         }
 
-        // A lane strip's badge/title/format and offset field sit above the
-        // lane gestures and take the click, so they keep their own cursor.
-        if y > seatBottom, isOverLaneStripControl(event) {
-            setTimelineCursor(.standard)
+        // The lanes: the playhead line, which draws over everything there
+        // and takes its own clicks (`TimelinePlayheadHitPolicy`), then the
+        // loop resize handles at the loop edges. Both draw over the lane
+        // strips and take their clicks there, so they come first.
+        if y > seatBottom, abs(columnX - playheadX) <= Self.lanePlayheadHitWidth / 2 {
+            setTimelineCursor(.playheadGrab)
             return
         }
 
-        // The lanes: loop resize handles at the loop edges, otherwise the
-        // draggable playhead band.
         if y > seatBottom, let loop = displayedLoopRegion {
             let startX = xPosition(for: loop.start, width: geometry.waveformWidth)
             let endX = xPosition(for: loop.end, width: geometry.waveformWidth)
@@ -2412,19 +2563,9 @@ struct ContentView: View {
             }
         }
 
-        if y > seatBottom, abs(columnX - playheadX) <= Self.lanePlayheadHitWidth / 2 {
-            setTimelineCursor(.playheadGrab)
-            return
-        }
-
+        // Elsewhere a lane strip's badge/title/format and offset field keep
+        // their own cursor.
         setTimelineCursor(.standard)
-    }
-
-    /// Whether the pointer is over a lane strip control: the drag source
-    /// behind the badge, title and format, or the offset field.
-    private func isOverLaneStripControl(_ event: NSEvent) -> Bool {
-        guard let hitView = event.window?.contentView?.hitTest(event.locationInWindow) else { return false }
-        return hitView is DragSourceNSView || NumericControlFocusPolicy.isTextInputView(hitView)
     }
 
     private func setTimelineCursor(_ shape: TimelineCursorShape) {
@@ -3404,16 +3545,22 @@ private struct TrackRowView: View, Equatable {
     }
 }
 
-/// A lane's info strip (A2 §8): a 21 pt band across the top of the lane, in
-/// the space above the waveform (so it needs no fade), holding the index
-/// badge, the version's title and format, and its offset field. Every input is per-track static data — nothing varies with
-/// scroll or zoom — so, like `TrackRowView`, it is an equatable value
-/// (`.equatable()` at the call site) and its closures are excluded from `==`.
+/// A lane's info strip (A2 §8): a band across the top of the lane, in the
+/// space above the waveform, holding the index badge, the version's title
+/// and format, and its offset field. The band (canvas option F,
+/// `Theme.laneStripBand`) fills the strip's full width and height and
+/// brightens while the pointer is anywhere over the strip, marking where a
+/// click switches tracks and a drag starts; the badge and the offset field
+/// sit the same 8 pt in from each edge. Every input is per-track static
+/// data — nothing varies with scroll or zoom — so, like `TrackRowView`, it
+/// is an equatable value (`.equatable()` at the call site) and its closures
+/// are excluded from `==`.
 ///
-/// It sits above the lanes' gesture surface and the playhead line. Only the
-/// badge, title and format (the drag source behind them) and the offset
-/// field take regular clicks; the strip's empty middle passes them
-/// through to seeking, loop selection and the playhead band.
+/// It sits above the lanes' gesture surface; the playhead line draws over
+/// it, with keylines in the band's colour where it crosses
+/// (`PlayheadKeyline`). The whole strip is the drag source (a click selects
+/// the lane, a drag reorders it) except the offset field, which takes its
+/// own clicks; the waveform below seeks and selects loops.
 private struct LaneStripView: View, Equatable {
     var index: Int
     var trackID: SessionTrack.ID
@@ -3427,12 +3574,15 @@ private struct LaneStripView: View, Equatable {
     /// Changes only on a rejection edit, never on scroll or zoom.
     var isRejected: Bool
     var isOffsetFocused: Bool
+    /// The pointer is over the strip: its band brightens.
+    var isHovered: Bool
     var offsetConfiguration: NumericControlConfiguration
     var indexBadgeAppearance: IndexBadgeAppearance
     var showsDebugLabel: Bool
     var width: CGFloat
 
     var menuActions: LaneStripMenuActions
+    var onHoverChange: (Bool) -> Void
     var onSelect: () -> Void
     var onSetOffsetMs: (Int) -> Void
     var onOffsetFocusChange: (Bool) -> Void
@@ -3444,7 +3594,9 @@ private struct LaneStripView: View, Equatable {
 
     /// Gap between the badge, title and format, and before the offset field.
     static let spacing: CGFloat = 6
-    static let leadingInset: CGFloat = 9
+    /// The badge sits as far in from the lane's leading edge as the offset
+    /// field does from its trailing edge (canvas option F).
+    static let leadingInset: CGFloat = 8
     static let trailingInset: CGFloat = 8
     static let titleFontSize: CGFloat = 11.5
     static let formatFontSize: CGFloat = 10
@@ -3461,6 +3613,7 @@ private struct LaneStripView: View, Equatable {
             && lhs.isMissing == rhs.isMissing
             && lhs.isRejected == rhs.isRejected
             && lhs.isOffsetFocused == rhs.isOffsetFocused
+            && lhs.isHovered == rhs.isHovered
             && lhs.offsetConfiguration == rhs.offsetConfiguration
             && lhs.indexBadgeAppearance == rhs.indexBadgeAppearance
             && lhs.showsDebugLabel == rhs.showsDebugLabel
@@ -3472,26 +3625,6 @@ private struct LaneStripView: View, Equatable {
             identity
                 .padding(.leading, Self.leadingInset)
                 .frame(height: CompareLaneLayout.stripFrameHeight)
-                // Drag from the leading inset, badge, title or format to reorder,
-                // or out of the window to copy the version's audio file onto
-                // Finder / another app / another Takes window. A plain click
-                // makes the lane active.
-                .background {
-                    if let makeDragImage {
-                        TrackRowDragSource(
-                            fileURL: fileURL,
-                            trackID: trackID,
-                            toolTip: LaneStripText.toolTip(
-                                name: name, details: isMissing ? LaneStripText.missingFile : format,
-                                isBlind: isBlind, isTruncated: isInfoTruncated
-                            ),
-                            onSelect: onSelect,
-                            onDragBegan: onDragBegan,
-                            onDragEnded: onDragEnded,
-                            makeDragImage: makeDragImage
-                        )
-                    }
-                }
 
             Spacer(minLength: 0)
 
@@ -3509,6 +3642,38 @@ private struct LaneStripView: View, Equatable {
         .padding(.trailing, Self.trailingInset)
         // Centred between the divider above the lane and the waveform.
         .frame(height: CompareLaneLayout.stripFrameHeight)
+        // The band's hover comes from an AppKit tracking area across the
+        // whole strip, which never takes a click.
+        .background {
+            Rectangle()
+                .fill(Theme.laneStripBand(isActive: isActive, isHovered: isHovered))
+                .overlay {
+                    if makeDragImage != nil { HoverSensor(onHover: onHoverChange) }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        // Drag anywhere on the strip but the offset field to reorder, or out
+        // of the window to copy the version's audio file onto Finder /
+        // another app / another Takes window. A plain click makes the lane
+        // active. The playhead line and the loop edges sit above and take
+        // their own clicks where they cross it.
+        .background {
+            if let makeDragImage {
+                TrackRowDragSource(
+                    fileURL: fileURL,
+                    trackID: trackID,
+                    toolTip: LaneStripText.toolTip(
+                        name: name, details: isMissing ? LaneStripText.missingFile : format,
+                        isBlind: isBlind, isTruncated: isInfoTruncated
+                    ),
+                    onSelect: onSelect,
+                    onDragBegan: onDragBegan,
+                    onDragEnded: onDragEnded,
+                    makeDragImage: makeDragImage
+                )
+            }
+        }
         .componentDebugLabel("Lane Strip", enabled: showsDebugLabel, color: .green)
         .onPreferenceChange(LaneStripTruncation.self) { isInfoTruncated = $0 }
         .frame(
@@ -4063,6 +4228,11 @@ private struct TimelinePlayheadOverlayView: View {
     var waveformWidth: CGFloat
     /// The grabber's overlay spans the section; the line's spans the lanes.
     var height: CGFloat
+    /// The keylines part's keylines, one per lane strip; empty for the others.
+    var strips: [PlayheadStripBacking] = []
+    /// Drags of the line: the x, and whether the drag ended. Nil for the
+    /// grabber and the keylines, which take no clicks.
+    var onDrag: ((CGFloat, Bool) -> Void)?
 
     var body: some View {
         let position = controller.displayTransportPosition()
@@ -4072,12 +4242,17 @@ private struct TimelinePlayheadOverlayView: View {
             endX: xPosition(for: controller.session.playbackEnd),
             remaining: max(0, controller.session.playbackEnd - position),
             isPlaying: controller.session.isPlaying && playheadDragX == nil,
-            height: height
+            height: height,
+            strips: strips,
+            // A loop tints the strips it spans; playback stays inside it, so
+            // the keylines carry the tint whenever the playhead is in it.
+            isInLoop: controller.session.loopRegion.map { position >= $0.start && position <= $0.end } ?? false,
+            laneCount: controller.session.tracks.count,
+            onDrag: onDrag
         )
-        // Purely decorative (the caller disables hit testing too, and the layer
-        // view overrides `hitTest` to nil); kept here so the leaf can never
-        // intercept clicks regardless of how it's mounted.
-        .allowsHitTesting(false)
+        // The grabber is purely decorative; the line takes clicks only where
+        // it crosses a lane strip (`PlayheadLayerView.hitTest`).
+        .allowsHitTesting(onDrag != nil)
     }
 
     private func xPosition(for globalTime: TimeInterval) -> CGFloat {
@@ -4098,7 +4273,16 @@ private struct TimelinePlayheadOverlayView: View {
 /// container's `loopColumnSpace` so the handle drags report the same
 /// coordinates as before.
 private struct LoopOverlayContentView: View {
+    /// The loop draws in two layers: its tint below the lane strips, its
+    /// edges and resize handles above them, so the handles take clicks over
+    /// the strips' controls.
+    enum Layer {
+        case selection
+        case edges
+    }
+
     var controller: PlaybackController
+    var layer: Layer
     var waveformWidth: CGFloat
     var height: CGFloat
     /// In-progress drag selection (absolute seconds); takes priority over the loop.
@@ -4106,8 +4290,13 @@ private struct LoopOverlayContentView: View {
     /// The resize preview or committed loop; `nil` while drag-selecting (the
     /// caller suppresses it so the draft owns the rectangle and no grips show).
     var displayedLoop: LoopRegion?
+    /// The edges' keylines, one per lane strip; none for the selection.
+    var strips: [PlayheadStripBacking]
     var onHandleChanged: (_ isStart: Bool, _ value: DragGesture.Value) -> Void
     var onHandleEnded: (_ isStart: Bool, _ value: DragGesture.Value) -> Void
+
+    /// The edge rod's width (`LoopEdgeGeometry`), centred on each end.
+    static let rodWidth: CGFloat = LoopEdgeGeometry.rodWidth
 
     var body: some View {
         // The only per-scroll-event reads: this leaf re-runs, the tree above
@@ -4117,32 +4306,77 @@ private struct LoopOverlayContentView: View {
 
         ZStack(alignment: .topLeading) {
             if let range = loopTimeRange {
-                // Grip tabs only once the loop is committed/resizable — while
-                // drag-selecting, the edges stay plain lines.
-                let showsGrips = displayedLoop != nil
                 let x0 = xPosition(for: range.lowerBound, visibleStart: visibleStart, visibleEnd: visibleEnd)
                 let x1 = xPosition(for: range.upperBound, visibleStart: visibleStart, visibleEnd: visibleEnd)
-                Rectangle()
-                    .fill(Theme.secondary.opacity(0.16))
-                    .overlay(alignment: .leading) { loopEdge(showsGrip: showsGrips).offset(x: -3.5) }
-                    .overlay(alignment: .trailing) { loopEdge(showsGrip: showsGrips).offset(x: 3.5) }
-                    .frame(width: max(1, max(x0, x1) - min(x0, x1)), height: height)
-                    .offset(x: min(x0, x1))
+                let lower = LoopEdgeGeometry.edgeX(min(x0, x1))
+                let upper = max(lower + 1, LoopEdgeGeometry.edgeX(max(x0, x1)))
+                switch layer {
+                case .selection:
+                    Rectangle()
+                        .fill(Theme.secondary.opacity(0.16))
+                        .frame(width: upper - lower, height: height)
+                        .offset(x: lower)
+                        .allowsHitTesting(false)
+                case .edges:
+                    // Grip tabs only once the loop is committed/resizable —
+                    // while drag-selecting, the edges stay plain lines.
+                    let showsGrips = displayedLoop != nil
+                    Group {
+                        // Each rod is centred on its end, like the playhead
+                        // line on its time, so it straddles the tint's edge.
+                        edgeKeylines(rodMinX: lower - Self.rodWidth / 2, loopRange: lower...upper)
+                        edgeKeylines(rodMinX: upper - Self.rodWidth / 2, loopRange: lower...upper)
+                        loopEdge(showsGrip: showsGrips)
+                            .frame(height: height)
+                            .offset(x: lower - Self.edgeWidth / 2)
+                        loopEdge(showsGrip: showsGrips)
+                            .frame(height: height)
+                            .offset(x: upper - Self.edgeWidth / 2)
+                    }
                     .allowsHitTesting(false)
+                }
             }
 
             // During resize, the preview loop is passed in as `displayedLoop`
             // so playback is rebound only once on mouse-up.
-            if let loop = displayedLoop {
+            if layer == .edges, let loop = displayedLoop {
                 resizeHandle(
-                    atX: xPosition(for: loop.start, visibleStart: visibleStart, visibleEnd: visibleEnd),
+                    atX: LoopEdgeGeometry.edgeX(
+                        xPosition(for: loop.start, visibleStart: visibleStart, visibleEnd: visibleEnd)
+                    ),
                     isStart: true
                 )
                 resizeHandle(
-                    atX: xPosition(for: loop.end, visibleStart: visibleStart, visibleEnd: visibleEnd),
+                    atX: LoopEdgeGeometry.edgeX(
+                        xPosition(for: loop.end, visibleStart: visibleStart, visibleEnd: visibleEnd)
+                    ),
                     isStart: false
                 )
             }
+        }
+    }
+
+    /// One edge's keylines over each lane strip: the strip's surface,
+    /// `PlayheadKeyline.inset` either side of the rod, tinted on the part
+    /// inside the loop as the strip is.
+    @ViewBuilder
+    private func edgeKeylines(rodMinX: CGFloat, loopRange: ClosedRange<CGFloat>) -> some View {
+        let minX = rodMinX - PlayheadKeyline.inset
+        let maxX = rodMinX + Self.rodWidth + PlayheadKeyline.inset
+        let insideMin = max(minX, loopRange.lowerBound)
+        let insideMax = min(maxX, loopRange.upperBound)
+        ForEach(Array(strips.enumerated()), id: \.offset) { index, strip in
+            let y = CGFloat(index) * CompareLaneLayout.laneStep
+            ZStack(alignment: .topLeading) {
+                LaneStripSurface(strip: strip, isInLoop: false)
+                    .frame(width: maxX - minX, height: CompareLaneLayout.stripFrameHeight)
+                if insideMax > insideMin {
+                    LaneStripSurface(strip: strip, isInLoop: true)
+                        .frame(width: insideMax - insideMin, height: CompareLaneLayout.stripFrameHeight)
+                        .offset(x: insideMin - minX)
+                }
+            }
+            .offset(x: minX, y: y)
         }
     }
 
@@ -4214,7 +4448,29 @@ private struct LoopOverlayContentView: View {
                     .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
             }
         }
-        .frame(width: 9)
+        .frame(width: Self.edgeWidth)
+    }
+
+    /// The edge's frame: the grip tab's width, centred on the rod.
+    static let edgeWidth: CGFloat = 9
+}
+
+/// The surface under a lane strip's text, for keylines that cut a gap
+/// through it: the window background, the lanes' well shade, the active
+/// lane's fill, the strip's band and, inside a loop, its tint. Solid colours
+/// stand in for the window's material.
+private struct LaneStripSurface: View {
+    var strip: PlayheadStripBacking
+    var isInLoop: Bool
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            Theme.timelineWellShade
+            if strip.isActive { Theme.activeLaneFill }
+            Theme.laneStripBand(isActive: strip.isActive, isHovered: strip.isHovered)
+            if isInLoop { Theme.secondary.opacity(0.16) }
+        }
     }
 }
 
@@ -4619,8 +4875,8 @@ enum LaneWaveformRenderer {
     }
 }
 
-/// One half of the playhead's visual layer (`PlayheadPart`): the grabber or
-/// the line, hosted in an AppKit layer tree and moved by ONE
+/// One part of the playhead's visual layer (`PlayheadPart`): the grabber,
+/// the line or its keylines, hosted in an AppKit layer tree and moved by ONE
 /// `CABasicAnimation` per transport anchor event.
 ///
 /// SwiftUI animations on macOS interpolate on the main thread every frame, so
@@ -4637,14 +4893,22 @@ private struct TimelinePlayheadVisual: NSViewRepresentable {
     var endX: CGFloat
     var remaining: TimeInterval
     var isPlaying: Bool
-    /// The line's length; the grabber ignores it.
+    /// The line's length; the other parts ignore it.
     var height: CGFloat
+    /// The keylines, one per lane strip; the other parts ignore them.
+    var strips: [PlayheadStripBacking]
+    var isInLoop: Bool
+    var laneCount: Int
+    var onDrag: ((CGFloat, Bool) -> Void)?
 
     func makeNSView(context: Context) -> PlayheadLayerView {
         PlayheadLayerView(part: part)
     }
 
     func updateNSView(_ view: PlayheadLayerView, context: Context) {
+        view.laneCount = laneCount
+        view.onDrag = onDrag
+        view.setKeylines(strips: strips, isInLoop: isInLoop)
         view.apply(
             currentX: currentX,
             endX: endX,
@@ -4655,12 +4919,15 @@ private struct TimelinePlayheadVisual: NSViewRepresentable {
     }
 }
 
-/// The two halves of the playhead, hosted in separate layer views so the
-/// lane strips can sit between them: the grabber over the ruler, the line
-/// beneath the strips.
+/// The parts of the playhead, hosted in separate layer views that ride the
+/// same tween: the grabber over the ruler, above the whole section; in the
+/// lanes' scroll content, the line over the strips and the loop edges, and
+/// its keylines beneath the loop edges, so a keyline cuts through a strip's
+/// text but never through a loop edge it passes.
 enum PlayheadPart {
     case grabber
     case line
+    case keylines
 }
 
 /// Layer-backed host for the playhead visuals. The grabber art is the SwiftUI
@@ -4674,6 +4941,10 @@ final class PlayheadLayerView: NSView {
     private let carrier = CALayer()
     private let line = CALayer()
     private let grabber = CALayer()
+    /// The keylines part's keylines, one per lane strip.
+    private let keylines = CALayer()
+    private var strips: [PlayheadStripBacking] = []
+    private var isInLoop = false
 
     /// Padding around the rasterized grabber art so its drop shadow isn't
     /// clipped by the image bounds.
@@ -4699,7 +4970,13 @@ final class PlayheadLayerView: NSView {
         carrier.bounds = .zero
         line.anchorPoint = .zero
         grabber.anchorPoint = .zero
-        carrier.addSublayer(part == .line ? line : grabber)
+        keylines.anchorPoint = .zero
+        keylines.frame = .zero
+        switch part {
+        case .line: carrier.addSublayer(line)
+        case .keylines: carrier.addSublayer(keylines)
+        case .grabber: carrier.addSublayer(grabber)
+        }
         layer?.addSublayer(carrier)
     }
 
@@ -4710,10 +4987,87 @@ final class PlayheadLayerView: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// Purely decorative — never intercept clicks meant for the lanes or the
-    /// scrub strip. (SwiftUI's `allowsHitTesting(false)` alone does not stop
-    /// an AppKit-hosted view from hit-testing.)
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// Drags of the line; nil for the grabber and the keylines.
+    var onDrag: ((CGFloat, Bool) -> Void)?
+    var laneCount = 0
+    private var isDragging = false
+
+    /// The line draws over the lane strips and the loop edges, so it takes a
+    /// left click on it (`TimelinePlayheadHitPolicy`) before the strip's
+    /// controls, a loop edge's resize handle or the lanes' gesture. It reads
+    /// its live on-screen x from the presentation layer, so it follows the
+    /// playing tween without any per-frame work. Away from the line, and for
+    /// the grabber and keylines, it steps aside. (SwiftUI's
+    /// `allowsHitTesting(false)` alone does not stop an AppKit-hosted view
+    /// from hit-testing.)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard part == .line, onDrag != nil,
+              let event = NSApp.currentEvent, event.type == .leftMouseDown,
+              !event.modifierFlags.contains(.control) else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        let liveX = (carrier.presentation() ?? carrier).position.x
+        return TimelinePlayheadHitPolicy.claims(local, laneCount: laneCount, playheadX: liveX) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isDragging = true
+        onDrag?(convert(event.locationInWindow, from: nil).x, false)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
+        onDrag?(convert(event.locationInWindow, from: nil).x, false)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
+        onDrag?(convert(event.locationInWindow, from: nil).x, true)
+    }
+
+    /// Rebuild the keylines when the strips under them change (a lane
+    /// switch, a hover, a reorder, a loop). Never per frame: they move with
+    /// the line's tween.
+    func setKeylines(strips: [PlayheadStripBacking], isInLoop: Bool) {
+        guard part == .keylines, strips != self.strips || isInLoop != self.isInLoop else { return }
+        self.strips = strips
+        self.isInLoop = isInLoop
+        rebuildKeylines()
+    }
+
+    /// Each keyline repeats the surface under its strip's text, bottom to
+    /// top: the window background, the lanes' well shade, the active lane's
+    /// fill, the band, and the loop's tint. Solid colours stand in for the
+    /// window's material, which the keylines can't sample.
+    private func rebuildKeylines() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        keylines.sublayers?.forEach { $0.removeFromSuperlayer() }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = NSColor.windowBackgroundColor.cgColor
+            let well = NSColor(Theme.timelineWellShade).cgColor
+            let activeFill = NSColor(Theme.activeLaneFill).cgColor
+            let loopTint = NSColor(Theme.secondary.opacity(0.16)).cgColor
+            for (strip, frame) in zip(strips, PlayheadKeyline.frames(laneCount: strips.count)) {
+                let backing = CALayer()
+                backing.frame = frame
+                backing.backgroundColor = base
+                var fills = [well]
+                if strip.isActive { fills.append(activeFill) }
+                fills.append(NSColor(Theme.laneStripBand(isActive: strip.isActive, isHovered: strip.isHovered)).cgColor)
+                if isInLoop { fills.append(loopTint) }
+                for fill in fills {
+                    let layer = CALayer()
+                    layer.frame = CGRect(origin: .zero, size: frame.size)
+                    layer.backgroundColor = fill
+                    backing.addSublayer(layer)
+                }
+                keylines.addSublayer(backing)
+            }
+        }
+        CATransaction.commit()
+    }
 
     func apply(
         currentX: CGFloat,
@@ -4740,6 +5094,8 @@ final class PlayheadLayerView: NSView {
             // Inside the lanes' scroll content, which starts at the ruler's
             // bottom edge.
             line.frame = PlayheadGeometry.lineFrame(lineHeight: lastLineHeight)
+        case .keylines:
+            break
         case .grabber:
             grabber.frame = PlayheadGeometry.grabberFrame(
                 seatBottom: CompareLaneLayout.seatBottom,
@@ -4783,11 +5139,17 @@ final class PlayheadLayerView: NSView {
     }
 
     private func refreshAppearanceDependentContent() {
-        guard part == .grabber else {
+        switch part {
+        case .line:
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 line.backgroundColor = NSColor(Theme.secondary).cgColor
             }
             return
+        case .keylines:
+            rebuildKeylines()
+            return
+        case .grabber:
+            break
         }
 
         let renderer = ImageRenderer(

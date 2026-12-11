@@ -2516,23 +2516,24 @@ struct SessionTests {
     @Test
     func compareWaveformIsCentredBelowTheStrip() {
         let band = CompareLaneLayout.waveformBand()
-        #expect(band.minY == 26)
-        #expect(band.height == 64)
-        // Centred in the 74 pt under the strip: 21 + 74 / 2.
-        #expect(band.minY + band.height / 2 == 58)
+        #expect(band.minY == 31)
+        #expect(band.height == 59)
+        // As far below the strip's band as above the lane's bottom.
+        #expect(band.minY - CompareLaneLayout.stripFrameHeight == 5)
+        #expect(CompareLaneLayout.laneHeight - (band.minY + band.height) == 5)
 
         // A lane no taller than its strip collapses the band instead of
         // inverting it.
         let collapsed = CompareLaneLayout.waveformBand(laneHeight: 15)
-        #expect(collapsed.minY == 21)
+        #expect(collapsed.minY == 15)
         #expect(collapsed.height == 0)
     }
 
     @Test
-    func compareStripSitsCentredBetweenTheDividerAndTheWaveform() {
-        // The strip's frame runs from the lane's top to the waveform band,
-        // and its contents centre in it.
-        #expect(CompareLaneLayout.stripFrameHeight == CompareLaneLayout.waveformBand().minY)
+    func compareStripSitsCentredBelowTheDivider() {
+        // The strip's frame and band: the 21 pt strip and 5 pt under it,
+        // its contents centred in it.
+        #expect(CompareLaneLayout.stripFrameHeight == 26)
         #expect(CompareLaneLayout.stripFrameHeight / 2 == 13)
     }
 
@@ -2628,6 +2629,61 @@ struct SessionTests {
         #expect(grabber.minY + padding == seat - 16)
         #expect(grabber.midX == 0)
         #expect(grabber.width == 14 + padding * 2)
+    }
+
+    @Test
+    func playheadKeylinesBackEachLaneStripAroundTheLine() {
+        // 1.5 pt either side of the 2 pt line.
+        #expect(PlayheadKeyline.width == 5)
+
+        let frames = PlayheadKeyline.frames(laneCount: 3)
+        #expect(frames.count == 3)
+        for (index, frame) in frames.enumerated() {
+            // Centred on the line, the strip's height, one lane step apart.
+            #expect(frame.midX == 0)
+            #expect(frame.minY == CGFloat(index) * CompareLaneLayout.laneStep)
+            #expect(frame.height == CompareLaneLayout.stripFrameHeight)
+            // Over the strip only: the waveform below runs a plain line.
+            #expect(frame.maxY <= CompareLaneLayout.waveformBand().minY + CGFloat(index) * CompareLaneLayout.laneStep)
+        }
+        #expect(PlayheadKeyline.frames(laneCount: 0).isEmpty)
+        #expect(PlayheadKeyline.frames(laneCount: -1).isEmpty)
+    }
+
+    @Test
+    func loopEdgeRodsLineUpWithAParkedPlayhead() {
+        // A parked playhead snaps to a whole point and centres its line on
+        // it; a loop edge's rod does the same, at the start and the end.
+        for x: CGFloat in [40, 40.3, 40.5, 157.8] {
+            let line = PlayheadGeometry.lineFrame(lineHeight: 10)
+            let parked = x.rounded()
+            let rod = LoopEdgeGeometry.rodSpan(atX: x)
+            #expect(rod.lowerBound == parked + line.minX)
+            #expect(rod.upperBound == parked + line.maxX)
+        }
+        #expect(LoopEdgeGeometry.rodWidth == PlayheadGeometry.lineWidth)
+    }
+
+    @MainActor
+    @Test
+    func playheadLineTakesClicksAlongItsLengthInEveryLane() {
+        let step = CompareLaneLayout.laneStep
+        func claims(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            TimelinePlayheadHitPolicy.claims(CGPoint(x: x, y: y), laneCount: 2, playheadX: 100)
+        }
+
+        // Up to 6 pt either side of the line, over a strip or a waveform,
+        // in either lane: ahead of the strip's controls and a loop edge's
+        // handle beneath it.
+        #expect(claims(100, 10))
+        #expect(claims(106, CompareLaneLayout.stripFrameHeight + 20))
+        #expect(claims(94, step * 2 - 1))
+        #expect(!claims(107, 10))
+        #expect(!claims(93, step + 40))
+        // Not past the last lane or above the first.
+        #expect(!claims(100, step * 2))
+        #expect(!claims(100, -1))
+        #expect(!TimelinePlayheadHitPolicy.claims(CGPoint(x: 100, y: 0), laneCount: 0, playheadX: 100))
     }
 
     @MainActor
