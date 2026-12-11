@@ -738,7 +738,7 @@ struct SessionTests {
 
     @MainActor
     @Test
-    func rejectedAndMissingLanesShareTheHatchingAcrossTheWholeLane() {
+    func neutralAndBlindLaneHatchingLeanInTheSameDirection() {
         // 2 pt stripes every 8 pt, covering the lane edge to edge.
         let size = CGSize(width: 360, height: 95)
         let stripes = LaneHatching.stripes(in: size)
@@ -751,6 +751,33 @@ struct SessionTests {
         #expect(stripes.contains(CGPoint(x: 2.5, y: 0.5)))
         #expect(!stripes.contains(CGPoint(x: 6, y: 0.5)))
         #expect(stripes.contains(CGPoint(x: 12.5, y: 2.5)))
+
+        let blindStripes = LaneHatching.stripes(in: size, stripeWidth: 4, period: 12)
+        #expect(blindStripes.contains(CGPoint(x: 2.5, y: 0.5)))
+        #expect(blindStripes.contains(CGPoint(x: 7.5, y: 5.5)))
+        #expect(!blindStripes.contains(CGPoint(x: 2.5, y: 5.5)))
+    }
+
+    @Test
+    func rejectedAndMissingLanesUseOnlyNeutralHatchingWhenBlind() {
+        let blind = LanePresentation(isBlind: true, isMissing: false, isRejected: false)
+        #expect(blind == .blindHatch)
+        #expect(!blind.showsNeutralHatch)
+
+        let rejected = LanePresentation(isBlind: false, isMissing: false, isRejected: true)
+        #expect(rejected == .rejectedWaveform)
+        #expect(rejected.showsNeutralHatch)
+
+        let blindRejected = LanePresentation(isBlind: true, isMissing: false, isRejected: true)
+        #expect(blindRejected == .neutralHatch)
+        #expect(blindRejected.showsNeutralHatch)
+
+        for isBlind in [false, true] {
+            for isRejected in [false, true] {
+                let missing = LanePresentation(isBlind: isBlind, isMissing: true, isRejected: isRejected)
+                #expect(missing == .neutralHatch)
+            }
+        }
     }
 
     // MARK: Culling in compare

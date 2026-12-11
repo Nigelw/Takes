@@ -211,7 +211,9 @@ not offer it.
 - Blind Listening Mode shows the treatment too. It reveals only that the
   user rejected this lane, never which file it is, and rejected lanes are
   out of the switching set anyway, which is how a blind cull narrows
-  the candidates.
+  the candidates. The masked waveform band uses the same stripe direction
+  as the neutral lane hatch. Rejected and missing lanes show only the
+  neutral hatch in Blind Listening Mode.
 - Keep the lane isolation invariant: the flag is a `TrackRowView` /
   `LaneStripView` input that changes only on a rejection edit, never
   per scroll or zoom.

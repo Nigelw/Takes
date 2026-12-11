@@ -136,8 +136,8 @@ Key ownership:
   playhead (`PlayheadGeometry`, `TimelinePlayheadVisual`), the full-width
   lanes (`TrackRowView` → `LaneView` → `WaveformLaneView`), their info
   strips (`LaneStripView`, `LaneOffsetField`, `LaneStripText`, the strip's
-  drag source and context menu, `RejectionBadgeView`), the rejected and
-  missing lanes' hatching (`LaneHatching`), loop gestures, and reorder
+  drag source and context menu, `RejectionBadgeView`), the lane hatching
+  (`LanePresentation`, `LaneHatching`), loop gestures, and reorder
   drag-and-drop.
   The compare bottom bar sits below the lanes; it lives in `BottomBar.swift`.
 - `AppSettings.swift` and `SettingsView.swift`: persisted user preferences
@@ -865,8 +865,9 @@ These are here to prevent parallel implementations and subtle regressions:
   (`RejectionBadgeView`) in place of its index, a dimmed title and format,
   `LaneHatching` across the whole lane behind its visuals, and the inactive
   waveform colour, active or not; the active tint stays. Blind Listening
-  shows it too: it reveals only that the lane was rejected, never which file
-  it is. Rejecting the active lane doesn't switch away from it.
+  uses the same stripe direction in its masked waveform band. Rejected and
+  missing lanes in Blind Listening use only the neutral hatch. Rejecting
+  the active lane doesn't switch away from it.
 - Compare has no header. Its bottom bar (A2 §7) has Add Version… (⌘O's
   dialog, importing into the captured item), Remove Active Version (File ▸
   Remove Version, Delete), Align (⇧⌘A), Reject (the active lane) and
@@ -985,7 +986,7 @@ these reintroduces the exact regressions it fixed):
   reset frame), missing versions as silent lanes that stay in the switch
   order, compare switching past rejected and missing lanes (`switchTarget`,
   `canSwitchPlayback`, Switch & Repeat degrading to Repeat One, Align's
-  `hasMultipleTracks`), the rejected/missing lane hatching, the playlist
+  `hasMultipleTracks`), the direction and selection of lane hatching, the playlist
   culling visuals (row text styles, the version mark column, the
   thumbnail's dimming and badge, the expanded now-playing split, the
   broken heart's geometry: turns per size, the gap at notch and tip,

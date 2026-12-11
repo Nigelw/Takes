@@ -515,8 +515,10 @@ None open. The version check for a missing file was decided in milestone 3
   outranks the metadata, which truncates first. Comparison Metadata settings
   control the format, sample rate, bitrate, and optional track length, in
   that order. When the title or details truncate, the tooltip shows the full
-  title and the same details. Blind Listening Mode: `Track n`, no format,
-  no tooltip; the waveform stays the redaction-bar hatch.
+  title and the same details. In Blind Listening Mode the strip shows
+  `Track n` and hides the format and tooltip. The waveform band uses
+  diagonal hatching. A rejected or missing lane shows only its neutral
+  hatch, with the same stripe direction.
 - **Offset field** (milestone 4). `0 ms` in a 17 pt box, 4 pt radius, 10 pt
   tabular digits, sized to its number and growing (or shrinking) as one is
   typed. No stepper: ↑/↓ while

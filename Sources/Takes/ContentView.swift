@@ -3510,6 +3510,7 @@ private struct TrackRowView: View, Equatable {
     }
 
     var body: some View {
+        let presentation = LanePresentation(isBlind: isBlind, isMissing: isMissing, isRejected: isRejected)
         // The lane is a self-observing leaf: it reads the shared viewport
         // (zoom) and the live scroll position (`shiftX`) itself, so zoom and
         // scroll re-run only this fixed-frame leaf, never the row body. Its
@@ -3520,9 +3521,7 @@ private struct TrackRowView: View, Equatable {
             viewportStore: viewportStore,
             waveform: waveform,
             isActive: isActive,
-            isBlind: isBlind,
-            isMissing: isMissing,
-            isRejected: isRejected,
+            presentation: presentation,
             isRenderable: isRenderable,
             trackStart: trackStart,
             trackDuration: trackDuration,
@@ -3537,7 +3536,7 @@ private struct TrackRowView: View, Equatable {
         // Rejected and missing lanes (culling §5.4, §9.1): neutral hatching
         // across the whole lane, fixed in place (it never scrolls or zooms).
         .background {
-            if isRejected || isMissing { LaneHatching() }
+            if presentation.showsNeutralHatch { LaneHatching() }
         }
         // Active lane (A2 §8): a primary tint, with no leading accent bar. It
         // stays on an active rejected lane.
@@ -3772,9 +3771,31 @@ struct RejectionBadgeView: View {
     }
 }
 
+/// Chooses what fills the waveform band and whether the lane has a neutral
+/// hatch behind it.
+enum LanePresentation: Equatable {
+    case waveform
+    case rejectedWaveform
+    case blindHatch
+    case neutralHatch
+
+    init(isBlind: Bool, isMissing: Bool, isRejected: Bool) {
+        if isMissing || (isBlind && isRejected) {
+            self = .neutralHatch
+        } else if isBlind {
+            self = .blindHatch
+        } else if isRejected {
+            self = .rejectedWaveform
+        } else {
+            self = .waveform
+        }
+    }
+
+    var showsNeutralHatch: Bool { self == .neutralHatch || self == .rejectedWaveform }
+}
+
 /// Rejected and missing lanes' hatching (culling §9.1): thin neutral
-/// stripes at 135°, 2 pt on and 6 pt off, across the whole lane. Static
-/// Canvas drawing; it depends only on the lane's size.
+/// stripes, 2 pt on and 6 pt off, across the whole lane.
 struct LaneHatching: View {
     static let stripeWidth: CGFloat = 2
     static let period: CGFloat = 8
@@ -3788,7 +3809,9 @@ struct LaneHatching: View {
 
     /// Parallelogram stripes running top-left to bottom-right, one every
     /// `period` along the x axis, covering `size`.
-    static func stripes(in size: CGSize) -> Path {
+    static func stripes(
+        in size: CGSize, stripeWidth: CGFloat = Self.stripeWidth, period: CGFloat = Self.period
+    ) -> Path {
         var path = Path()
         let height = size.height
         var x = -height
@@ -4026,9 +4049,7 @@ private struct LaneView: View {
     // Per-row, zoom-invariant inputs (captured when the row body last ran).
     var waveform: Waveform?
     var isActive: Bool
-    var isBlind: Bool
-    var isMissing: Bool
-    var isRejected: Bool
+    var presentation: LanePresentation
     var isRenderable: Bool
     var trackStart: TimeInterval
     var trackDuration: TimeInterval
@@ -4051,9 +4072,7 @@ private struct LaneView: View {
                     width: wideWidth,
                     height: laneHeight,
                     waveform: waveform,
-                    isBlindListening: isBlind,
-                    isMissing: isMissing,
-                    isRejected: isRejected,
+                    presentation: presentation,
                     isActive: isActive,
                     isRenderable: isRenderable,
                     trackStart: trackStart,
@@ -4536,13 +4555,7 @@ private struct WaveformLaneView: View, Equatable {
     /// progress can't leak identity through redraw timing) or before
     /// generation starts.
     var waveform: Waveform?
-    var isBlindListening: Bool
-    /// The file can't be found: no waveform, blind or not (the lane is
-    /// silent either way). The hatching behind the lane (`LaneHatching`,
-    /// drawn by `TrackRowView`) is its error state.
-    var isMissing: Bool
-    /// Rejected: the envelope takes the inactive colour, active or not.
-    var isRejected: Bool
+    var presentation: LanePresentation
     var isActive: Bool
     /// Whether the lane intersects the vertical viewport (± overscan) and may
     /// kick renders; culled lanes keep showing their last image.
@@ -4574,14 +4587,15 @@ private struct WaveformLaneView: View, Equatable {
                     .accessibilityHidden(true)
             }
 
-            if isMissing {
-                // Nothing to draw: the lane's hatching says it is missing.
+            switch presentation {
+            case .neutralHatch:
+                // TrackRowView draws the neutral hatch across the lane.
                 EmptyView()
-            } else if isBlindListening {
+            case .blindHatch:
                 blindHatch
                     .frame(width: width, height: band.height)
                     .offset(y: band.minY)
-            } else {
+            case .waveform, .rejectedWaveform:
                 // The peak envelope is drawn SYNCHRONOUSLY every frame straight
                 // from the 5a pyramid (WP-7): the `Canvas` draw closure runs
                 // during the frame's render pass, so the correct waveform for the
@@ -4614,7 +4628,7 @@ private struct WaveformLaneView: View, Equatable {
     /// `isActive` is a color-only distinction, so an A/B switch only re-tints —
     /// the pyramid path build is identical either way.
     private var tint: Color {
-        isActive && !isRejected ? Theme.primary.opacity(0.85) : Theme.waveformInactive.opacity(0.7)
+        isActive && presentation == .waveform ? Theme.primary.opacity(0.85) : Theme.waveformInactive.opacity(0.7)
     }
 
     /// The real-waveform branch (never reached while blind). Drawn synchronously
@@ -4665,11 +4679,9 @@ private struct WaveformLaneView: View, Equatable {
         }
     }
 
-    /// Base tint for the masked-lane treatments: the same active/inactive
-    /// distinction as the real envelope, muted further so the lane reads as a
-    /// placeholder rather than data.
+    /// The masked band uses the waveform's active and inactive colours.
     private var blindTint: Color {
-        isActive && !isRejected ? Theme.primary : Theme.waveformInactive
+        isActive ? Theme.primary : Theme.waveformInactive
     }
 
     /// The blind branch: a redaction-bar diagonal hatch, static Canvas
@@ -4683,28 +4695,9 @@ private struct WaveformLaneView: View, Equatable {
             context.fill(band, with: .color(blindTint.opacity(0.08)))
 
             context.clip(to: band)
-            context.fill(Self.hatchPath(in: size), with: .color(blindTint.opacity(0.30)))
+            context.fill(LaneHatching.stripes(in: size, stripeWidth: 4, period: 12), with: .color(blindTint.opacity(0.30)))
         }
         .accessibilityLabel("Masked waveform")
-    }
-
-    private static func hatchPath(in size: CGSize) -> Path {
-        let period: CGFloat = 12
-        let stripeWidth: CGFloat = 4
-        let h = size.height
-        var path = Path()
-        // Each stripe runs bottom-left to top-right, offset by `h` so it
-        // covers the band edge to edge.
-        var x = -h
-        while x < size.width + period {
-            path.move(to: CGPoint(x: x, y: h))
-            path.addLine(to: CGPoint(x: x + h, y: 0))
-            path.addLine(to: CGPoint(x: x + h + stripeWidth, y: 0))
-            path.addLine(to: CGPoint(x: x + stripeWidth, y: h))
-            path.closeSubpath()
-            x += period
-        }
-        return path
     }
 
 }
