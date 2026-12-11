@@ -467,7 +467,7 @@ private struct CoverPlaceholderView: View {
 /// cover, never as a playlist thumbnail.
 enum PlaceholderArtwork: String, CaseIterable, Sendable {
     // Empty state: no current track.
-    case emptyBlueprint
+    case emptyTurntableBlueprint
     case emptyCassette
     case emptyHalfOut
     case emptySleeve

@@ -1,7 +1,7 @@
 {
   "images" : [
     {
-      "filename" : "empty-blueprint-light.jpg",
+      "filename" : "empty-turntable-blueprint-light.jpg",
       "idiom" : "universal"
     },
     {
@@ -11,7 +11,7 @@
           "value" : "dark"
         }
       ],
-      "filename" : "empty-blueprint-dark.jpg",
+      "filename" : "empty-turntable-blueprint-dark.jpg",
       "idiom" : "universal"
     }
   ],

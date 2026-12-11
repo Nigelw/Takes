@@ -25,7 +25,7 @@ changing one on the canvas, copy it over the mirror and re-run the script.
 
 | Role | Artboard (file) | Case | Image set |
 |---|---|---|---|
-| Empty | Round 3 · Empty 5 · Blueprint (`R3-Empty-Blueprint`) | `emptyBlueprint` | `PlaceholderEmptyBlueprint` |
+| Empty | Round 8 · Empty 29d · Turntable after Lights off, exploded blueprint (`R8-Empty-TurntableExploded`) | `emptyTurntableBlueprint` | `PlaceholderEmptyTurntableBlueprint` |
 | Empty | Round 8 · Empty 11 · Cassette, the tape, window and screws redrawn (`R8-Empty-Cassette`) | `emptyCassette` | `PlaceholderEmptyCassette` |
 | Empty | Round 3 · Empty 6 · Half out (`R3-Empty-HalfOut`) | `emptyHalfOut` | `PlaceholderEmptyHalfOut` |
 | Empty | Round 4 · Empty 4 · Inner sleeve, thin paper (`R4-Empty-Sleeve`) | `emptySleeve` | `PlaceholderEmptySleeve` |
