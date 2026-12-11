@@ -539,9 +539,12 @@ None open. The version check for a missing file was decided in milestone 3
   keyline each side in the strip's own colour cuts a clean gap through the
   text; over the waveform it runs plain. The loop's edges and their resize
   handles draw over the strip too, with the same keylines (its tint stays
-  beneath). Both take their clicks over the strip ahead of its controls,
-  with the grab and resize cursors: within 6 pt of a loop edge the edge
-  resizes, else within 6 pt of the line it drags the playhead. The grabber
+  beneath). Keylines sit under every line, so the playhead's never cut
+  through a loop edge it passes. Both take their clicks over the strip
+  ahead of its controls,
+  with the grab and resize cursors. The line is on top, so it wins where
+  they overlap: within 6 pt of the line a drag moves the playhead, else
+  within 6 pt of a loop edge it resizes the loop. The grabber
   stays on the ruler, above everything.
 - **Light lane values** (milestone 4). Active lane: light primary at 10%
   (dark: primary 11%). Ruler border and lane dividers: black 10% (dark 30%,

@@ -797,19 +797,23 @@ These are here to prevent parallel implementations and subtle regressions:
   The playhead line draws OVER the strips; where it crosses one, a 1.5 pt
   keyline each side (`PlayheadKeyline`, canvas "Over · Outline") repeats
   the strip's surface (window background, well shade, active fill, band,
-  loop tint) as solid layers in the line's carrier, so it rides the same
-  tween. They rebuild only when `PlayheadStripBacking` changes (lane switch,
-  hover, reorder, loop), and are left out while lanes are being reordered.
+  loop tint) as solid layers in their own layer view (`PlayheadPart.keylines`),
+  moved by the same tween as the line. They rebuild only when
+  `PlayheadStripBacking` changes (lane switch, hover, reorder, loop), and
+  are left out while lanes are being reordered.
   The loop's edges and resize handles draw over the strips too
   (`LoopOverlayContentView.Layer.edges`, keylines from `LaneStripSurface`);
-  its tint and the lane gesture stay beneath (`.selection`). Over a strip,
-  the edges' handles and the line take clicks before the strip's controls
-  (`TimelineStripHitPolicy`: a loop edge first, then the line, 6 pt either
-  side). The line has no SwiftUI hit target, since it moves on Core
-  Animation: `PlayheadLayerView.hitTest` claims a left click in a strip row
-  against the carrier's presentation-layer x and passes the drag to the
-  playhead drag handlers. The cursor manager (`updateTimelineCursor`) checks
-  the loop edges and the line before the strip controls to match.
+  its tint and the lane gesture stay beneath (`.selection`). Bottom to top:
+  strips, the playhead's keylines, the loop edges' keylines and rods, the
+  playhead line, so a keyline cuts through strip text but never through a
+  loop edge or the line. Clicks follow the same order: the line first,
+  anywhere in the lanes (`TimelinePlayheadHitPolicy`, 6 pt either side),
+  then the loop edges' resize handles, then the strip's controls. The line
+  has no SwiftUI hit target, since it moves on Core Animation:
+  `PlayheadLayerView.hitTest` claims a left click against the carrier's
+  presentation-layer x and passes the drag to the playhead drag handlers.
+  The cursor manager (`updateTimelineCursor`) checks the line, then the
+  loop edges, before the strip controls to match.
   The whole strip, all but the offset field, is the drag source for
   reordering and dragging out to Finder; a click there selects the lane.
   `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
@@ -1007,7 +1011,7 @@ these reintroduces the exact regressions it fixed):
   thumbnail cache (visible-only queue, concurrency bound, capacity, cover
   reuse, the cover's crop-or-fit rule and decode sizes), the A2 compact compare geometry (ruler and seat, the fixed lane
   height, the waveform band, ruler notches and labels, the playhead's line,
-  grabber and keylines; the line and loop edges taking clicks over the strips), the lane strip's text and blind rules, the offset field's
+  grabber and keylines; the line taking clicks along its length), the lane strip's text and blind rules, the offset field's
   width, the bottom bars (the playlist summary's count and total, rejected
   tracks left out, both
   bars' enablement, the zoom slider sharing the timeline zoom model, the

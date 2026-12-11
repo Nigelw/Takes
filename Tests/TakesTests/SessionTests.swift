@@ -2652,31 +2652,24 @@ struct SessionTests {
 
     @MainActor
     @Test
-    func playheadAndLoopEdgesTakeClicksWhereTheyCrossALaneStrip() {
+    func playheadLineTakesClicksAlongItsLengthInEveryLane() {
         let step = CompareLaneLayout.laneStep
-        let strip = CompareLaneLayout.stripFrameHeight
-        func hit(_ x: CGFloat, _ y: CGFloat, loop: (start: CGFloat, end: CGFloat)? = nil) -> TimelineStripHit? {
-            TimelineStripHitPolicy.hit(at: CGPoint(x: x, y: y), laneCount: 2, playheadX: 100, loopEdgeXs: loop)
+        func claims(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            TimelinePlayheadHitPolicy.claims(CGPoint(x: x, y: y), laneCount: 2, playheadX: 100)
         }
 
-        // On the line, in either lane's strip, up to 6 pt either side.
-        #expect(hit(100, 10) == .playhead)
-        #expect(hit(106, step + strip - 1) == .playhead)
-        #expect(hit(94, step) == .playhead)
-        #expect(hit(107, 10) == nil)
-        // The waveform below a strip, and past the last lane, stay the lanes'.
-        #expect(hit(100, strip) == nil)
-        #expect(hit(100, step * 2 + 5) == nil)
-        #expect(hit(100, -1) == nil)
-
-        // A loop edge wins over the playhead where both are.
-        #expect(hit(100, 10, loop: (start: 103, end: 300)) == .loopStart)
-        #expect(hit(296, 10, loop: (start: 103, end: 300)) == .loopEnd)
-        #expect(hit(100, 10, loop: (start: 150, end: 300)) == .playhead)
-        #expect(hit(300, strip + 4, loop: (start: 150, end: 300)) == nil)
-
-        #expect(TimelineStripHitPolicy.isInStripRow(y: 0, laneCount: 1))
-        #expect(!TimelineStripHitPolicy.isInStripRow(y: 0, laneCount: 0))
+        // Up to 6 pt either side of the line, over a strip or a waveform,
+        // in either lane: ahead of the strip's controls and a loop edge's
+        // handle beneath it.
+        #expect(claims(100, 10))
+        #expect(claims(106, CompareLaneLayout.stripFrameHeight + 20))
+        #expect(claims(94, step * 2 - 1))
+        #expect(!claims(107, 10))
+        #expect(!claims(93, step + 40))
+        // Not past the last lane or above the first.
+        #expect(!claims(100, step * 2))
+        #expect(!claims(100, -1))
+        #expect(!TimelinePlayheadHitPolicy.claims(CGPoint(x: 100, y: 0), laneCount: 0, playheadX: 100))
     }
 
     @MainActor
