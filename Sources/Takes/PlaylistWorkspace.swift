@@ -50,6 +50,8 @@ struct PlaylistFileReference: Codable, Equatable {
     var storedURL: URL
     var bookmarkData: Data?
     var isWorkspaceOwned: Bool
+    /// Present only for files Takes moved into a Rejected folder.
+    var rejectionOriginalURL: URL? = nil
 
     init(
         storedURL: URL,

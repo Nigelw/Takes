@@ -1813,34 +1813,151 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
-    @Test func musicPlaylistRequestCapturesKeptVersionsAndExplicitVersionsInOrder() {
+    @Test func musicPlaylistRequestCapturesAllKeptAndRejectedRecordingsInOrder() {
         let first = makeVersion("first.wav")
         var rejected = makeVersion("rejected.wav")
         rejected.isRejected = true
         let last = makeVersion("last.wav")
-        let grouped = PlaylistItem(title: "Grouped", versions: [first, rejected, last], isRejected: true)
+        let grouped = PlaylistItem(title: "Grouped", versions: [first, rejected, last])
         var otherRejected = makeVersion("other-rejected.wav")
         otherRejected.isRejected = true
         let other = PlaylistItem(title: "Other", versions: [makeVersion("other.wav"), otherRejected])
-        let empty = PlaylistItem(title: "All rejected", versions: [PlaylistVersion(
-            file: PlaylistFileReference(storedURL: URL(fileURLWithPath: "/tmp/all-rejected.wav")),
-            metadata: PlaylistMetadata(displayName: "All rejected"), isRejected: true
-        )])
-        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [grouped, other, empty]))
+        let rejectedTrack = PlaylistItem(title: "Rejected track", versions: [makeVersion("rejected-track.wav")], isRejected: true)
+        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [grouped, other, rejectedTrack]))
         let presentation = PlaylistPresentationState()
         presentation.expanded = [grouped.id, other.id]
         let command = PlaylistCommandContext(coordinator: coordinator, presentation: presentation, undoManager: nil)
 
-        presentation.selection = [.item(empty.id)]
-        #expect(!PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
+        #expect(PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
         command.addToMusicPlaylist()
-        #expect(presentation.musicPlaylistRequest == nil)
+        #expect(presentation.musicPlaylistRequest?.versions(in: .all) == [first, last, other.versions[0]] + rejectedTrack.versions)
+        #expect(presentation.musicPlaylistRequest?.isMixed == true)
+        #expect(presentation.selection.isEmpty)
+        presentation.musicPlaylistRequest = nil
 
-        presentation.selection = [.version(otherRejected.id), .item(grouped.id), .version(rejected.id), .item(empty.id)]
+        let contextMenu = PlaylistCommandContext(coordinator: coordinator, presentation: presentation,
+                                                 undoManager: nil, rows: [.version(otherRejected.id)])
+        contextMenu.addToMusicPlaylist()
+        #expect(presentation.musicPlaylistRequest?.versions(in: .all) == [otherRejected])
+        presentation.musicPlaylistRequest = nil
+
+        presentation.selection = [.item(grouped.id)]
+        #expect(PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
+        command.addToMusicPlaylist()
+        #expect(presentation.musicPlaylistRequest?.isMixed == false)
+        #expect(presentation.musicPlaylistRequest?.versions(in: .all) == [first, last])
+        presentation.musicPlaylistRequest = nil
+
+        presentation.selection = [.item(rejectedTrack.id)]
+        #expect(PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
+        command.addToMusicPlaylist()
+        #expect(presentation.musicPlaylistRequest?.isMixed == false)
+        #expect(presentation.musicPlaylistRequest?.versions(in: .all) == rejectedTrack.versions)
+        presentation.musicPlaylistRequest = nil
+
+        presentation.selection = [.version(otherRejected.id), .item(grouped.id), .version(rejected.id), .item(rejectedTrack.id)]
         #expect(PlaylistOrganizationAvailability(command).canAddToMusicPlaylist)
         command.addToMusicPlaylist()
         presentation.selection = []
-        #expect(presentation.musicPlaylistRequest?.versions == [first, last, otherRejected])
+        let request = presentation.musicPlaylistRequest
+        #expect(request?.isMixed == true)
+        #expect(request?.versions(in: .all) == [first, last, otherRejected] + rejectedTrack.versions)
+        #expect(request?.versions(in: .kept) == [first, last])
+        #expect(request?.versions(in: .rejected) == [otherRejected] + rejectedTrack.versions)
+    }
+
+    @MainActor
+    @Test func rejectionMovesFilesBesideEachOriginalAndRestoresOnlyClearedVersions() throws {
+        let urls = try ["a.wav", "b.wav"].map { try makeTemporaryAudioFile(name: $0) }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        let sources = urls.map(PlaylistFileReference.canonicalURL(for:))
+        let rejectedFolders = sources.map { $0.deletingLastPathComponent().appendingPathComponent("Rejected") }
+        let rejected = zip(rejectedFolders, sources).map { $0.appendingPathComponent($1.lastPathComponent) }
+        let versions = sources.map { PlaylistVersion(file: .init(storedURL: $0), metadata: .init()) }
+        let group = PlaylistItem(title: "Group", versions: versions)
+        let defaults = InMemoryAppSettingsDefaults()
+        let settings = AppSettings(defaults: defaults)
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [group]), settings: settings)
+        let files = FileManager.default
+
+        #expect(!settings.movesRejectedFiles)
+        coordinator.toggleRejection(itemIDs: [group.id], undoManager: nil)
+        #expect(sources.allSatisfy { files.fileExists(atPath: $0.path) })
+        coordinator.toggleRejection(itemIDs: [group.id], undoManager: nil)
+        settings.movesRejectedFiles = true
+        #expect(AppSettings(defaults: defaults).movesRejectedFiles)
+        coordinator.toggleRejection(itemIDs: [group.id], undoManager: nil)
+        #expect(coordinator.workspace.allVersions.map(\.file.storedURL.path) == rejected.map(\.path))
+        #expect(rejected.allSatisfy { files.fileExists(atPath: $0.path) })
+        #expect(sources.allSatisfy { !files.fileExists(atPath: $0.path) })
+        coordinator.toggleRejection(versionIDs: [versions[0].id], undoManager: nil)
+
+        let data = try JSONEncoder().encode(coordinator.workspace)
+        let restored = try JSONDecoder().decode(PlaylistWorkspace.self, from: data)
+        settings.restoreDefaults()
+        #expect(!settings.movesRejectedFiles)
+        let reopened = PlaylistCoordinator(workspace: restored, settings: settings)
+        reopened.toggleRejection(itemIDs: [group.id], undoManager: nil)
+        #expect(files.fileExists(atPath: rejected[0].path))
+        #expect(files.fileExists(atPath: sources[1].path))
+        #expect(!files.fileExists(atPath: rejectedFolders[1].path))
+        reopened.toggleRejection(versionIDs: [versions[0].id], undoManager: nil)
+        #expect(files.fileExists(atPath: sources[0].path))
+        #expect(!files.fileExists(atPath: rejectedFolders[0].path))
+        #expect(reopened.workspace.allVersions.allSatisfy { $0.file.rejectionOriginalURL == nil })
+    }
+
+    @MainActor
+    @Test func rejectionFileMoveUndoAndRedoKeepTheActiveAudioRuntime() async throws {
+        let url = try makeTemporaryAudioFile(name: "active-reject.wav", duration: 3)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let source = PlaylistFileReference.canonicalURL(for: url)
+        let rejected = source.deletingLastPathComponent().appendingPathComponent("Rejected/active-reject.wav")
+        let version = PlaylistVersion(file: .init(storedURL: source), metadata: .init(duration: 3, sampleRate: 44_100, channelCount: 1))
+        let item = PlaylistItem(title: "Track", versions: [version])
+        let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+        settings.movesRejectedFiles = true
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [item]), settings: settings)
+        defer { coordinator.pause() }
+        await coordinator.playItem(id: item.id)
+        let context = try #require(coordinator.runtimeContext)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        coordinator.toggleRejection(itemIDs: [item.id], undoManager: undo)
+        undo.endUndoGrouping()
+        #expect(coordinator.controller.session.tracks.first?.loadedTrack.url.path == rejected.path)
+        settings.movesRejectedFiles = false
+        undo.undo()
+        #expect(FileManager.default.fileExists(atPath: source.path))
+        #expect(coordinator.controller.session.tracks.first?.loadedTrack.url.path == source.path)
+        undo.redo()
+        #expect(FileManager.default.fileExists(atPath: rejected.path))
+        #expect(coordinator.controller.session.tracks.first?.loadedTrack.url.path == rejected.path)
+        #expect(coordinator.runtimeContext == context)
+        #expect(coordinator.isPlaying)
+    }
+
+    @MainActor
+    @Test func rejectionRestoreCollisionPreservesBothFilesAndTheMovedReference() throws {
+        let url = try makeTemporaryAudioFile(name: "collision.wav")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let source = PlaylistFileReference.canonicalURL(for: url)
+        let version = PlaylistVersion(file: .init(storedURL: source), metadata: .init())
+        let item = PlaylistItem(title: "Track", versions: [version])
+        let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+        settings.movesRejectedFiles = true
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [item]), settings: settings)
+        let originalBytes = try Data(contentsOf: source)
+        coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
+        let moved = try #require(coordinator.workspace.allVersions.first?.file)
+        let occupied = Data("another file".utf8)
+        try occupied.write(to: source)
+        coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
+        #expect(try Data(contentsOf: source) == occupied)
+        #expect(try Data(contentsOf: moved.storedURL) == originalBytes)
+        #expect(coordinator.workspace.allVersions.first?.file == moved)
+        #expect(coordinator.rejectedFileMoveFailures.count == 1)
     }
 
     @MainActor

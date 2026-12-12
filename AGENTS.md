@@ -99,10 +99,10 @@ Key ownership:
   (`ArtworkTransitionPreview`), and the Carousel's strip of covers
   (`ArtworkCarousel`, `ArtworkCarouselSegment`).
 - `PlaylistView.swift`: the playlist list's SwiftUI host (empty state, no
-  header bar), selection/expansion presentation state, the Playlist menu, and
+  header bar), selection/expansion presentation state, the Track menu, and
   the selection-aware organization commands (`PlaylistCommandContext`,
   including Reject / Clear Rejection's targets, `rejectionTargets`); the
-  Playlist menu's focused validation (`PlaylistOrganizationAvailability`)
+  Track menu's focused validation (`PlaylistOrganizationAvailability`)
   for Move Up/Down, Group/Ungroup Versions, and Reject, in that order;
   and `PlaylistRejectionCommand`
   (the command's title rule and its R key).
@@ -204,10 +204,22 @@ Key ownership:
 - `LibraryTrackSelectionLoader.swift`: AppleScript-based Music.app selection
   loading.
 - `MusicPlaylistLibrary.swift` and `MusicPlaylistSheet.swift`: playlist-only
-  Add to Music Playlist… from the Playlist and row menus. Track rows send all
-  kept versions in order and cover selected child rows. A selected child on
-  its own sends that version. Music's playlist picker uses persistent IDs, and
-  the AppleScript transfer reuses existing entries and reports partial results.
+  Add Tracks to Apple Music… from the File and row menus. The File command
+  uses the selected rows or all track rows when the selection is empty.
+  Kept track rows send
+  their kept versions, rejected track rows send their versions, and a selected
+  child on its own sends that version. For mixed selections, the destination
+  picker offers counted Add All Tracks (Return), Add Kept (⌘K) and Add Rejected (⌘R).
+  Choose Apple Music Library to import without choosing a playlist. Playlist
+  folders appear as nested submenus keyed by persistent ID.
+  Takes remembers the last chosen destination for the app session.
+  The AppleScript transfer sends each resolved file directly to Music and
+  reports partial results.
+- `RejectedFileMove.swift`: opt-in moves into a `Rejected` folder beside each
+  source. `PlaylistFileReference.rejectionOriginalURL` remembers where to restore
+  the file when both rejection flags clear. Clearing rejection and Undo can
+  restore tracked moves after the preference is turned off. Moves fail on name
+  collisions and cleanup removes only empty folders.
 - `StreamingTrackImport.swift`: streaming URL metadata, yt-dlp management, and
   downloaded audio import.
 - `SoftwareUpdater.swift`: Sparkle and yt-dlp update state, including the
@@ -467,8 +479,9 @@ These are here to prevent parallel implementations and subtle regressions:
   rejected or not, and leaves the key alone. Unavailable files show a
   warning triangle with the load
   error in its tooltip. The warning shows the plain tile instead of the record placeholder.
-  A failed play attempt leaves playback alone. Locate
-  File… is available explicitly in the menus. The hover Compare pill
+  Double-clicking a row with a missing playback file opens the Locate picker
+  for that version. A failed play attempt leaves playback alone. The row and
+  lane context menus also offer Locate File…. The hover Compare pill
   (multi-version items only) and the context menu's Compare are the ways
   into compare from a row; neither asks to locate missing files first.
 - Entering compare never starts an item: another item's playback stops, and
@@ -485,7 +498,7 @@ These are here to prevent parallel implementations and subtle regressions:
   (`PlaylistCommandContext.rejectionTargets`), where a selected item row
   targets the track only and version rows their versions; in compare the
   active lane, or the right-clicked lane in Compare. It appears in
-  the Playlist menu, the row context menu, both bottom bars' Reject button
+  the Track menu, the row context menu, both bottom bars' Reject button
   and the lane menu. ⌘R runs it in both modes through the key monitor
   (`PlaylistRejectionCommand.keyCode`). Rejecting never moves rows, never
   changes the selection and never refreshes the audio runtime
@@ -527,8 +540,11 @@ These are here to prevent parallel implementations and subtle regressions:
   duration; rejected tracks are left out). Selecting multiple track rows
   shows `N of M tracks · m:ss` with the selected duration. This view
   counts explicitly selected rejected tracks and uses the full playlist
-  count. The File menu has the import commands (⌘O, ⇧⌘O, ⇧⌘F, ⇧⌘M). The Playlist menu has
-  Remove Selected Items and Remove All Tracks in the playlist, and Remove
+  count. The File menu has the import commands (⌘O, ⇧⌘O, ⇧⌘F, ⇧⌘M).
+  Reveal in Finder (⇧⌘R) targets one selected playlist row or the active
+  comparison version. In compare it is disabled during Blind Listening and
+  when the active version's file is missing. The Track menu has
+  Remove Selected Tracks and Remove All Tracks in the playlist, and Remove
   Current Version and Remove All Versions in compare (Delete and ⌘Delete
   in both modes).
 - Help ▸ Debug ▸ Reset Window Size (`WorkspaceView.resetWindowSize`) turns
@@ -572,8 +588,8 @@ These are here to prevent parallel implementations and subtle regressions:
   the list is shown and has tracks. Select Rejected and Select Kept replace
   the selection with matching track rows regardless of expansion. Both
   require a rejected track, and Select Kept also requires a kept track.
-  Edit ▸ Deselect All (⌘D) and Esc clear the selection. Playlist ▸ Go
-  to Current Song (⌘L) selects the current item. Compare: X / ⇧X Switch Track (passing
+  Edit ▸ Deselect All (⌘D) and Esc clear the selection. Track ▸ Go
+  to Current Track (⌘L) selects the current item. Compare: X / ⇧X Switch Track (passing
   over rejected and missing lanes in displayed order, Blind Listening's included,
   wrapping; disabled when `ComparisonSession.canSwitchPlayback` finds no
   switchable lane other than the active one), ⌘← / ⌘→
@@ -586,8 +602,8 @@ These are here to prevent parallel implementations and subtle regressions:
   `MainWindowCommandState.toggleVisibility`, the titlebar toggles' path).
   Playback has Compare Versions (⌘], `PlaylistCommandContext.compare`, one
   multi-version item) and Back to Playlist (⌘[) together above Auto-Align
-  Tracks (⇧⌘A). Playlist only: ⌥⌘S Shuffle, ⌘G / ⇧⌘G Group / Ungroup Versions,
-  File ▸ Locate File… (`locateVersionID`). Both modes: ⌥⌘↑ / ⌥⌘↓
+  Tracks (⇧⌘A). Playlist only: ⌥⌘S Shuffle and ⌘G / ⇧⌘G Group / Ungroup Versions.
+  Both modes: ⌥⌘↑ / ⌥⌘↓
   Move Up / Down. The Playback menu ends with Nudge Track (⌘J / ⌘K, ⇧ for
   larger steps), Reset Offset for the active compare lane, and Reset All
   Offsets for every lane in the current comparison. The bulk reset applies

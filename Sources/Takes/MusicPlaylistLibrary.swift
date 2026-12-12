@@ -2,48 +2,135 @@ import Foundation
 import OSAKit
 
 struct MusicPlaylistRequest: Identifiable {
-    let id = UUID()
-    let versions: [PlaylistVersion]
+    struct Recording {
+        let version: PlaylistVersion
+        let isRejected: Bool
+    }
 
-    func resolveFiles() -> (urls: [URL], failures: [ImportFailure]) {
+    enum Scope {
+        case all, kept, rejected
+    }
+
+    struct ResolvedFiles {
+        let urls: [URL]
+        let failures: [ImportFailure]
+        let keptCount: Int
+        let rejectedCount: Int
+    }
+
+    let id = UUID()
+    let recordings: [Recording]
+
+    var isMixed: Bool {
+        recordings.contains(where: \.isRejected) && recordings.contains { !$0.isRejected }
+    }
+
+    func versions(in scope: Scope) -> [PlaylistVersion] {
+        recordings(in: scope).map(\.version)
+    }
+
+    private func recordings(in scope: Scope) -> [Recording] {
+        recordings.filter { scope == .all || $0.isRejected == (scope == .rejected) }
+    }
+
+    func resolveFiles(in scope: Scope) -> ResolvedFiles {
         var urls: [URL] = []
         var failures: [ImportFailure] = []
         var seen: Set<URL> = []
-        for version in versions {
-            switch PlaylistWorkspaceStore.resolveFileReference(version.file) {
+        var kept: Set<URL> = []
+        var rejected: Set<URL> = []
+        for recording in recordings(in: scope) {
+            switch PlaylistWorkspaceStore.resolveFileReference(recording.version.file) {
             case let .available(url):
                 let canonicalURL = PlaylistFileReference.canonicalURL(for: url)
                 if seen.insert(canonicalURL).inserted { urls.append(canonicalURL) }
+                if recording.isRejected { rejected.insert(canonicalURL) }
+                else { kept.insert(canonicalURL) }
             case let .missing(reference):
                 failures.append(ImportFailure(url: reference.storedURL, message: "File not found or unreadable."))
             }
         }
-        return (urls, failures)
+        return ResolvedFiles(urls: urls, failures: failures, keptCount: kept.count, rejectedCount: rejected.count)
     }
 }
 
 struct MusicPlaylistLibrary: Sendable {
+    struct Folder: Identifiable, Sendable {
+        let id: String
+        let name: String
+    }
+
     struct Playlist: Identifiable, Sendable {
         let id: String
         let name: String
-        let folder: String
+        let folders: [Folder]
+    }
 
-        var displayName: String { folder.isEmpty ? name : "\(folder) / \(name)" }
+    enum MenuItem: Identifiable, Sendable {
+        case folder(Folder, [MenuItem])
+        case playlist(Playlist)
+
+        var id: String {
+            switch self {
+            case let .folder(folder, _): folder.id
+            case let .playlist(playlist): playlist.id
+            }
+        }
     }
 
     enum Destination: Hashable, Sendable {
+        case library
         case existing(String)
         case new(String)
     }
 
+    enum Selection: Equatable {
+        case library
+        case playlist(libraryID: String, playlistID: String)
+        case newPlaylist
+    }
+
     struct TransferResult: Sendable {
         var added = 0
-        var alreadyPresent = 0
         var failures: [ImportFailure] = []
     }
 
     let id: String
     let playlists: [Playlist]
+    let menuItems: [MenuItem]
+
+    init(id: String, playlists: [Playlist]) {
+        self.id = id
+        self.playlists = playlists
+        menuItems = Self.menuItems(for: playlists, depth: 0)
+    }
+
+    func initialSelection(restoring selection: Selection?) -> Selection? {
+        switch selection {
+        case let .playlist(libraryID, playlistID):
+            guard libraryID == id, playlists.contains(where: { $0.id == playlistID }) else { return nil }
+            return selection
+        case .library, .newPlaylist:
+            return selection
+        case nil:
+            return playlists.isEmpty ? .newPlaylist : nil
+        }
+    }
+
+    private static func menuItems(for playlists: [Playlist], depth: Int) -> [MenuItem] {
+        let nested = playlists.filter { $0.folders.count > depth }
+        let folders = Dictionary(grouping: nested) { $0.folders[depth].id }
+            .values.compactMap { children -> (Folder, [MenuItem])? in
+                guard let first = children.first else { return nil }
+                return (first.folders[depth], menuItems(for: children, depth: depth + 1))
+            }
+            .sorted { $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
+            .map { MenuItem.folder($0, $1) }
+        let entries = playlists.filter { $0.folders.count == depth }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map(MenuItem.playlist)
+        return folders + entries
+    }
 
     static func load() async throws -> Self {
         try await Task.detached(priority: .userInitiated) {
@@ -54,20 +141,26 @@ struct MusicPlaylistLibrary: Sendable {
                 guard let row = rows.atIndex(index + 1),
                       let id = row.atIndex(1)?.stringValue,
                       let name = row.atIndex(2)?.stringValue,
-                      let folder = row.atIndex(3)?.stringValue else { throw MusicPlaylistError.invalidReply }
-                return Playlist(id: id, name: name, folder: folder)
+                      let folderRows = row.atIndex(3) else { throw MusicPlaylistError.invalidReply }
+                let folders = try (0..<folderRows.numberOfItems).map { folderIndex in
+                    guard let folder = folderRows.atIndex(folderIndex + 1),
+                          let id = folder.atIndex(1)?.stringValue,
+                          let name = folder.atIndex(2)?.stringValue else { throw MusicPlaylistError.invalidReply }
+                    return Folder(id: id, name: name)
+                }
+                return Playlist(id: id, name: name, folders: folders)
             }
-            return Self(id: id, playlists: playlists.sorted {
-                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
-            })
+            return Self(id: id, playlists: playlists)
         }.value
     }
 
     func add(_ urls: [URL], to destination: Destination) async throws -> TransferResult {
         try await Task.detached(priority: .userInitiated) {
             let script = try MusicPlaylistScript()
-            let playlistID: String
+            let playlistID: String?
             switch destination {
+            case .library:
+                playlistID = nil
             case let .existing(id):
                 playlistID = id
             case let .new(name):
@@ -76,35 +169,20 @@ struct MusicPlaylistLibrary: Sendable {
                 playlistID = id
             }
 
-            // Music may copy a file into its Media folder. Remember the library's
-            // track ID so another transfer can reuse that entry after the copy.
-            let defaults = UserDefaults.standard
-            let cacheKey = "MusicPlaylistTrackIDs.\(id)"
-            var trackIDs = defaults.dictionary(forKey: cacheKey) as? [String: [String: String]] ?? [:]
-            defer { defaults.set(trackIDs, forKey: cacheKey) }
-
             var result = TransferResult()
             for (index, url) in urls.enumerated() {
                 do {
-                    let path = url.path
-                    let fingerprint = Self.fileFingerprint(url)
-                    let rememberedID = fingerprint.flatMap { trackIDs[path]?[$0] } ?? ""
-                    let reply = try script.call("addTrack", [id, playlistID, path, rememberedID], writing: true)
-                    guard let status = reply.atIndex(1)?.stringValue,
-                          let value = reply.atIndex(2)?.stringValue, !value.isEmpty else {
-                        throw MusicPlaylistError.unverifiedChange
-                    }
-                    switch status {
+                    let reply = try script.call("addTrack", [id, playlistID ?? "", url.path], writing: true)
+                    switch reply.atIndex(1)?.stringValue {
                     case "added":
                         result.added += 1
-                    case "present":
-                        result.alreadyPresent += 1
                     case "failed":
-                        result.failures.append(ImportFailure(url: url, message: value))
-                        continue
+                        guard let message = reply.atIndex(2)?.stringValue, !message.isEmpty else {
+                            throw MusicPlaylistError.unverifiedChange
+                        }
+                        result.failures.append(ImportFailure(url: url, message: message))
                     default: throw MusicPlaylistError.unverifiedChange
                     }
-                    if let fingerprint { trackIDs[path] = [fingerprint: value] }
                 } catch {
                     result.failures.append(ImportFailure(url: url, message: error.localizedDescription))
                     // The app or destination may have disappeared, or a timed-out
@@ -119,14 +197,6 @@ struct MusicPlaylistLibrary: Sendable {
             }
             return result
         }.value
-    }
-
-    /// A new export can overwrite the original path while Music still has a
-    /// copy of the previous recording in its Media folder.
-    private static func fileFingerprint(_ url: URL) -> String? {
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-              let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
-        return "\(size):\(modified.timeIntervalSinceReferenceDate)"
     }
 }
 
@@ -201,15 +271,11 @@ struct MusicPlaylistScript {
 
     on containingFolders(candidate)
         tell application id "com.apple.Music"
-            set folderPath to ""
+            set folderPath to {}
             try
                 set folderItem to parent of candidate
                 repeat while folderItem is not missing value
-                    if folderPath is "" then
-                        set folderPath to name of folderItem
-                    else
-                        set folderPath to (name of folderItem) & " / " & folderPath
-                    end if
+                    set beginning of folderPath to {persistent ID of folderItem, name of folderItem}
                     set folderItem to parent of folderItem
                 end repeat
             end try
@@ -220,7 +286,7 @@ struct MusicPlaylistScript {
     on assertLibrary(expectedID)
         tell application id "com.apple.Music"
             if persistent ID of library playlist 1 is not expectedID then ¬
-                error "The Music library changed. Reopen Add to Music Playlist and choose a destination again." number 1001
+                error "The Music library changed. Reopen Add Tracks to Apple Music and choose a destination again." number 1001
         end tell
     end assertLibrary
 
@@ -234,50 +300,28 @@ struct MusicPlaylistScript {
         end timeout
     end createPlaylist
 
-    on addTrack(libraryID, playlistID, sourcePath, rememberedID)
+    on addTrack(libraryID, playlistID, sourcePath)
         set fileAlias to POSIX file sourcePath as alias
         with timeout of 20 seconds
             my assertLibrary(libraryID)
             tell application id "com.apple.Music"
-                set mainLibrary to library playlist 1
-                set destination to first user playlist whose persistent ID is playlistID
-                if class of destination is not user playlist or smart of destination or genius of destination or ¬
-                    special kind of destination is not none then error "The Music playlist is no longer editable." number 1002
-
-                set matches to every file track of destination whose location is fileAlias
-                if matches is not {} then return {"present", persistent ID of item 1 of matches}
-
-                set libraryTrack to missing value
-                if rememberedID is not "" then
-                    set matches to every file track of mainLibrary whose persistent ID is rememberedID
-                    if matches is not {} then set libraryTrack to item 1 of matches
-                end if
-                if libraryTrack is missing value then
-                    set matches to every file track of mainLibrary whose location is fileAlias
-                    if matches is not {} then set libraryTrack to item 1 of matches
-                end if
-
-                if libraryTrack is not missing value then
-                    set trackID to persistent ID of libraryTrack
-                    set databaseID to database ID of libraryTrack
-                    if exists (first track of destination whose database ID is databaseID) then return {"present", trackID}
-                    try
-                        duplicate libraryTrack to destination
-                    on error detail number code
-                        if exists (first track of destination whose database ID is databaseID) then return {"added", trackID}
-                        error detail number code
-                    end try
-                    return {"added", trackID}
+                if playlistID is not "" then
+                    set destination to first user playlist whose persistent ID is playlistID
+                    if class of destination is not user playlist or smart of destination or genius of destination or ¬
+                        special kind of destination is not none then error "The Music playlist is no longer editable." number 1002
                 end if
 
                 try
-                    set importedTrack to add fileAlias to destination
+                    if playlistID is "" then
+                        add fileAlias
+                    else
+                        add fileAlias to destination
+                    end if
                 on error detail number code
                     if code is in {-1712, -1743, -600, -609} then error detail number code
                     return {"failed", detail}
                 end try
-                if class of importedTrack is list then set importedTrack to item 1 of importedTrack
-                return {"added", persistent ID of importedTrack}
+                return {"added"}
             end tell
         end timeout
     end addTrack

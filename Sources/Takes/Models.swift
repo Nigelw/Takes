@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 struct LoadedTrack: Equatable {
-    let url: URL
+    var url: URL
     let displayName: String
     let fileFormatDescription: String
     let duration: TimeInterval

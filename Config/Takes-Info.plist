@@ -71,7 +71,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Takes reads selected files from Finder and Music and adds tracks to playlists you choose in Music.</string>
+	<string>Takes reads selected files from Finder and Music and adds tracks to your Music library or playlists you choose.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Nigel M. Warren. All rights reserved.</string>
 	<key>NSPrincipalClass</key>

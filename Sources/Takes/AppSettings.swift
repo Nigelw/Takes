@@ -137,6 +137,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let trackChangeAnimationKey = "trackChangeAnimation"
     nonisolated static let automaticGroupingModeKey = "automaticGroupingMode"
     nonisolated static let remembersPlaybackPositionKey = "remembersPlaybackPosition"
+    nonisolated static let movesRejectedFilesKey = "movesRejectedFiles"
     nonisolated static let playlistMetadataFieldsKey = "playlistMetadataFields"
     nonisolated static let compareMetadataFieldsKey = "compareMetadataFields"
     nonisolated static let showsArtworkKey = "showsArtwork"
@@ -192,6 +193,10 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(remembersPlaybackPosition, forKey: Self.remembersPlaybackPositionKey) }
     }
 
+    @Published var movesRejectedFiles: Bool {
+        didSet { defaults.set(movesRejectedFiles, forKey: Self.movesRejectedFilesKey) }
+    }
+
     @Published var playlistMetadataFields: Set<TrackMetadataField> {
         didSet { defaults.set(playlistMetadataFields.map(\.rawValue).sorted(), forKey: Self.playlistMetadataFieldsKey) }
     }
@@ -238,6 +243,7 @@ final class AppSettings: ObservableObject {
         automaticGroupingMode = Self.storedAutomaticGroupingMode(defaults)
         remembersPlaybackPosition = defaults.object(forKey: Self.remembersPlaybackPositionKey) as? Bool
             ?? Self.remembersPlaybackPositionDefault
+        movesRejectedFiles = defaults.object(forKey: Self.movesRejectedFilesKey) as? Bool ?? false
         playlistMetadataFields = Self.storedMetadataFields(defaults, key: Self.playlistMetadataFieldsKey)
             ?? Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.storedMetadataFields(defaults, key: Self.compareMetadataFieldsKey)?
@@ -267,6 +273,7 @@ final class AppSettings: ObservableObject {
         trackChangeAnimation = Self.trackChangeAnimationDefault
         automaticGroupingMode = Self.automaticGroupingModeDefault
         remembersPlaybackPosition = Self.remembersPlaybackPositionDefault
+        movesRejectedFiles = false
         playlistMetadataFields = Self.playlistMetadataFieldsDefault
         compareMetadataFields = Self.compareMetadataFieldsDefault
         transportAppearance = TransportAppearance()
@@ -281,6 +288,7 @@ final class AppSettings: ObservableObject {
             && trackChangeAnimation == Self.trackChangeAnimationDefault
             && automaticGroupingMode == Self.automaticGroupingModeDefault
             && remembersPlaybackPosition == Self.remembersPlaybackPositionDefault
+            && !movesRejectedFiles
             && playlistMetadataFields == Self.playlistMetadataFieldsDefault
             && compareMetadataFields == Self.compareMetadataFieldsDefault
             && transportAppearance == TransportAppearance()

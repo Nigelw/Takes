@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     let persistence: PlaylistPersistenceController
     let appFileOpenRouter: AppFileOpenRouter
     let usesTemporaryDefaultWindowLayout: Bool
+    @Binding private var lastMusicDestination: MusicPlaylistLibrary.Selection?
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,11 +74,13 @@ struct WorkspaceView: View {
         coordinator: PlaylistCoordinator,
         persistence: PlaylistPersistenceController,
         appFileOpenRouter: AppFileOpenRouter,
+        lastMusicDestination: Binding<MusicPlaylistLibrary.Selection?>,
         usesTemporaryDefaultWindowLayout: Bool = false
     ) {
         self.coordinator = coordinator
         self.persistence = persistence
         self.appFileOpenRouter = appFileOpenRouter
+        _lastMusicDestination = lastMusicDestination
         self.usesTemporaryDefaultWindowLayout = usesTemporaryDefaultWindowLayout
         let presentation = PlaylistPresentationState()
         let imports = WorkspaceImports(coordinator: coordinator)
@@ -128,7 +131,7 @@ struct WorkspaceView: View {
                 }
             },
             showActiveTrackInFinder: {
-                let version = Self.targetVersion(coordinator: coordinator, presentation: presentation)
+                let version = Self.finderTargetVersion(coordinator: coordinator, presentation: presentation)
                 if let version, case let .available(url) = PlaylistWorkspaceStore.resolveFileReference(version.file) {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
@@ -296,7 +299,18 @@ struct WorkspaceView: View {
                 withVersionLimitAlert(streamingSheet, isActive: true)
             }
             .sheet(item: $presentation.musicPlaylistRequest, onDismiss: refreshTextInputFocus) { request in
-                MusicPlaylistSheet(request: request)
+                MusicPlaylistSheet(request: request, lastDestination: $lastMusicDestination)
+            }
+            .alert("Some Files Couldn’t Be Moved", isPresented: Binding(
+                get: { !coordinator.rejectedFileMoveFailures.isEmpty },
+                set: { if !$0 { coordinator.dismissRejectedFileMoveFailures() } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                let failures = coordinator.rejectedFileMoveFailures
+                let details = failures.prefix(5).map { "\($0.fileName) — \($0.message)" }
+                let more = failures.count > 5 ? ["And \(failures.count - 5) more."] : []
+                Text((details + more).joined(separator: "\n"))
             }
     }
 
@@ -349,7 +363,8 @@ struct WorkspaceView: View {
             .focusedSceneValue(\.playlistCommandContext, isComparison ? nil : commandContext)
             .focusedSceneValue(\.playlistOrganizationAvailability,
                                canUseShortcuts ? PlaylistOrganizationAvailability(commandContext) : nil)
-            .focusedSceneValue(\.canShowActiveTrackInFinder, Self.targetVersion(coordinator: coordinator, presentation: presentation) != nil)
+            .focusedSceneValue(\.canShowActiveTrackInFinder,
+                               Self.finderTargetVersion(coordinator: coordinator, presentation: presentation) != nil)
             .focusedSceneValue(\.canRemoveActiveTrack, isComparison ? controller.session.activeTrackID != nil : commandContext.canRemove)
             .focusedSceneValue(\.canClearTracks, !coordinator.workspace.items.isEmpty)
             .focusedSceneValue(\.canUseGlobalMenuShortcuts, canUseShortcuts)
@@ -547,15 +562,24 @@ struct WorkspaceView: View {
         }.padding(20).frame(width: 440)
     }
 
-    private static func targetVersion(coordinator: PlaylistCoordinator, presentation: PlaylistPresentationState) -> PlaylistVersion? {
-        if coordinator.mode.itemID != nil {
-            return coordinator.workspace.allVersions.first { $0.id == coordinator.controller.session.activeTrackID }
+    private static func finderTargetVersion(
+        coordinator: PlaylistCoordinator, presentation: PlaylistPresentationState
+    ) -> PlaylistVersion? {
+        if let itemID = coordinator.mode.itemID {
+            let session = coordinator.controller.session
+            guard !session.isBlindListeningModeEnabled,
+                  let activeTrack = session.activeTrack, !activeTrack.loadedTrack.isMissing else { return nil }
+            return coordinator.workspace.items.first { $0.id == itemID }?
+                .versions.first { $0.id == activeTrack.id }
         }
-        for item in coordinator.workspace.items {
-            if presentation.selection.contains(.item(item.id)) { return item.keyVersion }
-            if let version = item.versions.first(where: { presentation.selection.contains(.version($0.id)) }) { return version }
+        guard presentation.selection.count == 1, let row = presentation.selection.first else { return nil }
+        let items = coordinator.workspace.items
+        switch row {
+        case let .item(id):
+            return items.first { $0.id == id }?.keyVersion
+        case let .version(id):
+            return items.lazy.flatMap(\.versions).first { $0.id == id }
         }
-        return coordinator.workspace.allVersions.first { $0.id == coordinator.currentVersionID }
     }
 
     private func configureOpenRouter() {

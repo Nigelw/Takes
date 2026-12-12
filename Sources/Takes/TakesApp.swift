@@ -772,13 +772,14 @@ struct TakesApp: App {
     @StateObject private var updater = SoftwareUpdater()
     @StateObject private var ytdlpUpdates = YTDLPUpdateState()
     @StateObject private var zoomHaptics = ZoomHapticsController()
+    @State private var lastMusicDestination: MusicPlaylistLibrary.Selection?
     private let launchOptions = TakesLaunchOptions()
     private let appearanceTunerPanel = AppearanceTunerPanelController()
     private let analysisWindowController = AnalysisWindowController()
     private let comparisonWindowController = ComparisonWindowController()
 
     init() {
-        let coordinator = PlaylistCoordinator()
+        let coordinator = PlaylistCoordinator(settings: .shared)
         _coordinator = State(initialValue: coordinator)
         _persistence = State(initialValue: PlaylistPersistenceController(
             coordinator: coordinator, store: PlaylistWorkspaceStore(), settings: AppSettings.shared
@@ -791,6 +792,7 @@ struct TakesApp: App {
                 coordinator: coordinator,
                 persistence: persistence,
                 appFileOpenRouter: appDelegate.fileOpenRouter,
+                lastMusicDestination: $lastMusicDestination,
                 usesTemporaryDefaultWindowLayout: launchOptions.usesDefaultWindowLayout
             )
                 .environmentObject(settings)
@@ -819,7 +821,7 @@ struct TakesApp: App {
                 }
             }
 
-            FileCommands()
+            FileCommands(coordinator: coordinator)
             EditCommands(coordinator: coordinator)
             PlaylistCommands(coordinator: coordinator)
             PlaybackCommands(coordinator: coordinator)
@@ -1013,10 +1015,11 @@ private struct ResetMainWindowSizeButton: View {
 }
 
 private struct FileCommands: Commands {
+    let coordinator: PlaylistCoordinator
     @FocusedValue(\.openFileCommandState) private var openFileCommandState
     @FocusedValue(\.canShowActiveTrackInFinder) private var canShowActiveTrackInFinder
-    @FocusedValue(\.canUseGlobalMenuShortcuts) private var canUseGlobalMenuShortcuts
     @FocusedValue(\.playlistCommandContext) private var playlistContext
+    @FocusedValue(\.playlistOrganizationAvailability) private var playlistAvailability
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -1046,16 +1049,18 @@ private struct FileCommands: Commands {
 
             Divider()
 
+            if coordinator.mode == .playlist {
+                Button(PlaylistCommandContext.addToMusicPlaylistTitle) {
+                    playlistContext?.addToMusicPlaylist()
+                }
+                .disabled(playlistAvailability?.canAddToMusicPlaylist != true)
+            }
+
             Button("Reveal in Finder") {
                 openFileCommandState?.showActiveTrackInFinder()
             }
             .keyboardShortcut("r", modifiers: [.shift, .command])
             .disabled(openFileCommandState == nil || canShowActiveTrackInFinder != true)
-
-            // Playlist: the selection's first missing file. Compare's lanes
-            // offer it from their strip menu.
-            Button("Locate File…") { playlistContext?.locate() }
-                .disabled(playlistContext?.locateVersionID == nil || canUseGlobalMenuShortcuts != true)
         }
     }
 }

@@ -41,6 +41,8 @@ final class PlaylistPresentationState: ObservableObject {
 
 @MainActor
 struct PlaylistCommandContext {
+    static let addToMusicPlaylistTitle = "Add Tracks to Apple Music…"
+
     let coordinator: PlaylistCoordinator
     let presentation: PlaylistPresentationState
     let undoManager: UndoManager?
@@ -98,7 +100,7 @@ struct PlaylistCommandContext {
         presentation.selection = []
     }
 
-    func selectCurrentSong() {
+    func selectCurrentTrack() {
         guard isPlaylist, let itemID = coordinator.currentItemID else { return }
         presentation.selection = [.item(itemID)]
     }
@@ -194,41 +196,30 @@ struct PlaylistCommandContext {
         }
     }
 
-    /// File ▸ Locate File…: the first missing file among the selected rows
-    /// (an item row stands for all its versions).
-    var locateVersionID: UUID? {
+    private var musicPlaylistRecordings: some Sequence<MusicPlaylistRequest.Recording> {
         let rows = targetRows
-        for item in coordinator.workspace.items {
-            for version in item.versions where rows.contains(.item(item.id)) || rows.contains(.version(version.id)) {
-                if coordinator.fileIssues[version.id]?.reference == version.file { return version.id }
-                if case .available = PlaylistWorkspaceStore.resolveFileReference(version.file) { continue }
-                return version.id
+        let includesAllItems = self.rows == nil && rows.isEmpty
+        let items = isPlaylist ? coordinator.workspace.items : []
+        return items.lazy.flatMap { item in
+            let includesItem = includesAllItems || rows.contains(.item(item.id))
+            return item.versions.lazy.compactMap { version -> MusicPlaylistRequest.Recording? in
+                if includesItem {
+                    guard item.isRejected || !version.isRejected else { return nil }
+                } else {
+                    guard rows.contains(.version(version.id)) else { return nil }
+                }
+                return MusicPlaylistRequest.Recording(version: version, isRejected: includesItem ? item.isRejected : version.isRejected)
             }
         }
-        return nil
     }
 
-    func locate() {
-        guard isPlaylist else { return }
-        presentation.locateVersionID = locateVersionID
-    }
-
-    var musicPlaylistVersions: [PlaylistVersion] {
-        let rows = targetRows
-        guard !rows.isEmpty else { return [] }
-        return coordinator.workspace.items.flatMap { item in
-            if rows.contains(.item(item.id)) {
-                return item.versions.filter { !$0.isRejected }
-            }
-            return item.versions.filter { rows.contains(.version($0.id)) }
-        }
-    }
+    var canAddToMusicPlaylist: Bool { musicPlaylistRecordings.first { _ in true } != nil }
 
     func addToMusicPlaylist() {
         guard presentation.musicPlaylistRequest == nil else { return }
-        let versions = musicPlaylistVersions
-        guard !versions.isEmpty else { return }
-        presentation.musicPlaylistRequest = MusicPlaylistRequest(versions: versions)
+        let recordings = Array(musicPlaylistRecordings)
+        guard !recordings.isEmpty else { return }
+        presentation.musicPlaylistRequest = MusicPlaylistRequest(recordings: recordings)
     }
 
     private struct Move {
@@ -273,7 +264,7 @@ struct PlaylistCommandContext {
     }
 }
 
-/// Culling's Reject / Clear Rejection command, shared by the Playlist menu,
+/// Culling's Reject / Clear Rejection command, shared by the Track menu,
 /// the bottom bars, the row and lane-strip context menus, and the
 /// key monitor.
 enum PlaylistRejectionCommand {
@@ -299,7 +290,7 @@ struct PlaylistOrganizationAvailability: Equatable {
     @MainActor
     init(_ context: PlaylistCommandContext) {
         let isPlaylist = context.coordinator.mode == .playlist
-        canAddToMusicPlaylist = !context.musicPlaylistVersions.isEmpty
+        canAddToMusicPlaylist = context.canAddToMusicPlaylist
         canGroup = isPlaylist && context.canGroup
         canSeparate = isPlaylist && context.canSeparate
         canMoveUp = isPlaylist ? context.canMove(.up) : context.coordinator.canMoveActiveComparisonVersion(.up)
@@ -359,9 +350,9 @@ struct PlaylistCommands: Commands {
     private var isComparison: Bool { coordinator.mode.itemID != nil }
 
     var body: some Commands {
-        CommandMenu("Playlist") {
+        CommandMenu("Track") {
             if !isComparison {
-                Button("Go to Current Song") { context?.selectCurrentSong() }
+                Button("Go to Current Track") { context?.selectCurrentTrack() }
                     .keyboardShortcut("l", modifiers: [.command])
                     .disabled(context == nil || coordinator.currentItemID == nil || canUseGlobalMenuShortcuts != true)
                 Divider()
@@ -395,15 +386,9 @@ struct PlaylistCommands: Commands {
             .keyboardShortcut(PlaylistRejectionCommand.key, modifiers: PlaylistRejectionCommand.modifiers)
             .disabled(availability?.canReject != true)
 
-            if !isComparison {
-                Divider()
-                Button("Add to Music Playlist…") { context?.addToMusicPlaylist() }
-                    .disabled(availability?.canAddToMusicPlaylist != true)
-            }
-
             Divider()
 
-            Button(isComparison ? "Remove Current Version" : "Remove Selected Items") {
+            Button(isComparison ? "Remove Current Version" : "Remove Selected Tracks") {
                 openFileCommandState?.removeActiveTrack()
             }
             .keyboardShortcut(.delete, modifiers: [])

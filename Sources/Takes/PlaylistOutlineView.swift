@@ -856,16 +856,20 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     @objc private func rowDoubleClicked() {
         let row = outlineView.clickedRow
         guard row >= 0, let node = outlineView.item(atRow: row) as? PlaylistNode else { return }
-        play([node.rowID])
+        play([node.rowID], locateMissingFile: true)
     }
 
     func playSelection() {
         play(presentation.selection)
     }
 
-    private func play(_ rows: Set<PlaylistRowID>) {
+    private func play(_ rows: Set<PlaylistRowID>, locateMissingFile: Bool = false) {
         guard canInteract, let rowID = rowsInDisplayOrder(rows).first,
               let (item, version) = representedVersion(rowID) else { return }
+        if locateMissingFile, PlaylistWorkspaceStore.resolveFileReference(version.file).isMissing {
+            presentation.locateVersionID = version.id
+            return
+        }
         let fromBeginning: Bool
         switch rowID {
         case .item: fromBeginning = false
@@ -978,21 +982,21 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         }
         if !organize.isEmpty { sections.append(organize) }
 
-        let represented = rowsInDisplayOrder(rows).compactMap { representedVersion($0)?.version }
-        let urls = represented.compactMap { availableURL(for: $0) }
+        let represented = single.flatMap { representedVersion($0)?.version }
+        let url = represented.flatMap { availableURL(for: $0) }
         var files: [NSMenuItem] = [ClosureMenuItem(
-            "Reveal in Finder", enabled: !urls.isEmpty, keyEquivalent: "r", modifiers: [.command, .shift]
+            "Reveal in Finder", enabled: url != nil, keyEquivalent: "r", modifiers: [.command, .shift]
         ) {
-            NSWorkspace.shared.activateFileViewerSelecting(urls)
+            if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }]
-        files.append(ClosureMenuItem("Add to Music Playlist…", enabled: !context.musicPlaylistVersions.isEmpty) {
+        files.append(ClosureMenuItem(PlaylistCommandContext.addToMusicPlaylistTitle, enabled: context.canAddToMusicPlaylist) {
             context.addToMusicPlaylist()
         })
         if let single {
             let candidates: [PlaylistVersion]
             switch single {
             case let .item(id): candidates = itemsByID[id]?.versions ?? []
-            case .version: candidates = represented
+            case .version: candidates = represented.map { [$0] } ?? []
             }
             if let missing = candidates.first(where: { fileWarning(for: $0) != nil }) {
                 files.append(ClosureMenuItem("Locate File…") { [weak self] in self?.presentation.locateVersionID = missing.id })

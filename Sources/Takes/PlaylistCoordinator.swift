@@ -270,6 +270,7 @@ final class PlaylistCoordinator {
     private(set) var isLoading = false
     private(set) var errorMessage: String?
     private(set) var versionLimitAlert: VersionLimitAlert?
+    private(set) var rejectedFileMoveFailures: [ImportFailure] = []
     private(set) var fileIssues: [PlaylistVersion.ID: FileIssue] = [:]
     private(set) var runtimeContext: PlaylistRuntimeContext?
     private(set) var rowMoveRevision = 0
@@ -289,6 +290,7 @@ final class PlaylistCoordinator {
     private(set) var runtimeTrackCount = 0
 
     @ObservationIgnored private let loader: AudioFileLoading
+    @ObservationIgnored private let settings: AppSettings?
     @ObservationIgnored private var navigationGeneration = 0
     @ObservationIgnored private var importGeneration = 0
     @ObservationIgnored private var importCancellationGeneration = 0
@@ -320,10 +322,12 @@ final class PlaylistCoordinator {
     init(
         workspace: PlaylistWorkspace = PlaylistWorkspace(),
         controller: PlaybackController? = nil,
-        loader: AudioFileLoading = AudioFileLoader()
+        loader: AudioFileLoading = AudioFileLoader(),
+        settings: AppSettings? = nil
     ) {
         self.workspace = workspace
         self.loader = loader
+        self.settings = settings
         self.controller = controller ?? PlaybackController(loader: loader)
         self.mode = workspace.activeView.itemID.map { .comparison(itemID: $0) } ?? .playlist
         self.currentItemID = workspace.listeningState?.itemID ?? workspace.activeItemID
@@ -853,19 +857,27 @@ final class PlaylistCoordinator {
     }
 
     /// Reject / Clear Rejection (spec §4.1): one undoable organization
-    /// edit. Applying Reject to a mixed set rejects all of it. Nothing
-    /// moves, the selection is untouched, and playback carries on: the
-    /// current track keeps playing, and compare's active lane stays active.
+    /// edit. Applying Reject to a mixed set rejects all of it. Optional
+    /// file moves preserve row order, selection and the active audio nodes.
     @discardableResult
     func toggleRejection(
         itemIDs: [PlaylistItem.ID] = [], versionIDs: [PlaylistVersion.ID] = [], undoManager: UndoManager?
     ) -> Bool {
         guard !itemIDs.isEmpty || !versionIDs.isEmpty else { return false }
         let clears = rejectionClears(itemIDs: itemIDs, versionIDs: versionIDs)
-        return mutateWorkspace(beforeAction: clears ? "Clear Rejection" : "Reject", undoManager: undoManager) {
+        let items = Set(itemIDs), versions = Set(versionIDs)
+        let movesToRejected = !clears && settings?.movesRejectedFiles == true
+        return mutateWorkspace(beforeAction: clears ? "Clear Rejection" : "Reject", undoManager: undoManager,
+                               rejectionDestination: { item, version in
+            guard items.contains(item.id) || versions.contains(version.id) else { return nil }
+            let rejected = item.isRejected || version.isRejected
+            return rejected ? (movesToRejected ? true : nil) : false
+        }) {
             try $0.setRejected(!clears, itemIDs: itemIDs, versionIDs: versionIDs)
         }
     }
+
+    func dismissRejectedFileMoveFailures() { rejectedFileMoveFailures = [] }
 
     // MARK: - Organization
 
@@ -1959,6 +1971,7 @@ final class PlaylistCoordinator {
         displayedComparisonOrder: [UUID]? = nil,
         removedVersionID: PlaylistVersion.ID? = nil,
         movedPlaylistRows: Set<PlaylistRowID>? = nil,
+        rejectionDestination: ((PlaylistItem, PlaylistVersion) -> Bool?)? = nil,
         _ mutation: (inout PlaylistWorkspace) throws -> Void
     ) -> Bool {
         let playback = capturePlaybackSnapshot()
@@ -1967,12 +1980,17 @@ final class PlaylistCoordinator {
         do {
             var candidate = before
             try mutation(&candidate)
+            let fileMoves = rejectionDestination.map { RejectedFileMove.apply(to: &candidate, destination: $0) }
             workspace = candidate
             let modeBeforeMutation = mode
             synchronizeModeWithWorkspaceView()
-            syncRuntimeRejection()
+            let movedFiles = fileMoves?.urls ?? [:]
+            if let fileMoves { rejectedFileMoveFailures = fileMoves.failures }
+            syncRuntimeRejection(movedFiles: movedFiles)
             let removedFromRuntime = removedVersionID.map { removeComparisonVersionFromRuntime($0) } ?? false
-            registerUndo(before: before, undoManager: undoManager, actionName: actionName, movedPlaylistRows: movedPlaylistRows)
+            let movedFileIDs = Set(movedFiles.keys)
+            registerUndo(before: before, undoManager: undoManager, actionName: actionName,
+                         movedPlaylistRows: movedPlaylistRows, movedFileIDs: movedFileIDs)
             recordPlaylistMove(movedPlaylistRows)
             rebuildTraversal()
             if removedFromRuntime {
@@ -1984,7 +2002,9 @@ final class PlaylistCoordinator {
                 && candidate.listeningState?.itemID != before.listeningState?.itemID
             if let displayedComparisonOrder {
                 controller.reorderTracks(displayedComparisonOrder)
-            } else if listeningVersionMoved || runtimeRequiresRefresh(before: before, after: workspace, mode: modeBeforeMutation) {
+            } else if listeningVersionMoved || runtimeRequiresRefresh(
+                before: before, after: workspace, mode: modeBeforeMutation, movedFileIDs: movedFileIDs
+            ) {
                 // Metadata-only edits must not cancel a runtime refresh queued
                 // by an earlier organization action in this same event.
                 if let activeID = controller.session.activeTrackID,
@@ -2054,13 +2074,14 @@ final class PlaylistCoordinator {
 
     private func registerUndo(
         before: PlaylistWorkspace, undoManager: UndoManager?, actionName: String,
-        movedPlaylistRows: Set<PlaylistRowID>? = nil
+        movedPlaylistRows: Set<PlaylistRowID>? = nil, movedFileIDs: Set<PlaylistVersion.ID> = []
     ) {
         guard let undoManager else { return }
         let after = workspace
         undoManager.registerUndo(withTarget: self) { target in
             target.applyOrganizationUndo(
-                from: after, to: before, manager: undoManager, actionName: actionName, movedPlaylistRows: movedPlaylistRows
+                from: after, to: before, manager: undoManager, actionName: actionName,
+                movedPlaylistRows: movedPlaylistRows, movedFileIDs: movedFileIDs
             )
         }
         undoManager.setActionName(actionName)
@@ -2073,7 +2094,8 @@ final class PlaylistCoordinator {
         to target: PlaylistWorkspace,
         manager: UndoManager,
         actionName: String,
-        movedPlaylistRows: Set<PlaylistRowID>?
+        movedPlaylistRows: Set<PlaylistRowID>?,
+        movedFileIDs: Set<PlaylistVersion.ID>
     ) {
         var playback = capturePlaybackSnapshot()
         captureRuntimeEdits()
@@ -2152,15 +2174,28 @@ final class PlaylistCoordinator {
             reportError(error.localizedDescription)
             return
         }
+        var movedFiles: [PlaylistVersion.ID: URL] = [:]
+        if !movedFileIDs.isEmpty {
+            let fileMoves = RejectedFileMove.apply(to: &candidate) { item, version in
+                guard movedFileIDs.contains(version.id), version.file == originalVersions[version.id]?.file,
+                      let recorded = targetVersions[version.id] else { return nil }
+                let rejectedLocation = recorded.file.rejectionOriginalURL != nil
+                return rejectedLocation == (item.isRejected || version.isRejected) ? rejectedLocation : nil
+            }
+            movedFiles = fileMoves.urls
+            rejectedFileMoveFailures = fileMoves.failures
+        }
         workspace = candidate
-        syncRuntimeRejection()
-        registerUndo(before: live, undoManager: manager, actionName: actionName, movedPlaylistRows: movedPlaylistRows)
+        syncRuntimeRejection(movedFiles: movedFiles)
+        let movedAgain = Set(movedFiles.keys)
+        registerUndo(before: live, undoManager: manager, actionName: actionName,
+                     movedPlaylistRows: movedPlaylistRows, movedFileIDs: movedAgain)
         recordPlaylistMove(movedPlaylistRows)
         rebuildTraversal()
         let targetMode: Mode = candidate.activeItemID.map { .comparison(itemID: $0) } ?? .playlist
         let needsRefresh = pendingRuntimeRefreshTask != nil || runtimeContext?.itemID != playback.itemID
             || controller.session.activeTrackID != playback.versionID || targetMode != mode
-            || runtimeRequiresRefresh(before: live, after: candidate, mode: mode)
+            || runtimeRequiresRefresh(before: live, after: candidate, mode: mode, movedFileIDs: movedAgain)
         mode = targetMode
         currentItemID = playback.itemID
         currentVersionID = playback.versionID
@@ -2277,7 +2312,8 @@ final class PlaylistCoordinator {
     private func runtimeRequiresRefresh(
         before: PlaylistWorkspace,
         after: PlaylistWorkspace,
-        mode: Mode
+        mode: Mode,
+        movedFileIDs: Set<PlaylistVersion.ID> = []
     ) -> Bool {
         guard runtimeContext != nil else { return false }
         let itemID: PlaylistItem.ID?
@@ -2292,7 +2328,14 @@ final class PlaylistCoordinator {
         // playing, and compare lanes take the flag in place
         // (`syncRuntimeRejection`). Compare versions without it.
         let oldItem = before.items.first(where: { $0.id == itemID }).map(Self.ignoringRejection)
-        let newItem = after.items.first(where: { $0.id == itemID }).map(Self.ignoringRejection)
+        var newItem = after.items.first(where: { $0.id == itemID }).map(Self.ignoringRejection)
+        if !movedFileIDs.isEmpty, var item = newItem {
+            let previousFiles = Dictionary(uniqueKeysWithValues: (oldItem?.versions ?? []).map { ($0.id, $0.file) })
+            for index in item.versions.indices where movedFileIDs.contains(item.versions[index].id) {
+                if let previous = previousFiles[item.versions[index].id] { item.versions[index].file = previous }
+            }
+            newItem = item
+        }
         if mode == .playlist, let versionID = currentVersionID {
             return oldItem?.versions.first { $0.id == versionID } != newItem?.versions.first { $0.id == versionID }
         }
@@ -2303,10 +2346,10 @@ final class PlaylistCoordinator {
     /// Push the versions' rejection flags into the loaded compare lanes in
     /// place (spec §5.1: one flag, shown in both modes). A runtime that is
     /// rebuilt picks them up from the workspace instead.
-    private func syncRuntimeRejection() {
+    private func syncRuntimeRejection(movedFiles: [PlaylistVersion.ID: URL] = [:]) {
         guard let itemID = runtimeContext?.itemID,
               let item = workspace.items.first(where: { $0.id == itemID }) else { return }
-        controller.setRejectedTracks(Set(item.versions.filter(\.isRejected).map(\.id)))
+        controller.setRejectedTracks(Set(item.versions.filter(\.isRejected).map(\.id)), movedFiles: movedFiles)
     }
 
     private static func ignoringRejection(_ item: PlaylistItem) -> PlaylistItem {

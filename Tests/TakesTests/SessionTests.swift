@@ -966,6 +966,86 @@ struct SessionTests {
     }
 
     @Test
+    func musicPlaylistMenuNestsFoldersByPersistentID() throws {
+        typealias MenuItem = MusicPlaylistLibrary.MenuItem
+        let firstFolder = MusicPlaylistLibrary.Folder(id: "folder-1", name: "Sessions / 2026")
+        let secondFolder = MusicPlaylistLibrary.Folder(id: "folder-2", name: "Sessions / 2026")
+        let nestedFolder = MusicPlaylistLibrary.Folder(id: "nested", name: "December")
+        let library = MusicPlaylistLibrary(id: "library", playlists: [
+            .init(id: "root", name: "Mixes", folders: []),
+            .init(id: "first-file", name: "Mixes", folders: [firstFolder, nestedFolder]),
+            .init(id: "first-direct", name: "Roughs", folders: [firstFolder]),
+            .init(id: "second-file", name: "Mixes", folders: [secondFolder])
+        ])
+
+        func children(of id: String, in items: [MenuItem]) throws -> [MenuItem] {
+            let item = try #require(items.first { $0.id == id })
+            guard case let .folder(_, children) = item else {
+                Issue.record("Expected a folder for \(id)")
+                return []
+            }
+            return children
+        }
+
+        #expect(Set(library.menuItems.map(\.id)) == ["folder-1", "folder-2", "root"])
+        let first = try children(of: "folder-1", in: library.menuItems)
+        #expect(first.map(\.id) == ["nested", "first-direct"])
+        #expect(try children(of: "nested", in: first).map(\.id) == ["first-file"])
+        #expect(try children(of: "folder-2", in: library.menuItems).map(\.id) == ["second-file"])
+    }
+
+    @Test
+    func musicPlaylistSelectionRequiresAnAvailablePlaylistInTheSameLibrary() {
+        let selection = MusicPlaylistLibrary.Selection.playlist(libraryID: "library", playlistID: "playlist")
+        let playlist = MusicPlaylistLibrary.Playlist(id: "playlist", name: "Renamed", folders: [])
+        let library = MusicPlaylistLibrary(id: "library", playlists: [playlist])
+        #expect(library.initialSelection(restoring: selection) == selection)
+        #expect(library.initialSelection(restoring: nil) == nil)
+        #expect(MusicPlaylistLibrary(id: "library", playlists: []).initialSelection(restoring: selection) == nil)
+        #expect(MusicPlaylistLibrary(id: "other", playlists: [playlist]).initialSelection(restoring: selection) == nil)
+    }
+
+    @Test
+    func musicPlaylistSelectionRestoresLibraryAndNewPlaylistDestinations() {
+        let playlist = MusicPlaylistLibrary.Playlist(id: "playlist", name: "Mixes", folders: [])
+        let library = MusicPlaylistLibrary(id: "library", playlists: [playlist])
+        let emptyLibrary = MusicPlaylistLibrary(id: "library", playlists: [])
+
+        #expect(library.initialSelection(restoring: .library) == .library)
+        #expect(library.initialSelection(restoring: .newPlaylist) == .newPlaylist)
+        #expect(emptyLibrary.initialSelection(restoring: .library) == .library)
+        #expect(emptyLibrary.initialSelection(restoring: nil) == .newPlaylist)
+    }
+
+    @Test
+    func musicPlaylistFileCountsUseAvailableRecordingsByScope() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+
+        let kept = directory.appendingPathComponent("kept.wav")
+        let rejected = directory.appendingPathComponent("rejected.wav")
+        let link = directory.appendingPathComponent("link.wav")
+        let missing = directory.appendingPathComponent("missing.wav")
+        try Data().write(to: kept)
+        try Data().write(to: rejected)
+        try files.createSymbolicLink(at: link, withDestinationURL: rejected)
+
+        let request = MusicPlaylistRequest(recordings: [kept, rejected, link, missing].map { url in
+            MusicPlaylistRequest.Recording(version: .init(file: .init(storedURL: url), metadata: .init()),
+                                           isRejected: url != kept)
+        })
+        let all = request.resolveFiles(in: .all)
+        #expect(all.urls == [kept, rejected].map(PlaylistFileReference.canonicalURL(for:)))
+        #expect(all.keptCount == 1)
+        #expect(all.rejectedCount == 1)
+        #expect(all.failures.map(\.fileName) == [missing.lastPathComponent])
+        #expect(request.resolveFiles(in: .kept).urls.count == all.keptCount)
+        #expect(request.resolveFiles(in: .rejected).urls.count == all.rejectedCount)
+    }
+
+    @Test
     func musicPlaylistScriptPassesStructuredArgumentsOffTheMainActor() async throws {
         let value = "A filename with quotes \"and\" a\nline break.wav"
         let reply = try await Task.detached {
@@ -991,7 +1071,7 @@ struct SessionTests {
         )
 
         let usage = plist["NSAppleEventsUsageDescription"] as? String
-        #expect(usage == "Takes reads selected files from Finder and Music and adds tracks to playlists you choose in Music.")
+        #expect(usage == "Takes reads selected files from Finder and Music and adds tracks to your Music library or playlists you choose.")
     }
 
     @Test

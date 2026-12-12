@@ -950,11 +950,12 @@ final class PlaybackController {
     /// rescheduled, and the active lane stays active and audible. The gapless
     /// pre-queue needs no re-arming: it queues every player, and the wrap
     /// picks the switch target (`selectNextTrack`) when it happens.
-    func setRejectedTracks(_ rejected: Set<SessionTrack.ID>) {
+    func setRejectedTracks(_ rejected: Set<SessionTrack.ID>, movedFiles: [SessionTrack.ID: URL] = [:]) {
         var tracks = session.tracks
         for index in tracks.indices {
             let isRejected = rejected.contains(tracks[index].id)
             if tracks[index].loadedTrack.isRejected != isRejected { tracks[index].loadedTrack.isRejected = isRejected }
+            if let url = movedFiles[tracks[index].id] { tracks[index].loadedTrack.url = url }
         }
         guard tracks != session.tracks else { return }
         session.tracks = tracks
