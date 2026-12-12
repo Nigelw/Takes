@@ -605,8 +605,13 @@ These are here to prevent parallel implementations and subtle regressions:
   Tracks (⇧⌘A). Playlist only: ⌥⌘S Shuffle and ⌘G / ⇧⌘G Group / Ungroup Versions.
   Both modes: ⌥⌘↑ / ⌥⌘↓
   Move Up / Down. The Playback menu ends with Nudge Track (⌘J / ⌘K, ⇧ for
-  larger steps), Reset Offset for the active compare lane, and Reset All
-  Offsets for every lane in the current comparison. The bulk reset applies
+  larger steps) and Reset Offset for the active compare lane; holding Option
+  turns it into Reset All Offsets for every lane in the current comparison
+  (an AppKit alternate item, `ResetAllOffsetsMenuItem`, since SwiftUI
+  menus have none; SwiftUI can rebuild the menu's items silently, so it
+  wraps the menu's delegate, `MenuDelegateProxy`, to reinsert the item in
+  `menuNeedsUpdate`, before the menu opens). Option-double-clicking an offset field's "ms" does the
+  same. The bulk reset applies
   the offsets together via `PlaybackController.setOffsets` and captures
   the comparison edits once.
 - One main window serves both modes (A2). With the player and lower region

@@ -64,22 +64,22 @@ private struct GeneralSettingsView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Move rejected files", isOn: $settings.movesRejectedFiles)
-                        .toggleStyle(.switch)
-                    SettingsHint("Move files into a Rejected folder beside the originals. Clearing rejection moves them back.")
-                }
-            } header: {
-                Text("Culling")
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
                     Toggle("Remember playback position", isOn: $settings.remembersPlaybackPosition)
                         .toggleStyle(.switch)
                     SettingsHint("Keep the current track’s position when reopening Takes")
                 }
             } header: {
                 Text("Playback")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Move rejected files", isOn: $settings.movesRejectedFiles)
+                        .toggleStyle(.switch)
+                    SettingsHint("Move files into a Rejected folder beside the originals. Clearing rejection moves them back.")
+                }
+            } header: {
+                Text("Culling")
             }
 
             Section {

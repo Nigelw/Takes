@@ -985,13 +985,17 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         let represented = single.flatMap { representedVersion($0)?.version }
         let url = represented.flatMap { availableURL(for: $0) }
         var files: [NSMenuItem] = [ClosureMenuItem(
-            "Reveal in Finder", enabled: url != nil, keyEquivalent: "r", modifiers: [.command, .shift]
+            PlaylistCommandContext.addToMusicPlaylistTitle, enabled: context.canAddToMusicPlaylist
         ) {
-            if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-        }]
-        files.append(ClosureMenuItem(PlaylistCommandContext.addToMusicPlaylistTitle, enabled: context.canAddToMusicPlaylist) {
             context.addToMusicPlaylist()
-        })
+        }]
+        if single != nil {
+            files.append(ClosureMenuItem(
+                "Reveal in Finder", enabled: url != nil, keyEquivalent: "r", modifiers: [.command, .shift]
+            ) {
+                if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            })
+        }
         if let single {
             let candidates: [PlaylistVersion]
             switch single {

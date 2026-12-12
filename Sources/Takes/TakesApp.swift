@@ -801,6 +801,7 @@ struct TakesApp: App {
                 .onAppear {
                     controller.settings = settings
                     remotePlaybackCommands.connect(to: coordinator)
+                    ResetAllOffsetsMenuItem.shared.connect(to: coordinator)
                     appDelegate.flushWorkspaceBeforeTermination = { await persistence.flush() }
                 }
         }
@@ -1290,10 +1291,9 @@ private struct PlaybackCommands: Commands {
             }
             .disabled(!isComparison || (controller.session.activeTrack?.loadedTrack.offsetSeconds ?? 0) == 0)
 
-            Button("Reset All Offsets") {
-                coordinator.resetAllComparisonOffsets()
-            }
-            .disabled(!isComparison || !controller.session.tracks.contains { $0.loadedTrack.offsetSeconds != 0 })
+            // Holding Option turns this into Reset All Offsets, an AppKit
+            // alternate item (`ResetAllOffsetsMenuItem`): SwiftUI menus have
+            // no alternates.
         }
     }
 
@@ -1351,5 +1351,130 @@ private struct ViewCommands: Commands {
 
     private var canUseZoomShortcuts: Bool {
         coordinator.mode.itemID != nil && canUseGlobalMenuShortcuts == true
+    }
+}
+
+/// Playback ▸ Reset All Offsets, shown in place of Reset Offset while Option
+/// is held. SwiftUI's `Commands` can't declare alternate items, so this
+/// keeps an AppKit alternate after Reset Offset. It goes in whenever
+/// SwiftUI changes the menu, before the menu opens: an alternate inserted
+/// once tracking has begun only swaps after the mouse button is released.
+@MainActor
+final class ResetAllOffsetsMenuItem: NSObject, NSMenuItemValidation {
+    static let shared = ResetAllOffsetsMenuItem()
+    static let primaryTitle = "Reset Offset"
+    static let title = "Reset All Offsets"
+
+    private weak var coordinator: PlaylistCoordinator?
+    private var observers: [NSObjectProtocol] = []
+    private var isInstalling = false
+    private var installIsScheduled = false
+    /// Retained here: `NSMenu.delegate` is weak.
+    private var delegateProxy: MenuDelegateProxy?
+
+    func connect(to coordinator: PlaylistCoordinator) {
+        self.coordinator = coordinator
+        guard observers.isEmpty else { return }
+        let names: [Notification.Name] = [
+            NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification,
+            NSMenu.didChangeItemNotification, NSMenu.didBeginTrackingNotification,
+        ]
+        observers = names.map { name in
+            // Any menu: SwiftUI may replace the Playback menu itself, which
+            // posts on the main menu rather than on Playback.
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isInstalling else { return }
+                    if name == NSMenu.didBeginTrackingNotification {
+                        self.install()
+                    } else {
+                        self.scheduleInstall()
+                    }
+                }
+            }
+        }
+        install()
+    }
+
+    private var playbackMenu: NSMenu? {
+        NSApp.mainMenu?.items.first(where: { $0.submenu?.title == "Playback" })?.submenu
+    }
+
+    /// Coalesces SwiftUI's burst of item changes into one pass.
+    private func scheduleInstall() {
+        guard !installIsScheduled else { return }
+        installIsScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.installIsScheduled = false
+                self?.install()
+            }
+        }
+    }
+
+    private var isEnabled: Bool {
+        guard let coordinator, coordinator.mode != .playlist else { return false }
+        return coordinator.controller.session.tracks.contains { $0.loadedTrack.offsetSeconds != 0 }
+    }
+
+    private func install() {
+        isInstalling = true
+        defer { isInstalling = false }
+        guard let menu = playbackMenu else { return }
+        // SwiftUI can replace the menu's items without posting item
+        // notifications. Wrapping its delegate puts the alternate back in
+        // `menuNeedsUpdate`, before the menu opens.
+        if !(menu.delegate is MenuDelegateProxy), let original = menu.delegate {
+            let proxy = MenuDelegateProxy(original: original) { [weak self] _ in self?.install() }
+            delegateProxy = proxy
+            menu.delegate = proxy
+        }
+        guard let index = menu.items.firstIndex(where: { $0.title == Self.primaryTitle && !$0.isAlternate })
+        else { return }
+        let primary = menu.items[index]
+        let item: NSMenuItem
+        if index + 1 < menu.items.count, menu.items[index + 1].title == Self.title {
+            item = menu.items[index + 1]
+        } else {
+            item = NSMenuItem(title: Self.title, action: #selector(resetAll(_:)), keyEquivalent: primary.keyEquivalent)
+            item.target = self
+            menu.insertItem(item, at: index + 1)
+        }
+        let mask = primary.keyEquivalentModifierMask.union(.option)
+        if item.keyEquivalent != primary.keyEquivalent { item.keyEquivalent = primary.keyEquivalent }
+        if item.keyEquivalentModifierMask != mask { item.keyEquivalentModifierMask = mask }
+        if !item.isAlternate { item.isAlternate = true }
+        if item.isEnabled != isEnabled { item.isEnabled = isEnabled }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { isEnabled }
+
+    @objc private func resetAll(_ sender: Any?) {
+        coordinator?.resetAllComparisonOffsets()
+    }
+}
+
+/// Forwards everything to a menu's original delegate, then runs `afterUpdate`
+/// once that delegate has updated the menu.
+final class MenuDelegateProxy: NSObject, NSMenuDelegate {
+    private let original: NSMenuDelegate
+    private let afterUpdate: (NSMenu) -> Void
+
+    init(original: NSMenuDelegate, afterUpdate: @escaping (NSMenu) -> Void) {
+        self.original = original
+        self.afterUpdate = afterUpdate
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        original.menuNeedsUpdate?(menu)
+        afterUpdate(menu)
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original.responds(to: selector)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        original.responds(to: selector) ? original : nil
     }
 }

@@ -838,7 +838,7 @@ struct TrackRowDragSource: NSViewRepresentable {
     func updateNSView(_ nsView: DragSourceNSView, context: Context) {
         nsView.fileURL = fileURL
         nsView.trackID = trackID
-        if nsView.toolTip != toolTip { nsView.toolTip = toolTip }
+        nsView.stripToolTip = toolTip
         nsView.onSelect = onSelect
         nsView.onDragBegan = onDragBegan
         nsView.onDragEnded = onDragEnded
@@ -972,7 +972,7 @@ private struct LaneContextMenu: NSViewRepresentable {
     }
 }
 
-final class DragSourceNSView: NSView, NSDraggingSource {
+final class DragSourceNSView: NSView, NSDraggingSource, NSViewToolTipOwner {
     var fileURL: URL?
     var trackID: SessionTrack.ID?
     var onSelect: (() -> Void)?
@@ -983,6 +983,36 @@ final class DragSourceNSView: NSView, NSDraggingSource {
     private var mouseDownEvent: NSEvent?
     private var isDragging = false
     private static let dragThreshold: CGFloat = 6
+
+    /// The strip's title-and-details tooltip. AppKit shows a view's tooltip
+    /// anywhere in its rect, even under views stacked above it, so the
+    /// strip answers only where it is the hit view: never over the offset
+    /// field, which sits above this view.
+    var stripToolTip: String? {
+        didSet {
+            guard stripToolTip != oldValue else { return }
+            updateToolTipRect()
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateToolTipRect()
+    }
+
+    private func updateToolTipRect() {
+        removeAllToolTips()
+        if stripToolTip != nil { addToolTip(bounds, owner: self, userData: nil) }
+    }
+
+    @objc func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        guard let stripToolTip, let root = window?.contentView else { return "" }
+        let inWindow = convert(point, to: nil)
+        let rootPoint = root.superview?.convert(inWindow, from: nil) ?? inWindow
+        return root.hitTest(rootPoint) === self ? stripToolTip : ""
+    }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownEvent = event
@@ -2005,6 +2035,9 @@ struct ContentView: View {
             },
             onSetOffsetMs: {
                 if isComparisonActive { coordinator.setOffset(trackID, seconds: Double($0) / 1000) }
+            },
+            onResetAllOffsets: {
+                if isComparisonActive { coordinator.resetAllComparisonOffsets() }
             },
             onOffsetFocusChange: { focused in
                 if focused {
@@ -3586,6 +3619,7 @@ private struct LaneStripView: View, Equatable {
     var onHoverChange: (Bool) -> Void
     var onSelect: () -> Void
     var onSetOffsetMs: (Int) -> Void
+    var onResetAllOffsets: () -> Void = {}
     var onOffsetFocusChange: (Bool) -> Void
     var onDragBegan: (LaneDragPreview?) -> Void
     var onDragEnded: (NSView, NSPoint, NSDragOperation) -> Void
@@ -3636,6 +3670,7 @@ private struct LaneStripView: View, Equatable {
                     configuration: offsetConfiguration,
                     isDragPreview: makeDragImage == nil,
                     onSetOffsetMs: onSetOffsetMs,
+                    onResetAllOffsets: onResetAllOffsets,
                     onFocusChange: onOffsetFocusChange
                 )
             }
@@ -3841,6 +3876,7 @@ struct LaneOffsetField: View {
     var configuration: NumericControlConfiguration
     var isDragPreview = false
     var onSetOffsetMs: (Int) -> Void
+    var onResetAllOffsets: () -> Void = {}
     var onFocusChange: (Bool) -> Void
 
     /// The text while the field is being edited, so the box grows and shrinks
@@ -3925,10 +3961,15 @@ struct LaneOffsetField: View {
                 .fixedSize()
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) {
-                    binding.wrappedValue = 0
+                    // Option-double-click resets every lane's offset.
+                    if NSEvent.modifierFlags.contains(.option) {
+                        onResetAllOffsets()
+                    } else {
+                        binding.wrappedValue = 0
+                    }
                 }
                 .accessibilityLabel("Offset units")
-                .accessibilityHint("Double click to reset offset to zero milliseconds.")
+                .accessibilityHint("Double click to reset offset to zero milliseconds. Option-double-click resets all offsets.")
         }
         .padding(.horizontal, Self.horizontalPadding)
         .frame(height: Self.height)
