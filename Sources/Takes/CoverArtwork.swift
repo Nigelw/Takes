@@ -306,7 +306,7 @@ enum RecordPlaceholder {
     static let thumbnailImageName = "RecordPlaceholderThumbnail"
 
     static let referenceSide: CGFloat = 360
-    static let coverPixelSide = 1440
+    static let coverPixelSide = 2000
     static let thumbnailPixelSide = 68
 
     /// §3 geometry at the 360 pt reference square.
@@ -463,7 +463,7 @@ private struct CoverPlaceholderView: View {
 /// The cover's pictures for no track and for Blind Listening
 /// (docs/placeholder-artwork-spec.md): the Custom Artwork canvas's final
 /// picks, rendered by `scripts/make-placeholder-artwork.swift` into opaque
-/// 1440 px bitmaps, a light and a dark variant each. They show only on the
+/// 2000 px bitmaps, a light and a dark variant each. They show only on the
 /// cover, never as a playlist thumbnail.
 enum PlaceholderArtwork: String, CaseIterable, Sendable {
     // Empty state: no current track.
@@ -486,7 +486,7 @@ enum PlaceholderArtwork: String, CaseIterable, Sendable {
         case blindListening
     }
 
-    static let pixelSide = 1440
+    static let pixelSide = 2000
 
     var role: Role {
         switch self {

@@ -3696,6 +3696,9 @@ struct SessionTests {
         let scale = CGFloat(R.coverPixelSide) / R.referenceSide
         let discRadius = R.discDiameter / 2 * scale
         let labelRadius = R.labelDiameter / 2 * scale
+        // Search bands around each edge, in pixels at the export's scale.
+        let discSearch = Int(discRadius * 0.87)...Int(discRadius * 1.08)
+        let labelSearch = Int(labelRadius * 0.74)...Int(labelRadius * 1.29)
         for dark in [false, true] {
             let pixels = try #require(RecordPlaceholderPixels(cover, dark: dark))
             let center = CGFloat(pixels.width) / 2
@@ -3712,13 +3715,13 @@ struct SessionTests {
                     func step(_ radius: Int) -> Int {
                         abs(Int(sample(degrees, CGFloat(radius) + 0.5).g) - Int(sample(degrees, CGFloat(radius) - 0.5).g))
                     }
-                    let edge = (500...620).max { step($0) < step($1) }
+                    let edge = discSearch.max { step($0) < step($1) }
                     let discEdge = try #require(edge.map(CGFloat.init))
                     #expect(abs(discEdge - discRadius) <= 1.5, "disc edge \(discEdge) at \(degrees)°")
                 }
 
                 // Label edge: the outermost indigo pixel.
-                let labelEdge = (150...260).last { radius in
+                let labelEdge = labelSearch.last { radius in
                     let p = sample(degrees, CGFloat(radius) + 0.5)
                     return Int(p.b) > Int(p.r) + 60 && p.b > 120
                 }

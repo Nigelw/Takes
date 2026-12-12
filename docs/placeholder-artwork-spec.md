@@ -10,7 +10,7 @@ a version without embedded artwork; this adds two sets of pictures:
   must not reveal the audible version.
 
 They show only on the cover, never as a playlist thumbnail, so each has a
-single 1440 px cover bitmap and no simplified version.
+single 2000 px cover bitmap and no simplified version.
 
 ## 1. The designs
 
@@ -42,8 +42,9 @@ changing one on the canvas, copy it over the mirror and re-run the script.
 
 `scripts/make-placeholder-artwork.swift` lifts each artboard's
 `<div class="cover …">` and its stylesheet into a page per appearance,
-renders it with WebKit at 1440 × 1440 px (4× the 360 pt square: two source
-pixels per point through a 720 pt cover on Retina), and writes
+renders it with WebKit at 2000 × 2000 px (two pixels per point on Retina
+through a 1000 pt cover, as tall as a 14-inch MacBook Pro's 982 pt
+display), and writes
 `Assets/Assets.xcassets/PlaceholderArtwork/<set>.imageset` with a light and
 a dark variant. Run it from the repository root after changing an artboard:
 

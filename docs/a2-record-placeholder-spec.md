@@ -203,10 +203,11 @@ swift scripts/make-placeholder-artwork.swift A2-RecordPressing-R4
 ```
 
 - **Cover** (`RecordPlaceholderCover`). The whole square, ground and
-  shadows included, at 1440 × 1440 px: two source pixels per point through
-  a 720 pt cover square on Retina. Opaque, so JPEG at quality 0.9 (about
-  300 KB each; the transparent PNGs of the earlier Core Graphics export were
-  1.4 MB). At small sizes the lettering reads as texture. Beyond the
+  shadows included, at 2000 × 2000 px: two pixels per point on Retina
+  through a 1000 pt cover square, as tall as a 14-inch MacBook Pro's
+  display. Opaque, so JPEG at quality 0.9 (about 500 KB each; the
+  transparent PNGs of the earlier Core Graphics export were 1.4 MB at
+  1440 px). At small sizes the lettering reads as texture. Beyond the
   export's native resolution the image can soften as it scales up.
 - **Thumbnail** (`RecordPlaceholderThumbnail`). The simplified 34 pt
   design in §4 at 68 × 68 px, including its ground and cast shadow, as PNG

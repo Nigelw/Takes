@@ -52,11 +52,11 @@ struct Output {
     /// The image set's folder inside Assets/Assets.xcassets.
     let folder: String
 
-    /// A 360 pt cover at 1440 px: two source pixels per point through a
-    /// 720 pt cover square on Retina. Opaque, so JPEG: a 1440 px PNG of the
-    /// grain and blur is close to 3 MB.
+    /// A 360 pt cover at 2000 px: sharp on Retina up to a 1000 pt cover
+    /// square, as tall as a 14-inch MacBook Pro's display (982 pt). Opaque,
+    /// so JPEG: a 1440 px PNG of the grain and blur was close to 3 MB.
     static func cover(_ imageSet: String, prefix: String, folder: String = "PlaceholderArtwork") -> Output {
-        Output(element: "cover", cssSide: 360, pixelSide: 1440, format: .jpeg, imageSet: imageSet, prefix: prefix,
+        Output(element: "cover", cssSide: 360, pixelSide: 2000, format: .jpeg, imageSet: imageSet, prefix: prefix,
                folder: folder)
     }
 }

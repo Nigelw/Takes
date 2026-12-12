@@ -694,7 +694,7 @@ These are here to prevent parallel implementations and subtle regressions:
   is drawn once per launch (`PlaceholderArtwork.emptyStateForThisLaunch`), never the previous
   launch's (`cover.placeholder.emptyState`). The blind artwork is drawn
   each time the cover enters `.blind` (`blindArtwork`), never the previous
-  one, and holds while tracks switch. The bitmaps are opaque 1440 px
+  one, and holds while tracks switch. The bitmaps are opaque 2000 px
   JPEGs in `Assets/Assets.xcassets/PlaceholderArtwork`, rendered with
   WebKit from the canvas's artboards (mirrored under their canvas names in
   `scripts/placeholder-artwork/`; the canvas's Final picks page embeds the
@@ -707,7 +707,7 @@ These are here to prevent parallel implementations and subtle regressions:
 - Without artwork, the cover and the item rows' thumbnails show a record
   ([docs/a2-record-placeholder-spec.md](docs/a2-record-placeholder-spec.md)):
   bundled bitmaps, a light and a dark variant each, in
-  `Assets/Assets.xcassets` (`RecordPlaceholderCover`, a 1440 px JPEG of
+  `Assets/Assets.xcassets` (`RecordPlaceholderCover`, a 2000 px JPEG of
   the 360 pt square, ground included; `RecordPlaceholderThumbnail`, a
   68 px PNG with its ground), rendered from the record artboard
   (`scripts/placeholder-artwork/A2-RecordPressing-R4.dc.html`) by
