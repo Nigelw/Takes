@@ -124,7 +124,7 @@ final class AppSettings: ObservableObject {
     nonisolated static let offsetStepRange = 1...10_000
     nonisolated static let alignTracksOnOpenDefault = false
     nonisolated static let appearanceThemeDefault: AppearanceTheme = .system
-    nonisolated static let trackChangeAnimationDefault: ArtworkTransitionStyle = .sleevePull
+    nonisolated static let trackChangeAnimationDefault: ArtworkTransitionStyle = .lightCatch
     nonisolated static let automaticGroupingModeDefault: AutomaticGroupingMode = .automatic
     nonisolated static let remembersPlaybackPositionDefault = false
     nonisolated static let playlistMetadataFieldsDefault: Set<TrackMetadataField> = [.artist]

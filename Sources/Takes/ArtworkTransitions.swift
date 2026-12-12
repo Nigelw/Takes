@@ -17,21 +17,18 @@ struct ArtworkNavigation: Equatable {
 }
 
 enum ArtworkTransitionStyle: String, CaseIterable {
-    case off = "Off"
-    case sleevePull = "Sleeve Pull"
-    case hinge = "Hinge"
     case lightCatch = "Light Catch"
-    case coverStack = "Cover Stack"
+    case sleevePull = "Sleeve Pull"
     case carousel = "Carousel"
+    case off = "Off"
 
     var title: String { rawValue }
 
     var duration: TimeInterval {
         switch self {
         case .off: 0
-        case .sleevePull, .hinge: 0.190
+        case .sleevePull: 0.190
         case .lightCatch: 0.160
-        case .coverStack: 0.210
         case .carousel: 0.250
         }
     }
@@ -284,37 +281,15 @@ private struct ArtworkTransitionFrame: View {
             Theme.artworkPlaceholderFill
             switch motion.style {
             case .off: incoming
-            case .sleevePull: sleevePull
-            case .hinge: hinge
+            case .sleevePull:
+                ArtworkSleevePullFrame(outgoing: outgoing, incoming: incoming, direction: motion.direction,
+                                       easedProgress: eased, size: size)
             case .lightCatch: lightCatch
-            case .coverStack: coverStack
             case .carousel: incoming // Drawn by ArtworkCarouselFrame.
             }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
-    }
-
-    private var sleevePull: some View {
-        let sign = motion.direction.sign
-        let offset = -sign * (size.width + 12) * eased
-        return ZStack {
-            incoming
-            LinearGradient(colors: [.black.opacity(0.26), .clear],
-                           startPoint: sign > 0 ? .leading : .trailing, endPoint: sign > 0 ? .trailing : .leading)
-                .frame(width: 12, height: size.height)
-                .offset(x: sign * (size.width / 2 + 6) + offset)
-            outgoing.offset(x: offset)
-        }
-    }
-
-    private var hinge: some View {
-        let angle = 8 * sin(.pi * eased) * motion.direction.sign
-        return ZStack {
-            outgoing.rotation3DEffect(.degrees(-angle), axis: (0, 1, 0), perspective: 0.55)
-            incoming.rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.55)
-                .opacity(eased)
-        }
     }
 
     private var lightCatch: some View {
@@ -327,38 +302,37 @@ private struct ArtworkTransitionFrame: View {
                 .frame(width: size.width * 0.26, height: size.height * 2)
                 .rotationEffect(.degrees(17))
                 .opacity(sin(.pi * progress))
-                .offset(x: motion.direction.sign * reach * (2 * progress - 1))
+                .offset(x: motion.direction.sign * reach * (1 - 2 * progress))
         }
-    }
-
-    private var coverStack: some View {
-        ZStack {
-            if motion.direction == .next {
-                outgoing
-                tossed(incoming, settled: progress)
-            } else {
-                incoming
-                tossed(outgoing, settled: 1 - progress)
-            }
-        }
-    }
-
-    private func tossed<Card: View>(_ card: Card, settled: Double) -> some View {
-        let descent = min(1, settled / 0.78)
-        let settle = max(0, (settled - 0.78) / 0.22)
-        let overshoot = 0.025 * sin(.pi * settle)
-        let travel = (1 - descent * descent) - overshoot
-        return card
-            .background {
-                Rectangle().fill(.black)
-                    .shadow(color: .black.opacity(0.32), radius: 8, y: 5)
-                    .opacity(1 - settled)
-            }
-            .scaleEffect(1 - 0.06 * travel + overshoot)
-            .rotationEffect(.degrees(9 * travel))
-            .offset(x: (size.width * 1.18 + 12) * travel, y: -size.height * 0.56 * travel)
     }
 }
+
+struct ArtworkSleevePullFrame<Outgoing: View, Incoming: View>: View {
+    let outgoing: Outgoing
+    let incoming: Incoming
+    let direction: ArtworkNavigationDirection
+    let easedProgress: Double
+    let size: CGSize
+
+    var body: some View {
+        // Previous brings the former top sleeve back in along its exit path.
+        let returning = direction == .previous
+        let shadowWidth: CGFloat = 12
+        let pull = CGFloat(returning ? 1 - easedProgress : easedProgress)
+        let offset = -(size.width + shadowWidth) * pull
+        ZStack {
+            if returning { outgoing } else { incoming }
+            LinearGradient(colors: [.black.opacity(0.26), .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: shadowWidth, height: size.height)
+                .offset(x: (size.width + shadowWidth) / 2 + offset)
+            Group {
+                if returning { incoming } else { outgoing }
+            }
+            .offset(x: offset)
+        }
+    }
+}
+
 /// One scroll of the carousel toward `targetScroll` (in cover slots):
 /// zoom out from `startZoom`, slide, and zoom back in. A retarget starts a
 /// new segment from the current state, carrying the scroll velocity when it

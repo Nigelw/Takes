@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Takes
 
@@ -93,6 +94,30 @@ struct SessionTests {
         let settings = AppSettings(defaults: defaults)
 
         #expect(settings.settingsAreDefault)
+    }
+
+    @MainActor
+    @Test
+    func artworkAnimationDefaultsToLightCatchAndKeepsSavedChoices() {
+        let defaults = InMemoryAppSettingsDefaults()
+        let settings = AppSettings(defaults: defaults)
+        #expect(ArtworkTransitionStyle.allCases.first == .lightCatch)
+        #expect(settings.trackChangeAnimation == .lightCatch)
+
+        settings.trackChangeAnimation = .sleevePull
+        #expect(AppSettings(defaults: defaults).trackChangeAnimation == .sleevePull)
+
+        settings.restoreDefaults()
+        #expect(AppSettings(defaults: defaults).trackChangeAnimation == .lightCatch)
+    }
+
+    @MainActor
+    @Test(arguments: ["Cover Stack", "Hinge"])
+    func retiredArtworkAnimationLoadsAsDefault(_ savedStyle: String) {
+        let defaults = InMemoryAppSettingsDefaults()
+        defaults.set(savedStyle, forKey: AppSettings.trackChangeAnimationKey)
+
+        #expect(AppSettings(defaults: defaults).trackChangeAnimation == .lightCatch)
     }
 
     @Test
@@ -3898,6 +3923,33 @@ struct SessionTests {
         let forward = reverse.reversed(at: 1.10)
         #expect(forward.startProgress == reverse.progress(at: 1.10))
         #expect(forward.progress(at: 1.25) == 1)
+    }
+
+    @MainActor
+    @Test
+    func sleevePullPreviousRetracesNextFrames() throws {
+        let size = CGSize(width: 80, height: 60)
+        func pixels(from outgoing: Color, to incoming: Color, direction: ArtworkNavigationDirection,
+                    progress: Double) throws -> Data {
+            let frame = ArtworkSleevePullFrame(
+                outgoing: outgoing.frame(width: size.width, height: size.height),
+                incoming: incoming.frame(width: size.width, height: size.height),
+                direction: direction,
+                easedProgress: progress,
+                size: size
+            )
+            let renderer = ImageRenderer(content: frame.frame(width: size.width, height: size.height).clipped())
+            return try #require(renderer.cgImage?.dataProvider?.data as Data?)
+        }
+
+        var forwardFrames: [Data] = []
+        for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let forward = try pixels(from: .red, to: .blue, direction: .next, progress: progress)
+            let backward = try pixels(from: .blue, to: .red, direction: .previous, progress: 1 - progress)
+            #expect(forward == backward)
+            forwardFrames.append(forward)
+        }
+        #expect(Set(forwardFrames).count == forwardFrames.count)
     }
 
     @Test
