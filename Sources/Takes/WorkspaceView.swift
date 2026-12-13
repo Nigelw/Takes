@@ -1439,17 +1439,17 @@ struct InactiveWindowInteractionShield: NSViewRepresentable {
             activateWindow()
         }
 
-        override func scrollWheel(with event: NSEvent) {
-            activateWindow()
-        }
-
         private func activateWindow() {
             NSApp.activate()
             (targetWindow ?? window)?.makeKeyAndOrderFront(nil)
         }
 
+        /// Command-clicks act without activating, and scrolling reaches the
+        /// content beneath, as in any background window.
         private static func shouldPassThrough(event: NSEvent?) -> Bool {
-            event?.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) == true
+            guard let event else { return false }
+            return event.type == .scrollWheel
+                || event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
         }
     }
 }
