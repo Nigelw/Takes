@@ -2593,6 +2593,20 @@ struct SessionTests {
     }
 
     @Test
+    func titlebarDoubleClickFollowsTheSystemSettingInsideTheBandOnly() {
+        #expect(TitlebarDoubleClickAction(preference: "Minimize") == .minimize)
+        #expect(TitlebarDoubleClickAction(preference: "None") == .none)
+        #expect(TitlebarDoubleClickAction(preference: "Maximize") == .zoom)
+        #expect(TitlebarDoubleClickAction(preference: "Fill") == .zoom)
+        #expect(TitlebarDoubleClickAction(preference: nil) == .zoom)
+
+        #expect(TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 0)))
+        #expect(TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 27.9)))
+        #expect(!TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 28)))
+        #expect(!TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 400)))
+    }
+
+    @Test
     func timelineLaneGestureChoosesPlayheadOnlyWithinItsMouseDownHitStrip() {
         #expect(TimelineLaneGesturePolicy.dragMode(startX: 94, playheadX: 100, playheadHitWidth: 12) == .playhead)
         #expect(TimelineLaneGesturePolicy.dragMode(startX: 100, playheadX: 100, playheadHitWidth: 12) == .playhead)

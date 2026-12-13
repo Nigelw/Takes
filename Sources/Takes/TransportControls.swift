@@ -20,12 +20,56 @@ struct WindowBackground: NSViewRepresentable {
 
 /// Empty space that drags the window, like a titlebar. As a background it
 /// sits behind the bar's controls, so buttons and sliders keep their clicks;
-/// as an overlay (the cover) it takes the whole surface.
+/// as an overlay (the cover) it takes the whole surface. A double-click
+/// performs the system's title bar action only inside the titlebar band.
 struct WindowDragArea: View {
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
+            .simultaneousGesture(
+                SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { value in
+                    guard TitlebarDoubleClickAction.isInTitlebarBand(value.location),
+                          let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
+                    TitlebarDoubleClickAction.current.perform(in: window)
+                }
+            )
+    }
+}
+
+/// The Desktop & Dock "Double-click a window's title bar to" setting. AppKit
+/// offers no public way to perform it, or Fill, which zooms here.
+enum TitlebarDoubleClickAction: Equatable {
+    case zoom
+    case minimize
+    case none
+
+    init(preference: String?) {
+        switch preference {
+        case "Minimize": self = .minimize
+        case "None": self = .none
+        default: self = .zoom
+        }
+    }
+
+    static var current: Self {
+        Self(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
+    }
+
+    /// The hidden titlebar's band at the top of the window, in window
+    /// coordinates (the content reaches the window's top edge).
+    static func isInTitlebarBand(_ point: CGPoint) -> Bool {
+        point.y >= 0 && point.y < TakesWindowPolicy.hiddenTitlebarSafeAreaInset
+    }
+
+    @MainActor
+    func perform(in window: NSWindow) {
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        switch self {
+        case .zoom: window.performZoom(nil)
+        case .minimize: window.performMiniaturize(nil)
+        case .none: break
+        }
     }
 }
 
