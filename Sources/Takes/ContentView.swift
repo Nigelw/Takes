@@ -1912,11 +1912,15 @@ struct ContentView: View {
         playheadDragX = nil
         guard isComparisonActive else { return }
         commitPlayheadDrag(atX: x, waveformWidth: waveformWidth)
-        // The playhead now sits under the pointer, so the grab cursor is the
-        // right resting state. Record it centrally so the next pointer move
-        // can reset it if the pointer is no longer on the grabber.
+        // The drag held the closed hand. Settle on the cursor for where the
+        // button came up: the open hand back on the playhead, the arrow when
+        // released outside the timeline.
         timelineCursorShape = .playheadGrab
-        NSCursor.openHand.set()
+        if let event = NSApp.currentEvent {
+            updateTimelineCursor(for: event)
+        } else {
+            NSCursor.openHand.set()
+        }
     }
 
     private func clampedPlayheadDragX(_ x: CGFloat, waveformWidth: CGFloat) -> CGFloat {
