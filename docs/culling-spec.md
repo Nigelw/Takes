@@ -111,7 +111,7 @@ always available to explicit play.
 - Sequential navigation skips rejected tracks the way it skips unavailable
   files today (`PlaylistCoordinator.advancePlaylist`): a rejected track is
   passed over and is not added to listening history. This covers Next,
-  Previous (history and list order), natural advancement, Repeat All
+  Previous (list order or shuffle history), natural advancement, Repeat All
   wrapping, Shuffle, the media keys and the cover-hover Previous/Next.
 - Next past the last track returns to the first track that is neither
   rejected nor unavailable, paused. If there is none, Next does nothing.

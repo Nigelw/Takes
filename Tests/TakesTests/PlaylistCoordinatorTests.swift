@@ -76,20 +76,23 @@ struct PlaylistCoordinatorTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test func unchangedOrganizationPreservesShuffleProgress() {
+    @Test func organizationPreservesShuffleProgressWhenMembershipIsUnchanged() {
         let ids = [UUID(), UUID(), UUID()]
         var traversal = PlaylistTraversal(itemIDs: ids, shuffleEnabled: true, shuffleProvider: { $0 })
         traversal.reset(currentID: ids[0])
         #expect(traversal.next(from: ids[0]) == ids[1])
-        // Renaming an item must not rotate the cycle and replay earlier items.
+        // Renaming or reordering the same items must preserve the cycle.
         traversal.updateItemIDs(ids)
+        traversal.updateItemIDs([ids[2], ids[0], ids[1]])
         #expect(traversal.next(from: ids[1]) == ids[2])
         #expect(traversal.next(from: ids[2]) == nil)
     }
 
     @Test func removingItemPreservesRepeatedHistoryOccurrence() {
         let ids = [UUID(), UUID(), UUID()]
-        var traversal = PlaylistTraversal(itemIDs: ids, repeatMode: .all)
+        var traversal = PlaylistTraversal(
+            itemIDs: ids, shuffleEnabled: true, repeatMode: .all, shuffleProvider: { $0 }
+        )
         traversal.reset(currentID: ids[0])
         #expect(traversal.next(from: ids[0]) == ids[1])
         #expect(traversal.next(from: ids[1]) == ids[2])
@@ -99,7 +102,7 @@ struct PlaylistCoordinatorTests {
     }
 
     @Test
-    func traversalSupportsSequentialHistoryRepeatAndManualNext() {
+    func traversalSupportsSequentialRepeatAndManualNext() {
         let first = UUID()
         let second = UUID()
         let third = UUID()
@@ -113,9 +116,6 @@ struct PlaylistCoordinatorTests {
         #expect(sequential.next(from: first) == second)
         #expect(sequential.next(from: second) == third)
         #expect(sequential.next(from: third) == nil)
-        #expect(sequential.previous(from: third) == second)
-        #expect(sequential.previous(from: second) == first)
-        #expect(sequential.previous(from: first) == nil)
 
         var repeatOne = PlaylistTraversal(
             itemIDs: [first, second],
@@ -125,7 +125,6 @@ struct PlaylistCoordinatorTests {
         repeatOne.reset(currentID: first)
         #expect(repeatOne.next(from: first, atNaturalEnd: true) == first)
         #expect(repeatOne.next(from: first) == second)
-        #expect(repeatOne.previous(from: second) == first)
 
         var repeatAll = PlaylistTraversal(
             itemIDs: [first, second],
@@ -135,6 +134,17 @@ struct PlaylistCoordinatorTests {
         repeatAll.reset(currentID: first)
         #expect(repeatAll.next(from: first) == second)
         #expect(repeatAll.next(from: second, atNaturalEnd: true) == first)
+    }
+
+    @Test func disablingShuffleUsesUpdatedOrderAfterGoingBackThroughHistory() {
+        let ids = [UUID(), UUID(), UUID()]
+        var traversal = PlaylistTraversal(itemIDs: ids, shuffleEnabled: true, shuffleProvider: { $0 })
+        traversal.reset(currentID: ids[0])
+        #expect(traversal.next(from: ids[0]) == ids[1])
+        #expect(traversal.previous(from: ids[1]) == ids[0])
+        traversal.updateItemIDs([ids[0], ids[2], ids[1]])
+        traversal.setShuffleEnabled(false)
+        #expect(traversal.next(from: ids[0]) == ids[2])
     }
 
     @Test
@@ -1478,6 +1488,33 @@ struct PlaylistCoordinatorTests {
         await coordinator.playItem(id: items[1].id)
         #expect(coordinator.artworkNavigation == nil)
         coordinator.pause()
+    }
+
+    @MainActor
+    @Test func trackNavigationFollowsPlaylistOrderAfterImportAndReorder() async throws {
+        let urls = try ["first.wav", "second.wav", "added.wav"].map { try makeTemporaryAudioFile(name: $0) }
+        let first = PlaylistItem(title: "First", versions: [makePlaylistVersion(url: urls[0], title: "First")])
+        let second = PlaylistItem(title: "Second", versions: [makePlaylistVersion(url: urls[1], title: "Second")])
+        let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [first, second]))
+        defer {
+            coordinator.pause()
+            urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) }
+        }
+        await coordinator.playItem(id: first.id)
+        coordinator.pause()
+        coordinator.next()
+        try await waitFor { coordinator.currentItemID == second.id }
+
+        let imported = await coordinator.importFiles([urls[2]], destination: .playlist, automaticGroupingMode: .off)
+        let added = try #require(imported.first)
+        #expect(coordinator.reorderItems([first.id, added, second.id]))
+        #expect(coordinator.currentItemID == second.id)
+
+        coordinator.previous()
+        try await waitFor { coordinator.currentItemID == added }
+        coordinator.next()
+        try await waitFor { coordinator.currentItemID == second.id }
+        #expect(!coordinator.isPlaying)
     }
 
     @MainActor
