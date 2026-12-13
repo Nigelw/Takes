@@ -2314,6 +2314,18 @@ struct ContentView: View {
         } else {
             let time = globalTime(atX: location.x, width: waveformWidth)
             isStart ? commitLoopResize(start: time) : commitLoopResize(end: time)
+            // In the lanes the edge has followed the pointer, and its own
+            // pointer style holds. Released elsewhere, settle the cursor
+            // there (the arrow, or the hand on the ruler's grabber) rather
+            // than leave the resize cursor until the pointer moves.
+            let lanesHeight = CompareLaneLayout.contentHeight(laneCount: controller.session.tracks.count)
+            let isInLanes = (0...waveformWidth).contains(location.x) && location.y >= 0 && location.y < lanesHeight
+            if !isInLanes, let event = NSApp.currentEvent {
+                // Not `.standard`, so the manager sets the arrow rather than
+                // assume it is already showing.
+                timelineCursorShape = .playheadGrab
+                updateTimelineCursor(for: event)
+            }
         }
     }
 
