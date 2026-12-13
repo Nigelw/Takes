@@ -59,16 +59,22 @@ Key ownership:
   `WorkspaceDrop`), the shared
   `FileImportEmptyState` badge and `FileImportHighlight` glow, keyboard focus
   handling (including Esc clearing compare's loop), when the
-  window fits its tracks (`scheduleContentFit`), and the
+  window fits its tracks (`scheduleContentFit`), the
   window chrome both modes share: the cover above the control bar and the
-  titlebar Artwork, Player, and Playlist toggles.
+  titlebar Artwork, Player, and Playlist toggles, and the main window
+  itself: it alone finds the window (`MainWindowConfigurationView`),
+  observes its key status and installs the inactive-window shield
+  (`InactiveWindowInteractionShield`); compare gets the window and key
+  status as inputs.
 - `TransportControls.swift`: the A2 control bar both modes share
   (`ControlBarLayout`: transport row and readout slot (playlist only);
   `ControlBarMetrics`; `ControlBarSideButtonStyle` for Shuffle/Blind/Repeat
   (`SideButtonAppearance`) and `ControlBarRepeatSymbol`;
   `ControlBarDivider`), v2.9.0's `CircleTransportButtonStyle`,
   `SevenSegmentDisplay`,
-  window drag/background helpers, and the Debug Appearance Tuner.
+  window drag/background helpers (`WindowDragArea`: `WindowDragGesture`,
+  plus the title bar double-click action, `TitlebarDoubleClickAction`,
+  inside the titlebar band only), and the Debug Appearance Tuner.
 - `BottomBar.swift`: the A2 bottom bar both modes share (A2 §7):
   `BottomBarLayout` and `BottomBarMetrics`, the +/− segmented control
   (`BottomBarAddRemoveControl`), the Reject button
@@ -400,6 +406,10 @@ These are here to prevent parallel implementations and subtle regressions:
   viewport edge. Trackpad and wheel scrolling bypass that cap. The scroll view has zero vertical content
   insets so the drag-scroll zones extend to the top and bottom edges.
   The playlist's 5 pt end padding scrolls with the rows (`PlaylistClipView`).
+  A resize that clamps the offset (growing past the last row) is undone
+  when the clip shrinks again, unless the list was scrolled in between
+  (`PlaylistClipView.setFrameSize`): compare's crossfade briefly grows the
+  hidden list, and the list must come back where it was left.
   The empty outline shares the populated outline's top scroll origin so the
   first import shows the top padding even when the rows overflow the window.
   When files are added or removed, the outline retains the first visible row
@@ -667,7 +677,10 @@ These are here to prevent parallel implementations and subtle regressions:
   control bars, so entering compare never moves them. While the cover is
   shown, its AppKit hover sensor reveals the toggles and window buttons, with
   a shade behind them over the image. With the cover hidden, the controls stay
-  visible. Artwork or Player must stay visible. The toggles share one
+  visible, and they stay up while the cover slides in
+  (`showsTitlebarControls`). `HoverSensor` matches the pointer whenever its
+  tracking area changes, since AppKit reports no entry for a pointer
+  already inside. Artwork or Player must stay visible. The toggles share one
   rounded material background and stay visible in the artwork-only layout.
   With Player hidden, hovering over the cover reveals playback controls at
   its bottom in the same material. The overlay uses 32 pt Play/Pause and
@@ -803,7 +816,11 @@ These are here to prevent parallel implementations and subtle regressions:
 - Both modes dim their content (control bar, list or lanes, bottom bar)
   while the main window is in the background, with one modifier
   (`windowActivityAppearance`, in `ContentView.swift`); the cover and the
-  file-drop highlight stay at full colour. Help ▸ Debug ▸ Show Component Names
+  file-drop highlight stay at full colour. While the window is inactive,
+  `InactiveWindowInteractionShield` (one, in `WorkspaceView`) makes a
+  click, right-click or other click only activate the window;
+  Command-clicks and scrolling pass through to the content.
+  Help ▸ Debug ▸ Show Component Names
   tags components in both modes (`componentDebugLabel`); the playlist
   table's rows, being AppKit, use `ComponentDebugBadgeView` via
   `PlaylistRowView.debugLabel`.
@@ -848,8 +865,10 @@ These are here to prevent parallel implementations and subtle regressions:
   has no SwiftUI hit target, since it moves on Core Animation:
   `PlayheadLayerView.hitTest` claims a left click against the carrier's
   presentation-layer x and passes the drag to the playhead drag handlers.
-  The cursor manager (`updateTimelineCursor`) checks the line, then the
-  loop edges, before the strip controls to match.
+  The cursor manager (`updateTimelineCursor`, a mouse monitor) sets the
+  playhead's hand over the grabber and line, ahead of everything beneath;
+  the line moves on Core Animation, so it has no SwiftUI pointer style. The
+  loop edges' resize handles set their own (`.pointerStyle(.columnResize)`).
   The whole strip, all but the offset field, is the drag source for
   reordering and dragging out to Finder; a click there selects the lane.
   `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
@@ -1052,10 +1071,15 @@ these reintroduces the exact regressions it fixed):
   width, the bottom bars (the playlist summary's count and total, rejected
   tracks left out, both
   bars' enablement, the zoom slider sharing the timeline zoom model, the
-  alignment offer's blind names), the settled minimum height, and other
+  alignment offer's blind names), the settled minimum height, the title
+  bar double-click (the setting and the titlebar band), and other
   non-UI logic.
 - `StreamingTrackImportTests.swift`: streaming metadata, yt-dlp resolution,
-  download/import behavior, checksum parsing, and error handling.
+  download/import behavior, checksum parsing, and error handling;
+  `YTDLPCancellationTests` drive download cancellation offline (stub
+  children for both registration orders and repeated cancels, a stub
+  executable for completion, failure and cancelling before launch or
+  mid-download).
 - `WaveformSourceTests.swift`: waveform generation and the peak pyramid
   (file-anchored pooling vs brute force, pyramid excluded from `Waveform` `==`).
 - `AnalysisEngineTests.swift`, `AnalogSourceDSPTests.swift`, and
