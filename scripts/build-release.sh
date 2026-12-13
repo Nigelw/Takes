@@ -208,7 +208,6 @@ if [[ -n "$BETA_NOTES" ]]; then
   rm -rf "$DMG_SOURCE"
   mkdir -p "$DMG_SOURCE"
   ditto "$APP" "$DMG_SOURCE/$APP_NAME.app"
-  DMG_ARGS+=(--sandbox-safe)
 fi
 create-dmg "${DMG_ARGS[@]}" "$DMG" "$DMG_SOURCE"
 
