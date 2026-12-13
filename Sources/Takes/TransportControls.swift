@@ -18,35 +18,14 @@ struct WindowBackground: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-/// Invisible AppKit view that makes the control bar behave like a titlebar:
-/// it sits behind the SwiftUI controls, so buttons and sliders above it keep
-/// their clicks, while presses on empty bar space fall through here and drag
-/// the window. Double-clicks honour the system "double-click a window's title
-/// bar to" preference.
-struct WindowDragArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { DragView() }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    private final class DragView: NSView {
-        override func mouseDown(with event: NSEvent) {
-            window?.performDrag(with: event)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            if event.clickCount == 2 {
-                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-                case "Minimize":
-                    window?.performMiniaturize(nil)
-                case "None":
-                    break
-                default:
-                    window?.performZoom(nil)
-                }
-                return
-            }
-            super.mouseUp(with: event)
-        }
+/// Empty space that drags the window, like a titlebar. As a background it
+/// sits behind the bar's controls, so buttons and sliders keep their clicks;
+/// as an overlay (the cover) it takes the whole surface.
+struct WindowDragArea: View {
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
     }
 }
 
