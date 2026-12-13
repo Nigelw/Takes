@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Takes
 
@@ -831,5 +832,195 @@ private struct StubYouTubeVideoMetadataResolver: YouTubeVideoMetadataResolving {
 
     func metadata(for sourceURL: URL, using downloaderURL: URL) async throws -> YouTubeVideoMetadata {
         metadata
+    }
+}
+
+/// Cancellation of yt-dlp downloads, run offline against stub children and a
+/// local stub executable.
+struct YTDLPCancellationTests {
+    private final class StubChild: YTDLPTerminatable {
+        private let count = Mutex(0)
+
+        var terminationCount: Int { count.withLock { $0 } }
+
+        func terminate() {
+            count.withLock { $0 += 1 }
+        }
+    }
+
+    @Test
+    func registeringWithoutCancellationLeavesChildRunning() {
+        let cancellation = YTDLPCancellableProcess<StubChild>()
+        let child = StubChild()
+
+        cancellation.register(child)
+
+        #expect(child.terminationCount == 0)
+        #expect(!cancellation.isCancelled)
+    }
+
+    @Test
+    func cancellingAfterRegistrationTerminatesOnce() {
+        let cancellation = YTDLPCancellableProcess<StubChild>()
+        let child = StubChild()
+
+        cancellation.register(child)
+        cancellation.cancel()
+        cancellation.cancel()
+
+        #expect(child.terminationCount == 1)
+        #expect(cancellation.isCancelled)
+    }
+
+    @Test
+    func cancellingBeforeRegistrationTerminatesOnRegistrationOnce() {
+        let cancellation = YTDLPCancellableProcess<StubChild>()
+        let child = StubChild()
+
+        cancellation.cancel()
+        #expect(cancellation.isCancelled)
+        #expect(child.terminationCount == 0)
+
+        cancellation.register(child)
+        #expect(child.terminationCount == 1)
+
+        cancellation.cancel()
+        #expect(child.terminationCount == 1)
+    }
+
+    @Test
+    func concurrentCancellationTerminatesOnce() async {
+        let cancellation = YTDLPCancellableProcess<StubChild>()
+        let child = StubChild()
+        cancellation.register(child)
+
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<32 {
+                group.addTask { cancellation.cancel() }
+            }
+        }
+
+        #expect(child.terminationCount == 1)
+    }
+
+    @Test
+    func downloadCompletesNormally() async throws {
+        let root = try Self.makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloader = YTDLPDownloader(binaryURL: try Self.writeStub(in: root, body: """
+            while [ "$#" -gt 0 ]; do
+              if [ "$1" = "--output" ]; then out="$2"; fi
+              shift
+            done
+            printf 'audio' > "$out"
+            """))
+        let output = root.appendingPathComponent("Output", isDirectory: true)
+
+        let url = try await downloader.download(
+            URL(string: "https://example.com/track")!,
+            into: output,
+            filenameBase: "Track"
+        )
+
+        #expect(url == downloader.downloadedFileURL(in: output, filenameBase: "Track"))
+        #expect(try String(contentsOf: url, encoding: .utf8) == "audio")
+    }
+
+    @Test
+    func downloadReportsFailure() async throws {
+        let root = try Self.makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloader = YTDLPDownloader(binaryURL: try Self.writeStub(in: root, body: """
+            echo "boom" >&2
+            exit 3
+            """))
+
+        await #expect(throws: StreamingTrackImportError.downloaderFailed(status: 3, message: "boom\n")) {
+            try await downloader.download(
+                URL(string: "https://example.com/track")!,
+                into: root.appendingPathComponent("Output", isDirectory: true),
+                filenameBase: "Track"
+            )
+        }
+    }
+
+    @Test
+    func cancellationBeforeLaunchNeverStartsTheChild() async throws {
+        let root = try Self.makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let marker = root.appendingPathComponent("launched")
+        let downloader = YTDLPDownloader(binaryURL: try Self.writeStub(in: root, body: """
+            touch '\(marker.path)'
+            """))
+
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await downloader.download(
+                URL(string: "https://example.com/track")!,
+                into: root.appendingPathComponent("Output", isDirectory: true),
+                filenameBase: "Track"
+            )
+        }
+
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test
+    func cancellationDuringDownloadStopsTheChild() async throws {
+        let root = try Self.makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pidFile = root.appendingPathComponent("pid")
+        let downloader = YTDLPDownloader(binaryURL: try Self.writeStub(in: root, body: """
+            echo $$ > '\(pidFile.path)'
+            exec /bin/sleep 30
+            """))
+
+        let task = Task {
+            try await downloader.download(
+                URL(string: "https://example.com/track")!,
+                into: root.appendingPathComponent("Output", isDirectory: true),
+                filenameBase: "Track"
+            )
+        }
+        let pid = try await Self.waitForPID(in: pidFile)
+
+        task.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+
+        // The download waits for the child to exit, so it has been reaped.
+        #expect(kill(pid, 0) == -1)
+        #expect(errno == ESRCH)
+    }
+
+    private static func waitForPID(in file: URL) async throws -> pid_t {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            if let text = try? String(contentsOf: file, encoding: .utf8),
+               let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return pid
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("The stub never started")
+        throw CancellationError()
+    }
+
+    private static func writeStub(in directory: URL, body: String) throws -> URL {
+        let url = directory.appendingPathComponent("yt-dlp-stub")
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    private static func makeTemporaryDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TakesYTDLPCancellationTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
     }
 }

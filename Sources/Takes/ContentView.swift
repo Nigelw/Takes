@@ -2615,7 +2615,7 @@ struct ContentView: View {
         case .playheadGrab:
             reassertTimelineCursor(NSCursor.openHand, shape: shape)
         case .loopResize:
-            reassertTimelineCursor(NSCursor.resizeLeftRight, shape: shape)
+            reassertTimelineCursor(NSCursor.columnResize, shape: shape)
         }
     }
 
@@ -3252,7 +3252,7 @@ struct InactiveWindowInteractionShield: NSViewRepresentable {
         }
 
         private func activateWindow() {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             (targetWindow ?? window)?.makeKeyAndOrderFront(nil)
         }
 
@@ -4461,7 +4461,7 @@ private struct LoopOverlayContentView: View {
 
     private func resizeHandle(atX x: CGFloat, isStart: Bool) -> some View {
         let hitWidth: CGFloat = 12
-        // Cursor feedback (resizeLeftRight) is handled by the mouse-monitor
+        // Cursor feedback (columnResize) is handled by the mouse-monitor
         // cursor manager — SwiftUI hover doesn't fire reliably underneath the
         // NSView-based timeline scroll overlay.
         return Rectangle()

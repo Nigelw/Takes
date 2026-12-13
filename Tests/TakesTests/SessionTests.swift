@@ -2589,7 +2589,7 @@ struct SessionTests {
         #expect(CursorResetPolicy.shouldUseArrowCursor(currentCursor: NSCursor.iBeam, hitView: textField) == false)
         #expect(CursorResetPolicy.shouldUseArrowCursor(currentCursor: NSCursor.iBeam, hitView: nil) == true)
         #expect(CursorResetPolicy.shouldUseArrowCursor(currentCursor: NSCursor.arrow, hitView: button) == false)
-        #expect(CursorResetPolicy.shouldUseArrowCursor(currentCursor: NSCursor.resizeLeftRight, hitView: button) == false)
+        #expect(CursorResetPolicy.shouldUseArrowCursor(currentCursor: NSCursor.columnResize, hitView: button) == false)
     }
 
     @Test
