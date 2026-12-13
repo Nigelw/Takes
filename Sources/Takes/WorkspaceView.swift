@@ -425,6 +425,8 @@ struct WorkspaceView: View {
                         ContentView(
                             coordinator: coordinator,
                             openFileCommandState: openFiles,
+                            mainWindow: mainWindow,
+                            mainWindowIsKey: mainWindowIsKey,
                             windowIsDropTargeted: isDropTargeted,
                             importProviders: importProviders,
                             locateVersion: { presentation.locateVersionID = $0 }
@@ -1369,5 +1371,80 @@ enum CoverVersionRule {
     static func comparison(item: PlaylistItem, audibleVersionID: PlaylistVersion.ID?, isBlind: Bool) -> PlaylistVersion? {
         guard !isBlind else { return nil }
         return item.versions.first(where: { $0.id == audibleVersionID }) ?? item.keyVersion
+    }
+}
+
+/// Reports the window hosting the workspace. `WorkspaceView` is the only
+/// owner of the main window; compare receives it as an input.
+struct MainWindowConfigurationView: NSViewRepresentable {
+    let configure: @MainActor (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        configureWindow(for: view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        configureWindow(for: view)
+    }
+
+    private func configureWindow(for view: NSView) {
+        Task { @MainActor in
+            guard let window = view.window else { return }
+            configure(window)
+        }
+    }
+}
+
+struct InactiveWindowInteractionShield: NSViewRepresentable {
+    weak var window: NSWindow?
+
+    func makeNSView(context: Context) -> ShieldView {
+        let view = ShieldView()
+        view.targetWindow = window
+        return view
+    }
+
+    func updateNSView(_ view: ShieldView, context: Context) {
+        view.targetWindow = window
+    }
+
+    final class ShieldView: NSView {
+        weak var targetWindow: NSWindow?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard !Self.shouldPassThrough(event: NSApp.currentEvent) else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+            !Self.shouldPassThrough(event: event)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            activateWindow()
+        }
+
+        override func rightMouseDown(with event: NSEvent) {
+            activateWindow()
+        }
+
+        override func otherMouseDown(with event: NSEvent) {
+            activateWindow()
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            activateWindow()
+        }
+
+        private func activateWindow() {
+            NSApp.activate()
+            (targetWindow ?? window)?.makeKeyAndOrderFront(nil)
+        }
+
+        private static func shouldPassThrough(event: NSEvent?) -> Bool {
+            event?.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) == true
+        }
     }
 }

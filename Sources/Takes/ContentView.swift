@@ -1359,8 +1359,12 @@ struct ContentView: View {
     /// The lane strip under the pointer: its band brightens, and so do the
     /// playhead's keylines across it.
     @State private var hoveredStripTrackID: SessionTrack.ID?
-    @State private var mainWindow: NSWindow?
-    @State private var mainWindowIsKey = true
+    /// The main window and its key status, owned by `WorkspaceView`.
+    private let mainWindow: NSWindow?
+    private let mainWindowIsKey: Bool
+    /// The main window as the mouse monitor's AppKit closure reads it: the
+    /// closure outlives this view value, so it can't read `mainWindow`.
+    @State private var monitoredWindow = MonitoredWindow()
     @State private var loopDraft: LoopDraft?
     @State private var loopResizeDraft: LoopRegion?
     /// Row indices whose lanes may rasterize: the rows intersecting the
@@ -1418,12 +1422,16 @@ struct ContentView: View {
     init(
         coordinator: PlaylistCoordinator,
         openFileCommandState: OpenFileCommandState,
+        mainWindow: NSWindow?,
+        mainWindowIsKey: Bool,
         windowIsDropTargeted: Bool,
         importProviders: @escaping ([NSItemProvider]) -> Bool,
         locateVersion: @escaping (PlaylistVersion.ID) -> Void = { _ in }
     ) {
         self.coordinator = coordinator
         self.openFileCommandState = openFileCommandState
+        self.mainWindow = mainWindow
+        self.mainWindowIsKey = mainWindowIsKey
         self.windowIsDropTargeted = windowIsDropTargeted
         self.importProviders = importProviders
         self.locateVersion = locateVersion
@@ -1435,35 +1443,14 @@ struct ContentView: View {
             .disabled(!isComparisonActive)
             .accessibilityHidden(!isComparisonActive)
             .frame(minWidth: TakesWindowPolicy.minimumWidth)
-            .environment(\.transportAppearance, settings.transportAppearance)
+            // Covers the playlist as compare fades in over it.
             .background(WindowBackground().ignoresSafeArea())
-            .background {
-                MainWindowConfigurationView { window in
-                    mainWindow = window
-                    mainWindowIsKey = window.isKeyWindow
-                }
-            }
-            .overlay {
-                if !mainWindowIsKey {
-                    InactiveWindowInteractionShield(window: mainWindow)
-                        .ignoresSafeArea()
-                }
+            .onChange(of: mainWindow.map(ObjectIdentifier.init), initial: true) { _, _ in
+                monitoredWindow.window = mainWindow
             }
             .onAppear {
                 setupMouseMonitor()
                 waveformStore.sync(tracks: controller.session.tracks, context: controller.runtimeContext)
-                NSApp.appearance = settings.appearanceTheme.nsAppearance
-            }
-            .onChange(of: settings.appearanceTheme) { _, theme in
-                NSApp.appearance = theme.nsAppearance
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-                guard notification.object as? NSWindow === mainWindow else { return }
-                mainWindowIsKey = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
-                guard notification.object as? NSWindow === mainWindow else { return }
-                mainWindowIsKey = false
             }
             .onChange(of: controller.session.tracks) { _, tracks in
                 waveformStore.sync(tracks: tracks, context: controller.runtimeContext)
@@ -2475,7 +2462,7 @@ struct ContentView: View {
 
     private func setupMouseMonitor() {
         let clickMonitor = MouseMonitor { event in
-            guard isComparisonActive, let window = event.window, window === mainWindow else { return }
+            guard isComparisonActive, let window = event.window, window === monitoredWindow.window else { return }
             let locationInWindow = event.locationInWindow
 
             if event.type == .mouseMoved {
@@ -2544,7 +2531,7 @@ struct ContentView: View {
         guard
             let geometry = timelineCursorGeometry,
             let window = event.window,
-            window === mainWindow,
+            window === monitoredWindow.window,
             let contentView = window.contentView
         else {
             setTimelineCursor(.standard)
@@ -2640,6 +2627,13 @@ struct ContentView: View {
         controller.magnifyTimeline(by: magnification, atFraction: fraction)
     }
 
+}
+
+/// Holds the main window for the mouse monitor, which runs outside SwiftUI's
+/// view updates. Weak, so a closed window is never kept alive.
+@MainActor
+private final class MonitoredWindow {
+    weak var window: NSWindow?
 }
 
 private struct LaneDropAnchorView: NSViewRepresentable {
@@ -3186,79 +3180,6 @@ final class TimelineScrollNSView: NSScrollView {
             viewportWidth: Double(width)
         )
         onMagnify?(Double(event.magnification) * Self.zoomSensitivity, fraction)
-    }
-}
-
-struct MainWindowConfigurationView: NSViewRepresentable {
-    let configure: @MainActor (NSWindow) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        configureWindow(for: view)
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        configureWindow(for: view)
-    }
-
-    private func configureWindow(for view: NSView) {
-        Task { @MainActor in
-            guard let window = view.window else { return }
-            configure(window)
-        }
-    }
-}
-
-struct InactiveWindowInteractionShield: NSViewRepresentable {
-    weak var window: NSWindow?
-
-    func makeNSView(context: Context) -> ShieldView {
-        let view = ShieldView()
-        view.targetWindow = window
-        return view
-    }
-
-    func updateNSView(_ view: ShieldView, context: Context) {
-        view.targetWindow = window
-    }
-
-    final class ShieldView: NSView {
-        weak var targetWindow: NSWindow?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard !Self.shouldPassThrough(event: NSApp.currentEvent) else { return nil }
-            return super.hitTest(point)
-        }
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-            !Self.shouldPassThrough(event: event)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func rightMouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func otherMouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func scrollWheel(with event: NSEvent) {
-            activateWindow()
-        }
-
-        private func activateWindow() {
-            NSApp.activate()
-            (targetWindow ?? window)?.makeKeyAndOrderFront(nil)
-        }
-
-        private static func shouldPassThrough(event: NSEvent?) -> Bool {
-            event?.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) == true
-        }
     }
 }
 
