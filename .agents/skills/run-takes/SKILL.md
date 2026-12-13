@@ -76,8 +76,10 @@ After loading, use computer-use only for what genuinely needs eyes — confirmin
 
 ### Quit the app
 
+Match the Debug build's path: `pkill -x Takes` would also quit an installed copy in `/Applications`.
+
 ```bash
-pkill -x Takes
+pkill -f "$PWD/.derived-data/Build/Products/Debug/Takes.app/Contents/MacOS/Takes"
 ```
 
 ## Run (hand-off to user)
@@ -127,7 +129,7 @@ Use only the checks relevant to the change unless the user asks for a full manua
 ## Gotchas
 
 - **A failed build launches nothing.** `build-debug.sh` writes xcodebuild's output to `.derived-data/build-debug.log`. On success it prints `Build succeeded (N warnings; …)`. On failure it prints the `error:` lines (compiler errors included, with their file paths) and `** BUILD FAILED **`, exits with xcodebuild's non-zero status, and leaves any running Takes alone. Never report the app as ready unless the script printed `Takes is running` and exited 0; read the log for full context.
-- **`open` returns immediately** — the process takes ~1 second to appear. `build-debug.sh` polls `pgrep -x Takes` to wait. Don't screenshot immediately after calling `open`; wait for the script to confirm the PID.
+- **`open` returns immediately** — the process takes ~1 second to appear. `build-debug.sh` polls for the Debug build's process, matched by its path, to wait. Don't screenshot immediately after calling `open`; wait for the script to confirm the PID.
 
 ## Troubleshooting
 
@@ -135,5 +137,5 @@ Use only the checks relevant to the change unless the user asks for a full manua
 |---|---|
 | `** BUILD FAILED **` with missing Sparkle framework | Run `xcodebuild` once; it fetches the SPM dependency automatically on first run. If it still fails, open `Takes.xcodeproj` in Xcode once to resolve packages. |
 | `open` reports the app can't be opened (damaged/quarantine) | Run `xattr -d com.apple.quarantine .derived-data/Build/Products/Debug/Takes.app` |
-| `pgrep -x Takes` never succeeds after launch | Check Console.app for crash logs; usually a missing entitlement or code-signing issue on unsigned builds. Re-run the full build step. |
-| Takes is already running from a previous session | `pkill -x Takes` before launching, or `build-debug.sh` does this automatically. |
+| `build-debug.sh` reports Takes did not start | Check Console.app for crash logs; usually a missing entitlement or code-signing issue on unsigned builds. Re-run the full build step. |
+| The Debug build is already running from a previous session | `build-debug.sh` quits it before launching. It leaves an installed copy in `/Applications` running. |
