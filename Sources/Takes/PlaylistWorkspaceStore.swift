@@ -150,7 +150,7 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
         self.decoder = JSONDecoder()
     }
 
-    /// The app's Application Support directory, with a Takes subdirectory.
+    /// The playlist directory in Application Support for this build configuration.
     /// The directory is created lazily by save and download-directory helpers.
     nonisolated static func defaultDirectoryURL(fileManager: FileManager = .default) -> URL {
         #if DEBUG
@@ -163,6 +163,9 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
                 "Takes-Test-Workspace-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true
             )
         }
+        let directoryName = "Takes Internal"
+        #else
+        let directoryName = "Takes"
         #endif
         let applicationSupport = fileManager.urls(
             for: .applicationSupportDirectory,
@@ -171,7 +174,7 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
             ?? fileManager.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library", isDirectory: true)
                 .appendingPathComponent("Application Support", isDirectory: true)
-        return applicationSupport.appendingPathComponent("Takes", isDirectory: true)
+        return applicationSupport.appendingPathComponent(directoryName, isDirectory: true)
     }
 
     nonisolated static func defaultDownloadsDirectoryURL(fileManager: FileManager = .default) -> URL {

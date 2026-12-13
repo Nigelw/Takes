@@ -157,7 +157,9 @@ Key ownership:
   runtime coordination.
 - `PlaylistWorkspaceStore.swift`: versioned atomic snapshots (schema 2;
   schema 1 still decodes, `migratableSchemaVersions`), recovery protection,
-  bookmarks, and retained download storage.
+  bookmarks, and retained download storage. Debug builds use Application
+  Support's `Takes Internal` directory for the playlist, its backup, and
+  retained downloads. Beta and release builds share the `Takes` directory.
 - `PlaylistPersistenceController.swift`: startup restoration, event saves,
   opt-in playback-position checkpoints, and quit-time flushing.
 - `PlaylistStreamingImporter.swift`: streaming downloads into workspace storage.
