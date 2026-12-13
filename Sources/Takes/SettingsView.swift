@@ -204,22 +204,20 @@ private struct UpdateSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Automatically check for updates", isOn: $updater.automaticallyChecksForUpdates)
-
-                Toggle("Automatically install updates", isOn: $updater.automaticallyDownloadsUpdates)
-                    .disabled(!updater.automaticallyChecksForUpdates || !updater.allowsAutomaticUpdates)
-
-                Picker("Check for updates", selection: $updater.checkFrequency) {
+                Picker("Automatically check for updates", selection: $updater.checkFrequency) {
                     ForEach(UpdateCheckFrequency.allCases) { frequency in
                         Text(frequency.title).tag(frequency)
                     }
                 }
-                .disabled(!updater.automaticallyChecksForUpdates)
+                .pickerStyle(.menu)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Update to beta builds", isOn: $updater.includesBetaBuilds)
-                    SettingsHint("Beta builds have more bugs")
+                    Toggle("Include beta releases", isOn: $updater.includesBetaBuilds)
+                    SettingsHint("Beta releases have more bugs")
                 }
+
+                Toggle("Automatically install updates", isOn: $updater.automaticallyDownloadsUpdates)
+                    .disabled(updater.checkFrequency == .off || !updater.allowsAutomaticUpdates)
 
                 HStack {
                     Text(lastCheckedDescription)

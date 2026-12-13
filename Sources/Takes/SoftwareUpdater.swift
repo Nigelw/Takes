@@ -1,7 +1,7 @@
 import Foundation
 import Sparkle
 
-/// The persisted choice to include beta builds in Sparkle update checks.
+/// The persisted choice to include beta releases in Sparkle update checks.
 enum BetaUpdatePreference {
     /// The Sparkle channel beta appcast items are published to.
     static let betaChannel = "beta"
@@ -44,6 +44,7 @@ final class UpdateChannelUpdaterDelegate: NSObject, SPUUpdaterDelegate {
 
 /// How often Takes checks for new versions automatically.
 enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
+    case off
     case daily
     case weekly
     case monthly
@@ -52,14 +53,16 @@ enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .off: return "Off"
         case .daily: return "Daily"
         case .weekly: return "Weekly"
         case .monthly: return "Monthly"
         }
     }
 
-    var interval: TimeInterval {
+    var interval: TimeInterval? {
         switch self {
+        case .off: return nil
         case .daily: return 60 * 60 * 24
         case .weekly: return 60 * 60 * 24 * 7
         case .monthly: return 60 * 60 * 24 * 30
@@ -68,7 +71,9 @@ enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
 
     /// The frequency whose interval is closest to a stored Sparkle interval.
     static func closest(to interval: TimeInterval) -> UpdateCheckFrequency {
-        allCases.min(by: { abs($0.interval - interval) < abs($1.interval - interval) }) ?? .weekly
+        allCases.compactMap { frequency in
+            frequency.interval.map { (frequency: frequency, distance: abs($0 - interval)) }
+        }.min { $0.distance < $1.distance }?.frequency ?? .weekly
     }
 }
 
@@ -91,16 +96,6 @@ final class SoftwareUpdater: ObservableObject {
         }
     }
 
-    @Published var automaticallyChecksForUpdates: Bool {
-        didSet {
-            if !automaticallyChecksForUpdates {
-                automaticallyDownloadsUpdates = false
-            }
-            guard updater.automaticallyChecksForUpdates != automaticallyChecksForUpdates else { return }
-            updater.automaticallyChecksForUpdates = automaticallyChecksForUpdates
-        }
-    }
-
     @Published var automaticallyDownloadsUpdates: Bool {
         didSet {
             guard updater.automaticallyDownloadsUpdates != automaticallyDownloadsUpdates else { return }
@@ -110,8 +105,17 @@ final class SoftwareUpdater: ObservableObject {
 
     @Published var checkFrequency: UpdateCheckFrequency {
         didSet {
-            guard updater.updateCheckInterval != checkFrequency.interval else { return }
-            updater.updateCheckInterval = checkFrequency.interval
+            let interval = checkFrequency.interval
+            if let interval, updater.updateCheckInterval != interval {
+                updater.updateCheckInterval = interval
+            }
+            if checkFrequency == .off {
+                automaticallyDownloadsUpdates = false
+            }
+            let checksAutomatically = checkFrequency != .off
+            if updater.automaticallyChecksForUpdates != checksAutomatically {
+                updater.automaticallyChecksForUpdates = checksAutomatically
+            }
         }
     }
 
@@ -130,9 +134,10 @@ final class SoftwareUpdater: ObservableObject {
         )
 
         let updater = controller.updater
-        automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
         automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
-        checkFrequency = .closest(to: updater.updateCheckInterval)
+        checkFrequency = updater.automaticallyChecksForUpdates
+            ? .closest(to: updater.updateCheckInterval)
+            : .off
         lastUpdateCheckDate = updater.lastUpdateCheckDate
         canCheckForUpdates = updater.canCheckForUpdates
         allowsAutomaticUpdates = updater.allowsAutomaticUpdates
