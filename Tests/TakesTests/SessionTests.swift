@@ -3933,7 +3933,7 @@ struct SessionTests {
     func sleevePullPreviousRetracesNextFrames() throws {
         let size = CGSize(width: 80, height: 60)
         func pixels(from outgoing: Color, to incoming: Color, direction: ArtworkNavigationDirection,
-                    progress: Double) throws -> Data {
+                    progress: Double) throws -> [UInt8] {
             let frame = ArtworkSleevePullFrame(
                 outgoing: outgoing.frame(width: size.width, height: size.height),
                 incoming: incoming.frame(width: size.width, height: size.height),
@@ -3941,18 +3941,49 @@ struct SessionTests {
                 easedProgress: progress,
                 size: size
             )
-            let renderer = ImageRenderer(content: frame.frame(width: size.width, height: size.height).clipped())
-            return try #require(renderer.cgImage?.dataProvider?.data as Data?)
+            let renderer = ImageRenderer(content: frame.frame(width: size.width, height: size.height).clipped()
+                .environment(\.colorScheme, .light))
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            return try #require(Self.rgbaPixels(of: image))
+        }
+        // Rasterizing the shadow gradient isn't bit-exact: the renderer's
+        // first draw of it can land one step off from later draws of the
+        // same view, depending on what earlier tests rendered in the
+        // process. A misplaced sleeve moves its red/blue edge, which changes
+        // pixels by far more than this.
+        let tolerance = 2
+        func maximumDifference(_ a: [UInt8], _ b: [UInt8]) -> Int {
+            zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
         }
 
-        var forwardFrames: [Data] = []
+        var forwardFrames: [[UInt8]] = []
         for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let forward = try pixels(from: .red, to: .blue, direction: .next, progress: progress)
             let backward = try pixels(from: .blue, to: .red, direction: .previous, progress: 1 - progress)
-            #expect(forward == backward)
+            #expect(forward.count == backward.count)
+            #expect(maximumDifference(forward, backward) <= tolerance, "progress \(progress)")
             forwardFrames.append(forward)
         }
-        #expect(Set(forwardFrames).count == forwardFrames.count)
+        for (i, earlier) in forwardFrames.enumerated() {
+            for later in forwardFrames[(i + 1)...] {
+                #expect(maximumDifference(earlier, later) > tolerance)
+            }
+        }
+    }
+
+    /// Redraws `image` into a tightly packed RGBA8 sRGB buffer, so frames
+    /// compare by pixel regardless of the renderer's layout or colour space.
+    private static func rgbaPixels(of image: CGImage) -> [UInt8]? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: image.width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let data = context.data else { return nil }
+        return Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self),
+                                         count: image.width * image.height * 4))
     }
 
     @Test
