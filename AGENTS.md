@@ -869,6 +869,9 @@ These are here to prevent parallel implementations and subtle regressions:
   playhead's hand over the grabber and line, ahead of everything beneath;
   the line moves on Core Animation, so it has no SwiftUI pointer style. The
   loop edges' resize handles set their own (`.pointerStyle(.columnResize)`).
+  A playhead drag, or a loop edge drag released outside the lanes, ends by
+  running the cursor manager at the release point, so the cursor matches
+  what is under the pointer without waiting for it to move.
   The whole strip, all but the offset field, is the drag source for
   reordering and dragging out to Finder; a click there selects the lane.
   `LaneContextMenu` takes right-clicks and Control-clicks anywhere on the lane.
