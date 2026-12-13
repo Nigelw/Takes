@@ -23,7 +23,7 @@
 #   scripts/build-release.sh --publish                # also create release + push appcast
 #   scripts/build-release.sh --beta-notes notes.md    # prepare a beta DMG and appcast
 #
-# Release notes are extracted from CHANGELOG.md for the current MARKETING_VERSION
+# Regular release notes are extracted from CHANGELOG.md for the current MARKETING_VERSION
 # and used for both the Sparkle appcast and GitHub release body.
 # --no-commit          With --publish, create the release and stage
 #                      appcast.xml + changelog.html but do NOT commit/push them.
@@ -251,11 +251,16 @@ fi
 echo "  wrote $APPCAST"
 
 if [[ -n "$BETA_NOTES" ]]; then
-  python3 - "$APPCAST" "$BUILD_NUMBER" "$MARKETING_VERSION" "$GITHUB_DOWNLOAD_BASE/$TAG/$APP_NAME.dmg" <<'PY'
+  step "Checking beta feed and generating candidate changelog"
+  python3 - "$APPCAST" "$BUILD_NUMBER" "$MARKETING_VERSION" "$GITHUB_DOWNLOAD_BASE/$TAG/$APP_NAME.dmg" \
+    "$CHANGELOG" "$RELEASE_NOTES" "$BUILD_DIR/CHANGELOG.md" <<'PY'
+import re
+from email.utils import parsedate_to_datetime
+from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-path, build, version, url = sys.argv[1:]
+path, build, version, url = sys.argv[1:5]
 ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
 item = ET.parse(path).find(f"./channel/item[sparkle:version='{build}']", ns)
 if (item is None
@@ -266,10 +271,24 @@ if (item is None
 enclosure = item.find("enclosure")
 if enclosure is None or enclosure.get("url") != url or not enclosure.get(f'{{{ns["sparkle"]}}}edSignature'):
     sys.exit("The appcast is missing the signed beta enclosure.")
+
+source, notes, candidate = map(Path, sys.argv[5:])
+history = source.read_text(encoding="utf-8")
+if re.search(rf"^## {re.escape(version)}(?: |$)", history, re.MULTILINE):
+    sys.exit(f"{version} is already in the changelog")
+title, separator, releases = history.partition("\n")
+if title != "# Changelog" or not separator:
+    sys.exit("Expected # Changelog at the start of the changelog")
+date = parsedate_to_datetime(item.findtext("pubDate")).date()
+body = re.sub(r"^## ", "### ", notes.read_text(encoding="utf-8").strip(), flags=re.MULTILINE)
+if not body:
+    sys.exit("Empty beta release notes")
+candidate.write_text(f"{title}\n\n## {version} ({date})\n\n{body}\n\n{releases.lstrip()}", encoding="utf-8")
 PY
+  python3 scripts/generate-changelog.py "$BUILD_DIR/CHANGELOG.md" "$BUILD_DIR/changelog.html"
 
   step "Done (local beta build)"
-  printf '  %s\n' "$APP" "$DMG" "$APPCAST" "$RELEASE_NOTES"
+  printf '  %s\n' "$APP" "$DMG" "$APPCAST" "$RELEASE_NOTES" "$BUILD_DIR/CHANGELOG.md" "$BUILD_DIR/changelog.html"
   exit 0
 fi
 

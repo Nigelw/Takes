@@ -82,7 +82,8 @@ def md_to_html(md):
                     break
                 bullet_lines.append((m.group(1), m.group(2)))
                 j += 1
-            list_html, _ = render_list(bullet_lines, 0, 0)
+            base_indent = min(len(prefix) for prefix, _ in bullet_lines)
+            list_html, _ = render_list(bullet_lines, 0, base_indent)
             out.append(list_html)
             i = j
             continue
