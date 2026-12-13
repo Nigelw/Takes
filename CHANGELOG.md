@@ -42,69 +42,37 @@
 
 ### New
 
-- Overhauled the app to add playlists, track versions, and culling.
-  - The old version was great for comparing multiple versions of a single track. Now you can use it to compare multiple versions of entire albums.
-  - The playlist also makes it a handy little audio player in its own right.
-- Major redesign. Collapsed the UI into a compact window with prominent artwork display.
-  - Toggle the artwork, playback controls, and playlist to make the player more compact as needed.
-- Added a playlist with versions.
-  - Any track in the playlist can have multiple versions.
-  - Takes auto-groups likely versions of the same track by default, and you can group, ungroup, and reorder them yourself.
-- Added support for culling tracks.
-  - Mark items as rejected, which skips them during playback and comparison.
-  - Still to come are features to build on top of this: adding non-rejected tracks to an iTunes playlist, copying them, deleting rejected tracks.
-
-### What Needs Testing
-    - Should culling consist only of marking tracks as rejected, or do we need the ability to pick as well? What would you do with picked tracks vs. standard tracks that haven't been rejected?
-
-### Changes Since 3.0b2
 - Hold Shift while dropping audio files onto Takes to open them together in a new comparison, even when automatic grouping is off.
-- Automatic grouping matches track titles across live takes, edits, and other versions, even when artist tags or track lengths differ.
-- Nudging the offset in Compare applies it when you press Return or leave the field, instead of on every nudge. Press Esc to discard the edit.
-- Rebuilt the app icon in vector form, and gave beta builds a distinct icon.
-- Lots of little behavior and edge case refinements.
 
-### Changes Since 3.0b1
-- Waveforms reappear faster when you reopen a comparison during the same app session.
-- The Compare button and now-playing speaker are easier to see when the row is highlighted
-- File drops highlight the artwork and playback controls along with the playlist area.
-- Use Reset Offset or Reset All Offsets in the Playback menu to clear timing adjustments in Compare.
-- Press Esc in Compare to clear the selected loop instead of navigate back to the playlist.
-- Switch Track and Switch & Repeat now skip versions whose files are missing.
-- Playlist commands no longer act on hidden playlist rows while Compare is open. ⌘R applies to the active version in Compare.
-- Navigating back to Playlist mode while tempo alignment is in progress cancels the alignment processing.
-- Artwork stays steady while you show or hide the Player or Playlist.
+### Improved
+
+- Automatic grouping now matches live takes, edits, and other versions by track title, even when artist tags or track lengths differ.
+- In Compare, offset changes take effect when you press Return or leave the field. Press Esc to discard the edit.
+- Rebuilt the app icon as a vector graphic and gave beta builds a distinct icon.
+
+### Fixed
+
+- Removing a version in Compare preserves the remaining versions’ adjustments.
 
 ## 3.0b2 (2026-11-25)
 
 ### New
 
-- Overhauled the app to add playlists, track versions, and culling.
-  - The old version was great for comparing multiple versions of a single track. Now you can use it to compare multiple versions of entire albums.
-  - The playlist also makes it a handy little audio player in its own right.
-- Major redesign. Collapsed the UI into a compact window with prominent artwork display.
-  - Toggle the artwork, playback controls, and playlist to make the player more compact as needed.
-- Added a playlist with versions.
-  - Any track in the playlist can have multiple versions.
-  - Takes auto-groups likely versions of the same track by default, and you can group, ungroup, and reorder them yourself.
-- Added support for culling tracks.
-  - Mark items as rejected, which skips them during playback and comparison.
-  - Still to come are features to build on top of this: adding non-rejected tracks to an iTunes playlist, copying them, deleting rejected tracks.
-
-### What Needs Testing
-  - The auto-grouping logic. Probably needs to be less strict, and maybe only look at track names.
-  - Should culling consist only of marking tracks as rejected, or do we need the ability to pick as well? What would you do with picked tracks vs. standard tracks that haven't been rejected?
-
-### Changes Since 3.0b1
-- Waveforms reappear faster when you reopen a comparison during the same app session.
-- The Compare button and now-playing speaker are easier to see when the row is highlighted
-- File drops highlight the artwork and playback controls along with the playlist area.
 - Use Reset Offset or Reset All Offsets in the Playback menu to clear timing adjustments in Compare.
-- Press Esc in Compare to clear the selected loop instead of navigate back to the playlist.
-- Switch Track and Switch & Repeat now skip versions whose files are missing.
-- Playlist commands no longer act on hidden playlist rows while Compare is open. ⌘R applies to the active version in Compare.
-- Navigating back to Playlist mode while tempo alignment is in progress cancels the alignment processing.
-- Artwork stays steady while you show or hide the Player or Playlist.
+
+### Improved
+
+- Waveforms load faster when you reopen a comparison during the same session.
+- The Compare button and speaker icon are easier to see on highlighted playlist rows.
+- Dragging files over Takes highlights the artwork and playback controls as well as the playlist.
+- In Compare, Esc clears the selected loop and keeps you in Compare.
+- Returning to the playlist cancels any tempo alignment in progress.
+
+### Fixed
+
+- Switch Track and Switch & Repeat skip versions with missing files.
+- Playlist commands no longer affect hidden rows in Compare. ⌘R acts on the active version.
+- Artwork stays the same size when you show or hide the Player or Playlist.
 
 ## 3.0b1 (2026-11-25)
 
