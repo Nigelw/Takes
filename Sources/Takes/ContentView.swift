@@ -2515,12 +2515,7 @@ struct ContentView: View {
     enum TimelineCursorShape {
         case standard
         case playheadGrab
-        case loopResize
     }
-
-    /// Pointer distance (points) from a loop edge within which the resize
-    /// cursor shows; matches the resize handles' hit strip half-width.
-    private static let loopResizeCursorRange: CGFloat = 6
 
     /// Decide which timeline cursor applies at the pointer and apply it on
     /// transitions only. Runs on every mouse-move; the math is a handful of
@@ -2567,26 +2562,16 @@ struct ContentView: View {
         }
 
         // The lanes: the playhead line, which draws over everything there
-        // and takes its own clicks (`TimelinePlayheadHitPolicy`), then the
-        // loop resize handles at the loop edges. Both draw over the lane
-        // strips and take their clicks there, so they come first.
+        // and takes its own clicks (`TimelinePlayheadHitPolicy`), so it wins
+        // over the loop edges' resize handles (whose pointer style is their
+        // own) and the lane strips.
         if y > seatBottom, abs(columnX - playheadX) <= Self.lanePlayheadHitWidth / 2 {
             setTimelineCursor(.playheadGrab)
             return
         }
 
-        if y > seatBottom, let loop = displayedLoopRegion {
-            let startX = xPosition(for: loop.start, width: geometry.waveformWidth)
-            let endX = xPosition(for: loop.end, width: geometry.waveformWidth)
-            if abs(columnX - startX) <= Self.loopResizeCursorRange
-                || abs(columnX - endX) <= Self.loopResizeCursorRange {
-                setTimelineCursor(.loopResize)
-                return
-            }
-        }
-
-        // Elsewhere a lane strip's badge/title/format and offset field keep
-        // their own cursor.
+        // Elsewhere the loop edges, a lane strip's badge/title/format and
+        // offset field keep their own cursor.
         setTimelineCursor(.standard)
     }
 
@@ -2601,8 +2586,6 @@ struct ContentView: View {
             NSCursor.arrow.set()
         case .playheadGrab:
             reassertTimelineCursor(NSCursor.openHand, shape: shape)
-        case .loopResize:
-            reassertTimelineCursor(NSCursor.columnResize, shape: shape)
         }
     }
 
@@ -4394,13 +4377,11 @@ private struct LoopOverlayContentView: View {
 
     private func resizeHandle(atX x: CGFloat, isStart: Bool) -> some View {
         let hitWidth: CGFloat = 12
-        // Cursor feedback (columnResize) is handled by the mouse-monitor
-        // cursor manager — SwiftUI hover doesn't fire reliably underneath the
-        // NSView-based timeline scroll overlay.
         return Rectangle()
             .fill(Color.white.opacity(0.001))
             .frame(width: hitWidth, height: height)
             .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
             .offset(x: x - hitWidth / 2)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(ContentView.loopColumnSpace))
