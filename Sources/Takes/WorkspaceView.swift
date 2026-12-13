@@ -52,7 +52,12 @@ struct WorkspaceView: View {
     private var controller: PlaybackController { coordinator.controller }
     private var isComparison: Bool { coordinator.mode.itemID != nil }
     private var visibility: WorkspaceVisibility { settings.windowVisibility }
-    private var showsTitlebarControls: Bool { !visibility.showsArtwork || artworkIsHovered }
+    /// The window buttons and toggles show without the cover, and over it
+    /// while hovered. They stay up while the cover slides in, since the
+    /// cover's hover sensor can't see the pointer until the cover reaches it.
+    private var showsTitlebarControls: Bool {
+        !visibility.showsArtwork || artworkIsHovered || artworkResize?.showsArtwork == true
+    }
     private var showsVisibilityToggles: Bool { showsTitlebarControls || (!visibility.showsPlayer && !visibility.showsPlaylist) }
     private var heightBelowArtwork: CGFloat {
         TakesWindowPolicy.heightBelowArtwork(for: visibility, isComparison: isComparison)

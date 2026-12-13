@@ -3948,6 +3948,18 @@ struct HoverSensor: NSViewRepresentable {
                 options: [.mouseEnteredAndExited, trackingActivity, .inVisibleRect],
                 owner: self
             ))
+            // AppKit calls this mid-layout; report after it, outside any
+            // SwiftUI update.
+            DispatchQueue.main.async { [weak self] in self?.syncWithPointer() }
+        }
+
+        /// A tracking area added with the pointer already inside reports no
+        /// entry, so match the pointer whenever the area changes: a view that
+        /// grows or moves under a still pointer reports it.
+        private func syncWithPointer() {
+            guard let window, trackingActivity != .activeInKeyWindow || window.isKeyWindow else { return }
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            setInside(visibleRect.contains(point))
         }
 
         override func mouseEntered(with event: NSEvent) { setInside(true) }
