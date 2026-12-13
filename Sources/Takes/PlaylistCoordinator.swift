@@ -54,10 +54,6 @@ struct PlaylistTraversal {
         } else if Set(cycle) != valid || cycle.count != itemIDs.count {
             cycle = makeCycle()
             anchorCycle(at: currentID)
-        } else if let currentID {
-            anchorCycle(at: currentID)
-        } else {
-            cycleIndex = -1
         }
     }
 
@@ -80,7 +76,8 @@ struct PlaylistTraversal {
     func hasNext(from currentID: ID?) -> Bool {
         guard !itemIDs.isEmpty else { return false }
         guard let currentID else { return true }
-        if history.indices.contains(historyIndex),
+        if shuffleEnabled,
+           history.indices.contains(historyIndex),
            history[historyIndex] == currentID,
            historyIndex + 1 < history.count {
             return true
@@ -93,7 +90,8 @@ struct PlaylistTraversal {
     }
 
     func hasPrevious(from currentID: ID?) -> Bool {
-        guard history.indices.contains(historyIndex),
+        guard shuffleEnabled,
+              history.indices.contains(historyIndex),
               history[historyIndex] == currentID else {
             return false
         }
@@ -128,10 +126,10 @@ struct PlaylistTraversal {
             return currentID
         }
 
-        // If Previous moved the history cursor backwards, Next first walks
-        // forward through that already-heard history instead of inventing a
-        // second path through the same cycle.
-        if let currentID,
+        // In Shuffle, Next retraces the listening history after Previous
+        // moves back through it.
+        if shuffleEnabled,
+           let currentID,
            history.indices.contains(historyIndex),
            history[historyIndex] == currentID,
            historyIndex + 1 < history.count {
@@ -166,15 +164,9 @@ struct PlaylistTraversal {
         return first
     }
 
-    /// Previous follows listening history. At the beginning of history it
-    /// returns nil instead of guessing an item the user has not heard.
+    /// In Shuffle, Previous follows listening history.
     mutating func previous(from currentID: ID?) -> ID? {
-        guard !itemIDs.isEmpty else { return nil }
-        guard history.indices.contains(historyIndex),
-              history[historyIndex] == currentID,
-              historyIndex > 0 else {
-            return nil
-        }
+        guard hasPrevious(from: currentID) else { return nil }
         historyIndex -= 1
         let result = history[historyIndex]
         cycleIndex = cycle.firstIndex(of: result) ?? cycleIndex
@@ -808,9 +800,9 @@ final class PlaylistCoordinator {
         }
         // Previous Track (playlist), as standard media players do: past the
         // first few seconds it restarts the current track; otherwise it goes
-        // back through listening history, then to the track above in list
-        // order (wrapping to the last with Repeat All). At the start, it
-        // restarts the current track.
+        // to the track above in list order (wrapping with Repeat All) or
+        // back through listening history in Shuffle. With no previous
+        // track, it restarts the current track.
         let current = currentItemID ?? workspace.listeningState?.itemID
         if let current, runtimeContext?.itemID == current, controller.session.isPlayable,
            playlistTrackPosition > Self.previousTrackRestartThreshold
@@ -1744,6 +1736,10 @@ final class PlaylistCoordinator {
             switch await activatePlaylist(itemID: itemID, versionID: versionID, snapshot: snapshot, advance: advance) {
             case .activated:
                 path.discardSkippedHistory(attempted.subtracting([itemID]))
+                // Audio preparation can suspend while the playlist changes.
+                path.updateItemIDs(traversal.itemIDs)
+                path.setShuffleEnabled(traversal.shuffleEnabled)
+                path.setRepeatMode(traversal.repeatMode)
                 traversal = path
                 return
             case .unavailable:

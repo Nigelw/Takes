@@ -582,8 +582,10 @@ These are here to prevent parallel implementations and subtle regressions:
 - Transport shortcuts differ by mode. Playlist: Space play/pause; ⌘← / ⌘→
   Previous / Next Track, which behave like a media player
   (`PlaylistCoordinator.previous`/`next`): Previous restarts the track past
-  `previousTrackRestartThreshold` (3 s), else walks back through listening
-  history, then list order (wrapping with Repeat All), else restarts; Next
+  `previousTrackRestartThreshold` (3 s), or when there is no previous track.
+  Next and Previous follow the current list order with Shuffle off. In
+  Shuffle, Previous walks back through listening history and Next retraces
+  it before continuing the shuffle cycle. Next
   wraps with Repeat All, and past the last track returns to the first
   track that is neither rejected nor unavailable, paused (or does nothing
   if there is none). Sequential navigation (Previous through history and
