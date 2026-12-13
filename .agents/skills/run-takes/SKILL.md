@@ -39,7 +39,7 @@ Build time: ~30 s cold, seconds incremental. Look for `** BUILD SUCCEEDED **` at
 
 ## Run (agent path)
 
-Use `build-debug.sh` to kill any existing instance, build, and launch:
+Use `build-debug.sh` to build, quit any running instance, and launch:
 
 ```bash
 bash scripts/build-debug.sh
@@ -82,7 +82,7 @@ pkill -x Takes
 
 ## Run (hand-off to user)
 
-Build and launch, then stop and let the user drive it. `build-debug.sh` kills any existing instance, builds, and launches:
+Build and launch, then stop and let the user drive it. `build-debug.sh` builds, quits any running instance, and launches:
 
 ```bash
 bash scripts/build-debug.sh
@@ -126,6 +126,7 @@ Use only the checks relevant to the change unless the user asks for a full manua
 
 ## Gotchas
 
+- **A failed build launches nothing.** `build-debug.sh` writes xcodebuild's output to `.derived-data/build-debug.log`. On success it prints `Build succeeded (N warnings; …)`. On failure it prints the `error:` lines (compiler errors included, with their file paths) and `** BUILD FAILED **`, exits with xcodebuild's non-zero status, and leaves any running Takes alone. Never report the app as ready unless the script printed `Takes is running` and exited 0; read the log for full context.
 - **`open` returns immediately** — the process takes ~1 second to appear. `build-debug.sh` polls `pgrep -x Takes` to wait. Don't screenshot immediately after calling `open`; wait for the script to confirm the PID.
 
 ## Troubleshooting
