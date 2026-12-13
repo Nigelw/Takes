@@ -1468,6 +1468,10 @@ struct TrackDropHighlightTests {
         let host = PlaylistReturnTestHost(frame: fixture.scroll.frame)
         host.addSubview(fixture.scroll)
         window.contentView = host
+        // The window stays on screen while the test waits for the return
+        // animation, and the main actor serves real events meanwhile: a
+        // click in the table's empty area would deselect the row.
+        window.ignoresMouseEvents = true
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         window.display()
@@ -1503,7 +1507,9 @@ struct TrackDropHighlightTests {
         if !reduceMotion {
             window.displayIfNeeded()
             let clock = ContinuousClock()
-            let deadline = clock.now + .seconds(5)
+            // The 0.3 s return can take several seconds while the rest of
+            // the suite shares the main actor.
+            let deadline = clock.now + .seconds(20)
             while previewRemoval == nil && clock.now < deadline {
                 // The simulated drag has no AppKit event to commit each animation.
                 CATransaction.flush()
