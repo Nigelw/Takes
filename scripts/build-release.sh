@@ -78,6 +78,7 @@ else
   [[ -f "$CHANGELOG" ]] || die "changelog not found: $CHANGELOG"
 fi
 command -v create-dmg >/dev/null || die "create-dmg not found (brew install create-dmg)"
+[[ -s "Assets/DMG/background.tiff" ]] || die "DMG background missing (run scripts/make-dmg-background.sh)"
 grep -q "$TEAM_ID" <<<"$(security find-identity -v -p codesigning)" || die "Developer ID identity not in keychain"
 xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null \
   || die "notarization preflight failed for '$NOTARY_PROFILE'"
@@ -190,11 +191,14 @@ xcrun stapler validate "$APP"
 step "Building DMG"
 rm -f "$DMG"
 DMG_SOURCE="$APP"
+# Background art and icon positions must stay in step: see Assets/DMG/background.html.
 DMG_ARGS=(
-  --volname "$APP_NAME"
+  --volname "Install $APP_NAME"
+  --background "Assets/DMG/background.tiff"
   --window-pos 200 120
-  --window-size 600 400
+  --window-size 600 428  # Finder's bounds include the 28 pt title bar; content is 600×400
   --icon-size 100
+  --text-size 13
   --icon "$APP_NAME.app" 150 190
   --hide-extension "$APP_NAME.app"
   --app-drop-link 450 190

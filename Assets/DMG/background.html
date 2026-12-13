@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  Source for the Takes disk image background. Render with
+  scripts/make-dmg-background.sh, which writes background.tiff next to this
+  file (600×400 plus a 1200×800 @2x representation).
+
+  Finder draws the icons and their labels on top of this image. The layout
+  matches the create-dmg arguments in scripts/build-release.sh: 600×400 of
+  window content, 100 px icons at 13 pt text, Takes centered at (150, 190) and the
+  Applications link at (450, 190). The pills sit behind Finder's labels so the
+  dark text stays readable. Move them together with the icon positions.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Takes disk image background</title>
+<style>
+  html, body { margin: 0; width: 600px; height: 400px; overflow: hidden; }
+  body {
+    position: relative;
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    background: linear-gradient(180deg, #1b1430 0%, #22183d 60%, #1a1230 100%);
+  }
+  .glow {
+    position: absolute; left: 35px; top: 75px; width: 230px; height: 230px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(155,112,255,0.72), rgba(120,80,240,0.26) 55%, transparent);
+  }
+  .arrow { position: absolute; left: 200px; top: 150px; }
+  .label {
+    position: absolute; top: 246px; width: 150px;
+    display: flex; justify-content: center;
+  }
+  /* Fixed widths leave room for "Takes.app" when Finder shows extensions. */
+  .pill {
+    height: 22px; border-radius: 999px; background: #eee7ff;
+  }
+  .hint {
+    position: absolute; left: 0; right: 0; top: 318px;
+    display: flex; justify-content: center; align-items: center; gap: 8px;
+    font-size: 12px; color: #c9c5d8;
+  }
+  .key {
+    padding: 3px 9px; border-radius: 6px;
+    background: linear-gradient(180deg, #312b48 0%, #211d31 100%);
+    border: 1px solid rgba(201,192,255,0.22);
+    border-bottom-color: rgba(10,8,18,0.85);
+    font-weight: 600; color: #d8d0ff;
+  }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+
+  <svg class="arrow" width="200" height="80" viewBox="0 0 200 80" aria-hidden="true">
+    <g stroke="#ffffff" stroke-width="3.5" stroke-linecap="round">
+      <line x1="14" y1="40" x2="14" y2="40"/>
+      <line x1="22" y1="40" x2="22" y2="40"/>
+      <line x1="30" y1="40" x2="30" y2="40"/>
+      <line x1="38" y1="40" x2="38" y2="40"/>
+      <line x1="46" y1="40" x2="46" y2="40"/>
+      <line x1="54" y1="33.9" x2="54" y2="46.1"/>
+      <line x1="62" y1="24.6" x2="62" y2="55.4"/>
+      <line x1="70" y1="26.7" x2="70" y2="53.3"/>
+      <line x1="78" y1="15.6" x2="78" y2="64.4"/>
+      <line x1="86" y1="25.2" x2="86" y2="54.8"/>
+      <line x1="94" y1="16.3" x2="94" y2="63.7"/>
+      <line x1="102" y1="22.4" x2="102" y2="57.6"/>
+      <line x1="110" y1="27.8" x2="110" y2="52.2"/>
+      <line x1="118" y1="24.6" x2="118" y2="55.4"/>
+      <line x1="126" y1="35" x2="126" y2="45"/>
+      <line x1="134" y1="40" x2="134" y2="40"/>
+      <line x1="142" y1="40" x2="142" y2="40"/>
+      <line x1="150" y1="40" x2="150" y2="40"/>
+      <line x1="158" y1="40" x2="158" y2="40"/>
+      <line x1="166" y1="40" x2="166" y2="40"/>
+    </g>
+    <path d="M176 31 L185 40 L176 49" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+
+  <!-- Pills behind Finder's labels. -->
+  <div class="label" style="left: 75px"><div class="pill" style="width: 96px"></div></div>
+  <div class="label" style="left: 375px"><div class="pill" style="width: 120px"></div></div>
+
+  <div class="hint">
+    Drag <span class="key">Takes</span> onto <span class="key">Applications</span> to install
+  </div>
+</body>
+</html>
