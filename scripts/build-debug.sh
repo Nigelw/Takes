@@ -25,7 +25,7 @@ for f in "$@"; do
     echo "ERROR: $f is not a file." >&2
     exit 1
   fi
-  files+=("$(cd "$(dirname "$f")" && pwd)/$(basename "$f")")
+  files+=("$(cd "$(dirname "$f")" && pwd -P)/$(basename "$f")")
 done
 
 if [[ $build -eq 1 ]]; then
@@ -61,7 +61,10 @@ fi
 
 # Only this build's process counts. An installed copy (/Applications/Takes.app)
 # has the same name and bundle ID, so match the executable's full path.
-EXE="$(cd "$APP/Contents/MacOS" && pwd)/Takes"
+# Resolve symlinks (pwd -P), so the path matches the one the process runs
+# from, and launch from that same path.
+APP_PATH="$(cd "$APP" && pwd -P)"
+EXE="$APP_PATH/Contents/MacOS/Takes"
 
 debug_pids() {
   ps -axo pid=,command= | awk -v exe="$EXE" '
@@ -86,10 +89,9 @@ echo "Launching $APP..."
 # through a later open -a, which Launch Services could route to either.
 if [[ ${#files[@]} -gt 0 ]]; then
   echo "Opening ${#files[@]} file(s) in it."
-  # open -a needs an absolute path to the app.
-  open -n -a "$(cd "$APP" && pwd)" "${files[@]}"
+  open -n -a "$APP_PATH" "${files[@]}"
 else
-  open -n "$APP"
+  open -n "$APP_PATH"
 fi
 
 # Wait until the process appears (up to 10 s)
