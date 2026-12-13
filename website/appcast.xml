@@ -3,6 +3,29 @@
     <channel>
         <title>Takes</title>
         <item>
+            <title>3.0.0b5</title>
+            <pubDate>Sun, 13 Dec 2026 10:30:14 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>19</sparkle:version>
+            <sparkle:shortVersionString>3.0.0b5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[### Improved
+
+- Tidied up the "Updates" settings
+- Increased artwork resolution.
+- Takes now requires macOS 15 or later due to under-the-hood modernizations.
+
+### Fixed
+
+- Next and Previous behave properly after reordering the playlist.
+- Takes cleans up the streaming download cache on launch and quit.
+- The playlist keeps its scroll position when you switch between Playlist and Compare.
+- Improved mouse pointer behavior when dragging and releasing playhead and loop edges.
+- Double-clicking outside the title bar no longer triggers the system-defined title bar action (minimize/zoom/etc).
+]]></description>
+            <enclosure url="https://github.com/Nigelw/Takes/releases/download/v3.0.0b5/Takes.dmg" length="20855559" type="application/octet-stream" sparkle:edSignature="NkhQeFE1Sxqc1JVj9irZy25t/G+Jv+AgoKS1TyAQQlCU5WbHz0O/6s/f2SDeW2OoyLDNjD8mdGnDX0F6n8+oAQ=="/>
+        </item>
+        <item>
             <title>3.0b4</title>
             <pubDate>Sat, 12 Dec 2026 17:10:09 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
