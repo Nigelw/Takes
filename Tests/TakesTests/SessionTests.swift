@@ -1199,34 +1199,6 @@ struct SessionTests {
     }
 
     @Test
-    @MainActor
-    func cancellingStreamingTrackDuringMetadataAddsNoTrackOrFailureStatus() async throws {
-        let statusRecorder = StreamingStatusRecorder()
-        let controller = PlaybackController(
-            streamingTrackResolver: DelayedStreamingTrackResolver(delay: .seconds(10)),
-            ytdlpManager: StubYTDLPManager(url: URL(fileURLWithPath: "/usr/local/bin/yt-dlp"))
-        )
-
-        let task = Task {
-            await controller.loadStreamingTrack(
-                from: "https://open.spotify.com/track/example",
-                statusHandler: { status in
-                    await statusRecorder.record(status)
-                }
-            )
-        }
-
-        try await Task.sleep(for: .milliseconds(50))
-        task.cancel()
-        let didLoad = await task.value
-        let statuses = await statusRecorder.statuses()
-
-        #expect(!didLoad)
-        #expect(controller.displayedTrackRowCount == 0)
-        #expect(!statuses.contains { $0.isFailed })
-    }
-
-    @Test
     func infoPlistDeclaresAudioAndFolderDocumentSupportForAppIconDrops() throws {
         let plistURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -4177,44 +4149,6 @@ private final class StubYTDLPUpdater: YTDLPUpdating, @unchecked Sendable {
             status = updatedStatus
         }
         return status?.executableURL ?? URL(fileURLWithPath: "/tmp/yt-dlp_macos")
-    }
-}
-
-private struct StubYTDLPManager: YTDLPManaging {
-    let url: URL
-
-    func executableURL() async throws -> URL {
-        url
-    }
-}
-
-private struct DelayedStreamingTrackResolver: StreamingTrackResolving {
-    let delay: Duration
-
-    func resolveYouTubeMatch(
-        for sourceURL: URL,
-        using downloaderURL: URL,
-        statusHandler: @escaping @Sendable (StreamingURLPromptStatus) async -> Void
-    ) async throws -> StreamingYouTubeMatch {
-        try await Task.sleep(for: delay)
-        return StreamingYouTubeMatch(
-            url: URL(string: "https://www.youtube.com/watch?v=XPL_qGqSJxA")!,
-            title: "Example",
-            confidence: 1,
-            downloadFilenameBase: "Example"
-        )
-    }
-}
-
-private actor StreamingStatusRecorder {
-    private var recordedStatuses: [StreamingURLPromptStatus] = []
-
-    func record(_ status: StreamingURLPromptStatus) {
-        recordedStatuses.append(status)
-    }
-
-    func statuses() -> [StreamingURLPromptStatus] {
-        recordedStatuses
     }
 }
 

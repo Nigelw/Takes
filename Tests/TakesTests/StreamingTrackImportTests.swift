@@ -168,53 +168,42 @@ struct StreamingTrackImportTests {
     }
 
     @Test
-    func prepareCreatesLaunchDirectoryAndRemovesStaleLaunchDirectories() throws {
+    func cancellingPlaylistDownloadDuringMetadataStopsBeforeDownloadWithoutFailure() async throws {
         let root = try Self.makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-
-        let stale = root.appendingPathComponent("launch-stale", isDirectory: true)
-        let keep = root.appendingPathComponent("not-a-launch", isDirectory: true)
-        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
-
-        let cache = StreamingDownloadCache(
-            rootURL: root,
-            launchID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let importer = PlaylistStreamingImporter(
+            directoryURL: root, resolver: WaitingResolver(), manager: StubYTDLPManager()
         )
-        try cache.prepare()
-
-        #expect(FileManager.default.fileExists(atPath: cache.launchDirectoryURL.path))
-        #expect(!FileManager.default.fileExists(atPath: stale.path))
-        #expect(FileManager.default.fileExists(atPath: keep.path))
-    }
-
-    @Test
-    func createsLoadDirectoriesAndDeletesOwnedItemsOnly() throws {
-        let root = try Self.makeTemporaryDirectory()
-        let outside = try Self.makeTemporaryDirectory()
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            try? FileManager.default.removeItem(at: outside)
+        let statuses = Mutex<[StreamingURLPromptStatus]>([])
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            defer { signal.finish() }
+            return try await importer.download(from: "https://open.spotify.com/track/example") { status in
+                statuses.withLock { $0.append(status) }
+                if case .readingMetadata = status { signal.yield() }
+            }
         }
 
-        let cache = StreamingDownloadCache(
-            rootURL: root,
-            launchID: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        )
-        try cache.prepare()
+        for await _ in started { break }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(statuses.withLock { $0 } == [.preparingDownloader, .readingMetadata("Spotify")])
+        #expect(!FileManager.default.fileExists(atPath: importer.destination.path))
+    }
 
-        let loadDirectory = try cache.createLoadDirectory(
-            id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!
-        )
-        let downloadedFile = loadDirectory.appendingPathComponent("Carly Rae Jepsen – Cut To The Feeling.m4a")
-        FileManager.default.createFile(atPath: downloadedFile.path, contents: Data("audio".utf8))
+    private struct StubYTDLPManager: YTDLPManaging {
+        func executableURL() async throws -> URL { URL(fileURLWithPath: "/unused/yt-dlp") }
+    }
 
-        try cache.deleteOwnedItem(at: downloadedFile)
-
-        #expect(!FileManager.default.fileExists(atPath: downloadedFile.path))
-
-        #expect(throws: StreamingTrackImportError.itemOutsideCache(outside)) {
-            try cache.deleteOwnedItem(at: outside)
+    private struct WaitingResolver: StreamingTrackResolving {
+        func resolveYouTubeMatch(
+            for sourceURL: URL,
+            using downloaderURL: URL,
+            statusHandler: @escaping @Sendable (StreamingURLPromptStatus) async -> Void
+        ) async throws -> StreamingYouTubeMatch {
+            await statusHandler(.readingMetadata("Spotify"))
+            try await Task.sleep(for: .seconds(10))
+            throw StreamingTrackImportError.missingTrackMetadata
         }
     }
 
@@ -254,6 +243,21 @@ struct StreamingTrackImportTests {
 
         #expect(abs((progress ?? 0) - 0.427) < 0.000_1)
         #expect(YTDLPDownloader.downloadProgressFraction(from: "[ExtractAudio] Destination: track.m4a") == nil)
+    }
+
+    @Test
+    @MainActor
+    func managedToolsAndDownloadsShareTheWorkspaceRoot() {
+        let root = PlaylistWorkspaceStore().directoryURL
+        #expect(YTDLPManager().rootURL == root.appendingPathComponent("Tools/yt-dlp", isDirectory: true))
+        #expect(PlaylistStreamingImporter().directoryURL == root.appendingPathComponent("Downloads", isDirectory: true))
+        #if DEBUG
+        #expect(TakesStorage.rootURL(environment: [:]).lastPathComponent == "Takes Internal")
+        let override = ["TAKES_PLAYLIST_WORKSPACE_DIRECTORY": "/private/tmp/takes-custom"]
+        #expect(TakesStorage.rootURL(environment: override).path == "/private/tmp/takes-custom")
+        #else
+        #expect(root.lastPathComponent == "Takes")
+        #endif
     }
 
     @Test

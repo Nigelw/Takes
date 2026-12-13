@@ -801,7 +801,7 @@ struct TakesApp: App {
                 .onAppear {
                     controller.settings = settings
                     remotePlaybackCommands.connect(to: coordinator)
-                    appDelegate.flushWorkspaceBeforeTermination = { await persistence.flush() }
+                    appDelegate.flushWorkspaceBeforeTermination = { await persistence.flushForTermination() }
                 }
         }
         .defaultSize(TakesWindowPolicy.defaultSize(for: settings.windowVisibility))

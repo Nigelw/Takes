@@ -37,8 +37,8 @@ Runtime preparation accepts stable `SessionTrack` IDs and a comparison session
 configuration. Prepare only one selected version in playlist mode, with zero
 gain and offset and no comparison loop/blind state. Prepare only the current
 item in comparison. Waveform decoding begins only for comparison versions.
-Do not use `clearTracks()` as a navigation API: it currently deletes downloaded
-files. Add a runtime-only replacement boundary when integrating the controller.
+Navigate through `replaceRuntimeSession(_:context:)`. The workspace owns
+downloaded files independently of the playback runtime.
 
 Before navigation or organization, capture current file time and copy comparison
 edits back by version ID. Never copy blind-shuffled runtime order into persisted
@@ -80,6 +80,17 @@ The implementation serializes writes, writes atomically, and retains a validated
 last-known-good snapshot. Validate IDs, ownership, selected references, limits,
 and finite timing/adjustment values before accepting a snapshot. Resolve file
 bookmarks with a stored path fallback; unavailable files remain in the model.
-Finish restoration before draining queued Finder/open events. Downloads live in
-workspace-owned Application Support storage; cleanup considers workspace and
-Undo history references and never removes original files.
+Finish restoration before draining queued Finder/open events. Workspace snapshots,
+`Tools/yt-dlp` and `Downloads` share one Application Support root (`Takes` in
+Release and `Takes Internal` in Debug). The Debug override
+`TAKES_PLAYLIST_WORKSPACE_DIRECTORY` applies to all three. Each streaming import
+gets its own UUID directory under `Downloads`.
+Discard uncommitted downloads on cancellation or import failure. Keep committed
+downloads through edits and autosaves so Undo and Redo can still use them.
+
+On normal quit, cancel pending imports and sweep unreferenced download
+directories only after both snapshots save successfully. On startup, protect
+references in both snapshots because an interrupted save can leave the fallback
+ahead of the primary. Skip cleanup during unresolved recovery. Protect active
+downloads, bookmarked files and references whose ownership changed via Locate.
+Never follow symlinks to delete files outside the download directory.

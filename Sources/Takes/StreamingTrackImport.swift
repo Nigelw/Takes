@@ -9,12 +9,10 @@ enum StreamingTrackImportError: Error, Equatable, LocalizedError {
     case invalidMetadataEndpoint
     case missingTrackMetadata
     case noYouTubeMatch(query: String)
-    case itemOutsideCache(URL)
     case downloaderUnavailable
     case downloaderFailed(status: Int32, message: String)
     case noCompatibleAudioStream
     case downloadedFileMissing(URL)
-    case openImportFailed
 
     var errorDescription: String? {
         switch self {
@@ -26,8 +24,6 @@ enum StreamingTrackImportError: Error, Equatable, LocalizedError {
             return "Could not read the track title and artist from that URL."
         case .noYouTubeMatch:
             return "Could not find a matching YouTube result."
-        case .itemOutsideCache:
-            return "The requested file is outside the streaming download cache."
         case .downloaderUnavailable:
             return "Could not find yt-dlp. Install yt-dlp or choose a streaming downloader location before opening streaming tracks."
         case .downloaderFailed:
@@ -36,16 +32,7 @@ enum StreamingTrackImportError: Error, Equatable, LocalizedError {
             return "Could not find a compatible M4A audio stream for that track."
         case .downloadedFileMissing:
             return "Could not find a compatible M4A audio stream for that track."
-        case .openImportFailed:
-            return "Could not open the downloaded audio in Takes."
         }
-    }
-
-    static func promptMessage(for error: Error) -> String {
-        if let streamingError = error as? StreamingTrackImportError {
-            return streamingError.localizedDescription
-        }
-        return downloaderFailureMessage
     }
 }
 
@@ -66,11 +53,6 @@ enum StreamingURLPromptStatus: Equatable {
         case .idle, .failed:
             return false
         }
-    }
-
-    var isFailed: Bool {
-        if case .failed = self { return true }
-        return false
     }
 
     var isDownloading: Bool {
@@ -744,74 +726,6 @@ enum YouTubeMatchScorer {
     }
 }
 
-struct StreamingDownloadCache {
-    let rootURL: URL
-    let launchDirectoryURL: URL
-
-    private let fileManager: FileManager
-
-    init(
-        rootURL: URL,
-        launchID: UUID = UUID(),
-        fileManager: FileManager = .default
-    ) {
-        self.rootURL = rootURL.standardizedFileURL
-        self.launchDirectoryURL = rootURL
-            .appendingPathComponent("launch-\(launchID.uuidString)", isDirectory: true)
-            .standardizedFileURL
-        self.fileManager = fileManager
-    }
-
-    func prepare() throws {
-        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
-        try removeStaleLaunchDirectories()
-        try fileManager.createDirectory(at: launchDirectoryURL, withIntermediateDirectories: true)
-    }
-
-    func createLoadDirectory(id: UUID = UUID()) throws -> URL {
-        let directory = launchDirectoryURL
-            .appendingPathComponent("load-\(id.uuidString)", isDirectory: true)
-            .standardizedFileURL
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
-    func deleteOwnedItem(at url: URL) throws {
-        let ownedURL = url.standardizedFileURL
-        guard isOwned(ownedURL) else {
-            throw StreamingTrackImportError.itemOutsideCache(url)
-        }
-        guard fileManager.fileExists(atPath: ownedURL.path) else { return }
-        try fileManager.removeItem(at: ownedURL)
-    }
-
-    func deleteLaunchDirectory() throws {
-        try deleteOwnedItem(at: launchDirectoryURL)
-    }
-
-    func isOwned(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.path
-        let rootPath = rootURL.path
-        return path == rootPath || path.hasPrefix(rootPath + "/")
-    }
-
-    private func removeStaleLaunchDirectories() throws {
-        guard fileManager.fileExists(atPath: rootURL.path) else { return }
-
-        let children = try fileManager.contentsOfDirectory(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )
-
-        for child in children where child.lastPathComponent.hasPrefix("launch-") {
-            let values = try child.resourceValues(forKeys: [.isDirectoryKey])
-            guard values.isDirectory == true, child.standardizedFileURL != launchDirectoryURL else { continue }
-            try fileManager.removeItem(at: child)
-        }
-    }
-}
-
 enum YTDLPToolLocator {
     static func defaultExecutableURL(fileManager: FileManager = .default) -> URL? {
         let candidatePaths = [
@@ -965,12 +879,8 @@ struct YTDLPManager: YTDLPManaging, YTDLPUpdating {
         try await installLatestManagedExecutable(previousManifest: managedTool()?.manifest)
     }
 
-    static func defaultRootURL(fileManager: FileManager = .default, bundle: Bundle = .main) -> URL {
-        let applicationSupportRoot = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.temporaryDirectory
-        let bundleID = bundle.bundleIdentifier ?? "com.nigelwarren.Takes"
-        return applicationSupportRoot
-            .appendingPathComponent(bundleID, isDirectory: true)
+    static func defaultRootURL() -> URL {
+        TakesStorage.rootURL()
             .appendingPathComponent("Tools", isDirectory: true)
             .appendingPathComponent("yt-dlp", isDirectory: true)
     }
@@ -1236,10 +1146,6 @@ struct YTDLPManager: YTDLPManaging, YTDLPUpdating {
     }
 }
 
-protocol StreamingAudioDownloading: Sendable {
-    func download(_ sourceURL: URL, into directory: URL, filenameBase: String?) throws -> URL
-}
-
 /// A child process the downloader can stop. `Process` is the only
 /// production conformance; tests substitute a stub to drive registration and
 /// cancellation in a chosen order.
@@ -1294,14 +1200,10 @@ final class YTDLPCancellableProcess<Child: YTDLPTerminatable>: Sendable {
     }
 }
 
-struct YTDLPDownloader: StreamingAudioDownloading {
+struct YTDLPDownloader: Sendable {
     static let audioFormatSelector = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
 
     let binaryURL: URL
-
-    func download(_ sourceURL: URL, into directory: URL, filenameBase: String?) throws -> URL {
-        try download(sourceURL, into: directory, filenameBase: filenameBase, cancellation: nil)
-    }
 
     func download(_ sourceURL: URL, into directory: URL, filenameBase: String?) async throws -> URL {
         let cancellation = YTDLPCancellableProcess<Process>()
@@ -1318,7 +1220,7 @@ struct YTDLPDownloader: StreamingAudioDownloading {
         _ sourceURL: URL,
         into directory: URL,
         filenameBase: String?,
-        cancellation: YTDLPCancellableProcess<Process>?
+        cancellation: YTDLPCancellableProcess<Process>
     ) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let outputLogURL = FileManager.default.temporaryDirectory
@@ -1352,14 +1254,14 @@ struct YTDLPDownloader: StreamingAudioDownloading {
         // The async download runs in a detached task, so its caller's
         // cancellation reaches it only through `cancellation`.
         try Task.checkCancellation()
-        if cancellation?.isCancelled == true {
+        if cancellation.isCancelled {
             throw CancellationError()
         }
         try process.run()
-        cancellation?.register(process)
+        cancellation.register(process)
         process.waitUntilExit()
 
-        if cancellation?.isCancelled == true {
+        if cancellation.isCancelled {
             throw CancellationError()
         }
 

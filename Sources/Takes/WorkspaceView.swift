@@ -96,11 +96,11 @@ struct WorkspaceView: View {
                 let operationID = UUID()
                 let task = Task { @MainActor in
                     do {
-                        let url = try await PlaylistStreamingImporter().download(from: rawURL) { status in
+                        try await persistence.importStream(from: rawURL, status: { status in
                             await MainActor.run { state.updateStreamingURLStatus(status, id: operationID) }
+                        }) { url in
+                            await !imports.submit([url], destination: destination, isWorkspaceOwned: true).isEmpty
                         }
-                        try Task.checkCancellation()
-                        await imports.submit([url], destination: destination, isWorkspaceOwned: true)
                         guard state.isCurrentStreamingURLTask(operationID) else { return }
                         state.finishStreamingURLTask(id: operationID)
                         if let error = coordinator.errorMessage { state.streamingURLStatus = .failed(error) }
@@ -603,11 +603,12 @@ struct WorkspaceView: View {
                 await previous?.value
                 for rawURL in urls {
                     do {
-                        let url = try await PlaylistStreamingImporter().download(from: rawURL)
-                        await imports.submit(
-                            [url], destination: .playlist, isWorkspaceOwned: true,
-                            undoManager: undoManager
-                        )
+                        try await persistence.importStream(from: rawURL) { url in
+                            await !imports.submit(
+                                [url], destination: .playlist, isWorkspaceOwned: true,
+                                undoManager: undoManager
+                            ).isEmpty
+                        }
                     } catch { coordinator.reportError(error.localizedDescription) }
                 }
             }

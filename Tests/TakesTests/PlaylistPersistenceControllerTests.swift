@@ -7,6 +7,83 @@ import Testing
 struct PlaylistPersistenceControllerTests {
     private let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
 
+    @Test(arguments: [false, true])
+    func downloadedFileSurvivesOnlyAcceptedImports(accepted: Bool) async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let importer = PlaylistStreamingImporter(directoryURL: root)
+        try files.createDirectory(at: importer.destination, withIntermediateDirectories: true)
+        let url = importer.destination.appendingPathComponent("audio.m4a")
+        try Data().write(to: url)
+        try await importer.commit(url) { _ in accepted }
+        #expect(files.fileExists(atPath: importer.destination.path) == accepted)
+    }
+
+    @Test func onlyLifecycleBoundariesReclaimDownloads() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let store = PlaylistWorkspaceStore(rootURL: root)
+        let downloads = try store.ensureWorkspaceOwnedDownloadsDirectory()
+        let kept = downloads.appendingPathComponent(UUID().uuidString)
+        let abandoned = downloads.appendingPathComponent(UUID().uuidString)
+        let unrelated = downloads.appendingPathComponent("Other")
+        for directory in [kept, abandoned, unrelated] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let link = downloads.appendingPathComponent(UUID().uuidString)
+        try files.createSymbolicLink(at: link, withDestinationURL: unrelated)
+        try Data().write(to: abandoned.appendingPathComponent("audio.m4a.part"))
+        let audio = kept.appendingPathComponent("audio.m4a")
+        try Data().write(to: audio)
+        let version = PlaylistVersion(
+            file: PlaylistFileReference(storedURL: audio, isWorkspaceOwned: true),
+            metadata: PlaylistMetadata(duration: 2, sampleRate: 44100, channelCount: 1)
+        )
+        let item = PlaylistItem(title: "Stream", versions: [version])
+        try await store.save(PlaylistWorkspace(items: [item]))
+        let coordinator = PlaylistCoordinator()
+        let persistence = PlaylistPersistenceController(coordinator: coordinator, store: store, settings: settings)
+        await persistence.start()
+        #expect(!files.fileExists(atPath: abandoned.path))
+        #expect(files.fileExists(atPath: audio.path))
+        let undo = UndoManager()
+        #expect(coordinator.removeItem(item.id, undoManager: undo))
+        #expect(await persistence.flush())
+        #expect(files.fileExists(atPath: audio.path))
+        #expect(await persistence.flushForTermination())
+        #expect(!files.fileExists(atPath: kept.path))
+        #expect(files.fileExists(atPath: unrelated.path))
+        #expect(files.fileExists(atPath: link.path))
+    }
+
+    @Test(arguments: [false, true])
+    func recoveryAndInterruptedWritesPreserveDownloads(corruptPrimary: Bool) async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let store = PlaylistWorkspaceStore(rootURL: root)
+        let downloads = try store.ensureWorkspaceOwnedDownloadsDirectory()
+        let directory = downloads.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try await store.save(PlaylistWorkspace())
+        let primary = try Data(contentsOf: store.snapshotURL)
+        if !corruptPrimary {
+            let version = PlaylistVersion(
+                file: PlaylistFileReference(storedURL: directory.appendingPathComponent("song.m4a")),
+                metadata: PlaylistMetadata(duration: 2, sampleRate: 44100, channelCount: 1)
+            )
+            try await store.save(PlaylistWorkspace(items: [PlaylistItem(title: "Track", versions: [version])]))
+        }
+        try (corruptPrimary ? Data() : primary).write(to: store.snapshotURL)
+        let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store, settings: settings)
+        await persistence.start()
+        #expect(files.fileExists(atPath: directory.path))
+        #expect(await persistence.flushForTermination())
+        #expect(files.fileExists(atPath: directory.path) == corruptPrimary)
+    }
+
     @Test func workspaceEditsSaveAutomaticallyAndObservationRearms() async throws {
         let store = RecordingWorkspaceStore()
         let coordinator = PlaylistCoordinator()
@@ -70,7 +147,7 @@ struct PlaylistPersistenceControllerTests {
         let persistence = PlaylistPersistenceController(coordinator: PlaylistCoordinator(), store: store, settings: settings)
         await persistence.start()
         store.failSave = true
-        let didSave = await persistence.flush()
+        let didSave = await persistence.flushForTermination()
         #expect(!didSave)
         #expect(persistence.errorMessage != nil)
         #expect(store.saved.isEmpty)

@@ -1,5 +1,35 @@
 import Foundation
 
+/// Shared root for workspace snapshots, downloaded audio and managed tools.
+enum TakesStorage {
+    static func rootURL(
+        fileManager: FileManager = .default,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        #if DEBUG
+        if let path = environment["TAKES_PLAYLIST_WORKSPACE_DIRECTORY"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        if environment["XCTestConfigurationFilePath"] != nil {
+            return fileManager.temporaryDirectory.appendingPathComponent(
+                "Takes-Test-Workspace-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true
+            )
+        }
+        let directoryName = "Takes Internal"
+        #else
+        let directoryName = "Takes"
+        #endif
+        let applicationSupport = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first
+            ?? fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent("Application Support", isDirectory: true)
+        return applicationSupport.appendingPathComponent(directoryName, isDirectory: true)
+    }
+}
+
 /// The JSON envelope written for both the primary and last-known-good
 /// snapshots. Keeping the schema marker outside the workspace makes a newer
 /// snapshot distinguishable from malformed data before it is decoded.
@@ -135,7 +165,7 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
 
     init(rootURL: URL? = nil, fileManager: FileManager = .default) {
         self.fileManager = fileManager
-        let directory = (rootURL ?? Self.defaultDirectoryURL(fileManager: fileManager)).standardizedFileURL
+        let directory = (rootURL ?? TakesStorage.rootURL(fileManager: fileManager)).standardizedFileURL
         self.directoryURL = directory
         self.snapshotURL = directory.appendingPathComponent(Self.snapshotFileName)
         self.lastKnownGoodURL = directory.appendingPathComponent(Self.lastKnownGoodFileName)
@@ -150,35 +180,8 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
         self.decoder = JSONDecoder()
     }
 
-    /// The playlist directory in Application Support for this build configuration.
-    /// The directory is created lazily by save and download-directory helpers.
-    nonisolated static func defaultDirectoryURL(fileManager: FileManager = .default) -> URL {
-        #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if let path = environment["TAKES_PLAYLIST_WORKSPACE_DIRECTORY"], path.hasPrefix("/") {
-            return URL(fileURLWithPath: path, isDirectory: true)
-        }
-        if environment["XCTestConfigurationFilePath"] != nil {
-            return fileManager.temporaryDirectory.appendingPathComponent(
-                "Takes-Test-Workspace-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true
-            )
-        }
-        let directoryName = "Takes Internal"
-        #else
-        let directoryName = "Takes"
-        #endif
-        let applicationSupport = fileManager.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first
-            ?? fileManager.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library", isDirectory: true)
-                .appendingPathComponent("Application Support", isDirectory: true)
-        return applicationSupport.appendingPathComponent(directoryName, isDirectory: true)
-    }
-
     nonisolated static func defaultDownloadsDirectoryURL(fileManager: FileManager = .default) -> URL {
-        defaultDirectoryURL(fileManager: fileManager).appendingPathComponent(
+        TakesStorage.rootURL(fileManager: fileManager).appendingPathComponent(
             downloadsDirectoryName,
             isDirectory: true
         )
@@ -278,6 +281,25 @@ final class PlaylistWorkspaceStore: PlaylistWorkspacePersisting {
         } catch {
             throw PlaylistWorkspaceStoreError.writeFailed(workspaceOwnedDownloadsDirectoryURL)
         }
+    }
+
+    func sweepDownloads(active: Set<UUID>, afterRestore: Bool) async {
+        guard hasLoaded, !automaticSavesBlocked else { return }
+        var references = lastKnownGoodWorkspace?.allVersions.map(\.file) ?? []
+        // An interrupted write can leave the fallback ahead of the primary.
+        if afterRestore {
+            switch readSnapshot(at: lastKnownGoodURL) {
+            case .absent: break
+            case .failure: return
+            case let .valid(fallback):
+                if fallback != lastKnownGoodWorkspace {
+                    references += fallback.allVersions.map(\.file)
+                }
+            }
+        }
+        await PlaylistStreamingImporter.sweep(
+            root: workspaceOwnedDownloadsDirectoryURL, references: references, active: active
+        )
     }
 
     func load() async throws -> PlaylistWorkspaceRestoreResult {

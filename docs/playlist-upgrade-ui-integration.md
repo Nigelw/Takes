@@ -106,7 +106,7 @@ external files dropped in comparison add versions to its captured item.
 | `RemotePlaybackCommandController.connect`, `configureCommands`, `refreshRemoteState`, `updateRemoteState` | Observe a coordinator snapshot, using separate next/previous capability flags. Retain event-driven Now Playing publication; report playlist file time/metadata or comparison's established timeline/blind labels as appropriate. |
 | `MainWindowConfigurationView`, `TakesWindowPolicy.configureMainWindow`, row-count `.onChange`, focused `mainWindowCommandState` | Configure once at shell lifetime; apply auto-grow/shrink only in comparison. Make Debug Reset Window Size mode-aware. |
 | `ContentView.onAppear` / track `.onChange` calling `waveformStore.sync` | Keep waveform synchronization inside active comparison only, guarded by runtime context and stable IDs. Playlist rendering never starts decoding. |
-| `.willTerminateNotification` calling `cleanupStreamingDownloads` | Replace with workspace persistence/resource lifecycle integration; quit must not delete retained downloads or Undo resources. |
+| Streaming download cleanup | Use `flushForTermination()` to reclaim unused downloads after the workspace saves successfully. |
 | Debug `OpenComparisonWindowButton` | Continue feeding only the active comparison item's prepared versions; disable in playlist mode rather than accidentally passing its single prepared file. |
 
 No view, menu, or remote handler may continue calling a legacy global import or

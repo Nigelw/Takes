@@ -24,6 +24,41 @@ final class PlaylistPersistenceController {
         self.settings = settings
     }
 
+    @ObservationIgnored private var downloads: [UUID: Task<URL, Error>] = [:]
+    @ObservationIgnored private var terminating = false
+
+    func importStream(
+        from rawURL: String,
+        status: @escaping @Sendable (StreamingURLPromptStatus) async -> Void = { _ in },
+        submit: (URL) async -> Bool
+    ) async throws {
+        guard !terminating else { throw CancellationError() }
+        let importer = PlaylistStreamingImporter()
+        let task = Task { try await importer.download(from: rawURL, statusHandler: status) }
+        downloads[importer.id] = task
+        defer { downloads[importer.id] = nil }
+        let url = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        try await importer.commit(url) { url in
+            guard !terminating else { return false }
+            return await submit(url)
+        }
+    }
+
+    func flushForTermination() async -> Bool {
+        terminating = true
+        for task in downloads.values { task.cancel() }
+        coordinator.cancelCurrentImports()
+        guard savesEnabled else { return true }
+        guard await flush() else {
+            terminating = false
+            return false
+        }
+        await (store as? PlaylistWorkspaceStore)?.sweepDownloads(active: Set(downloads.keys), afterRestore: false)
+        return true
+    }
+
     func start() async {
         guard !started else { return }
         started = true
@@ -39,6 +74,9 @@ final class PlaylistPersistenceController {
                 errorMessage = warning
                 recovered = true
                 recoveryAvailable = (store as? PlaylistWorkspaceStore)?.recoveryAvailable == true
+            }
+            if !recovered {
+                await (store as? PlaylistWorkspaceStore)?.sweepDownloads(active: Set(downloads.keys), afterRestore: true)
             }
             savesEnabled = !recovered
             observeChanges()

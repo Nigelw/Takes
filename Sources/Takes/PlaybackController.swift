@@ -121,9 +121,6 @@ final class PlaybackController {
 
     @ObservationIgnored private let loader: AudioFileLoading
     @ObservationIgnored private let libraryTrackSelector: LibraryTrackSelecting
-    @ObservationIgnored private let streamingTrackResolver: StreamingTrackResolving
-    @ObservationIgnored private let streamingDownloadCache: StreamingDownloadCache
-    @ObservationIgnored private let ytdlpManager: YTDLPManaging
     @ObservationIgnored private let engine = AVAudioEngine()
     nonisolated private static let maximumSilenceBufferDuration: TimeInterval = 5
 
@@ -159,7 +156,6 @@ final class PlaybackController {
     @ObservationIgnored private var scrollAnimationTimer: Timer?
     @ObservationIgnored private var scrollAnimation: ScrollAnimation?
     @ObservationIgnored private var isTimelineScrollActive = false
-    @ObservationIgnored private var streamingCacheFilesByTrackID: [SessionTrack.ID: URL] = [:]
 
     /// A short tween of `visibleStart`, used to animate the catch-up scroll when
     /// playback starts with the playhead off-screen.
@@ -203,18 +199,10 @@ final class PlaybackController {
 
     init(
         loader: AudioFileLoading = AudioFileLoader(),
-        libraryTrackSelector: LibraryTrackSelecting = LibraryTrackSelectionLoader(),
-        streamingTrackResolver: StreamingTrackResolving = StreamingTrackResolver(),
-        streamingDownloadCache: StreamingDownloadCache = StreamingDownloadCache(
-            rootURL: PlaybackController.defaultStreamingDownloadCacheRoot()
-        ),
-        ytdlpManager: YTDLPManaging = YTDLPManager()
+        libraryTrackSelector: LibraryTrackSelecting = LibraryTrackSelectionLoader()
     ) {
         self.loader = loader
         self.libraryTrackSelector = libraryTrackSelector
-        self.streamingTrackResolver = streamingTrackResolver
-        self.streamingDownloadCache = streamingDownloadCache
-        self.ytdlpManager = ytdlpManager
         engineConfigurationObserver = NotificationObserverToken(NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -224,7 +212,6 @@ final class PlaybackController {
                 self?.handleAudioEngineConfigurationChange()
             }
         })
-        prepareStreamingDownloadCache()
     }
 
     var displayedTrackRowCount: Int {
@@ -376,8 +363,6 @@ final class PlaybackController {
     }
 
     /// Invalidate the active runtime identity and every pending completion.
-    /// This tears down transient audio state but intentionally leaves
-    /// streaming-download ownership untouched.
     func invalidateRuntimeContext() {
         invalidatePendingRuntimeWork()
         runtimeContext = nil
@@ -674,98 +659,6 @@ final class PlaybackController {
         }
     }
 
-    @discardableResult
-    func loadStreamingTrack(
-        from rawURLString: String,
-        statusHandler: @escaping @Sendable (StreamingURLPromptStatus) async -> Void = { _ in }
-    ) async -> Bool {
-        let trimmed = rawURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let sourceURL = URL(string: trimmed), sourceURL.scheme != nil else {
-            await statusHandler(.failed("Enter a valid streaming URL."))
-            return false
-        }
-
-        let generation = runtimeGeneration
-        let operationContext = runtimeContext
-        guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else { return false }
-
-        let loadID = UUID()
-        var loadDirectory: URL?
-
-        do {
-            try Task.checkCancellation()
-            await statusHandler(.preparingDownloader)
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-            let downloaderURL = try await ytdlpManager.executableURL()
-            try Task.checkCancellation()
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-
-            let match = try await streamingTrackResolver.resolveYouTubeMatch(
-                for: sourceURL,
-                using: downloaderURL,
-                statusHandler: statusHandler
-            )
-            let youtubeURL = match.url
-            try Task.checkCancellation()
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-
-            try streamingDownloadCache.prepare()
-            let currentLoadDirectory = try streamingDownloadCache.createLoadDirectory(id: loadID)
-            loadDirectory = currentLoadDirectory
-
-            await statusHandler(.downloading(progress: nil))
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-            let downloadedURL = try await downloadStreamingAudio(
-                from: youtubeURL,
-                into: currentLoadDirectory,
-                filenameBase: match.downloadFilenameBase,
-                using: downloaderURL
-            )
-            try Task.checkCancellation()
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-
-            await statusHandler(.openingAudio)
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-            let existingTrackIDs = Set(session.tracks.map(\.id))
-            await loadImportedFiles([downloadedURL])
-            guard isCurrentRuntimeOperation(generation: generation, context: operationContext) else {
-                return false
-            }
-            guard let importedTrack = session.tracks.first(where: {
-                !existingTrackIDs.contains($0.id)
-                    && Self.timelineIdentityURL(for: $0.loadedTrack.url) == Self.timelineIdentityURL(for: downloadedURL)
-            }) else {
-                throw StreamingTrackImportError.openImportFailed
-            }
-            streamingCacheFilesByTrackID[importedTrack.id] = downloadedURL
-            return true
-        } catch is CancellationError {
-            if generation == runtimeGeneration, let loadDirectory {
-                try? streamingDownloadCache.deleteOwnedItem(at: loadDirectory)
-            }
-            return false
-        } catch {
-            if generation == runtimeGeneration, let loadDirectory {
-                try? streamingDownloadCache.deleteOwnedItem(at: loadDirectory)
-            }
-            NSLog("Streaming track import failed: \(error)")
-            await statusHandler(.failed(StreamingTrackImportError.promptMessage(for: error)))
-            return false
-        }
-    }
-
     func setPlaybackError(_ error: PlaybackError) {
         playbackError = error
     }
@@ -791,33 +684,6 @@ final class PlaybackController {
             }
         }
         return PreparedTrackLoad(metadata: metadata, file: file)
-    }
-
-    private static func defaultStreamingDownloadCacheRoot(fileManager: FileManager = .default) -> URL {
-        let cachesRoot = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? fileManager.temporaryDirectory
-        let bundleID = Bundle.main.bundleIdentifier ?? "com.nigelwarren.Takes"
-        return cachesRoot
-            .appendingPathComponent(bundleID, isDirectory: true)
-            .appendingPathComponent("StreamingDownloads", isDirectory: true)
-    }
-
-    private func prepareStreamingDownloadCache() {
-        do {
-            try streamingDownloadCache.prepare()
-        } catch {
-            playbackError = .librarySelectionFailed("Could not prepare the streaming download cache.")
-        }
-    }
-
-    private func downloadStreamingAudio(
-        from youtubeURL: URL,
-        into directory: URL,
-        filenameBase: String?,
-        using downloaderURL: URL
-    ) async throws -> URL {
-        let downloader = YTDLPDownloader(binaryURL: downloaderURL)
-        return try await downloader.download(youtubeURL, into: directory, filenameBase: filenameBase)
     }
 
     @discardableResult
@@ -1051,7 +917,6 @@ final class PlaybackController {
 
         session.tracks.remove(at: removedIndex)
         detachRuntimeTrack(for: trackID)
-        deleteStreamingCacheFile(for: trackID)
 
         if let activeReplacement {
             session.activeTrackID = activeReplacement.id
@@ -1122,7 +987,6 @@ final class PlaybackController {
 
         stopScrollAnimation()
         teardownRuntimeTracks()
-        deleteAllStreamingCacheFiles()
         session.tracks.removeAll()
         session.activeTrackID = nil
         session.isBlindListeningModeEnabled = false
@@ -1135,25 +999,6 @@ final class PlaybackController {
         timer?.invalidate()
         recalculateSessionDuration()
         applyAudibility()
-    }
-
-    func cleanupStreamingDownloads() {
-        deleteAllStreamingCacheFiles()
-        try? streamingDownloadCache.deleteLaunchDirectory()
-    }
-
-    private func deleteStreamingCacheFile(for trackID: SessionTrack.ID) {
-        guard let cacheFileURL = streamingCacheFilesByTrackID.removeValue(forKey: trackID) else { return }
-        try? streamingDownloadCache.deleteOwnedItem(at: cacheFileURL)
-        let parentDirectory = cacheFileURL.deletingLastPathComponent()
-        try? streamingDownloadCache.deleteOwnedItem(at: parentDirectory)
-    }
-
-    private func deleteAllStreamingCacheFiles() {
-        let trackIDs = Array(streamingCacheFilesByTrackID.keys)
-        for trackID in trackIDs {
-            deleteStreamingCacheFile(for: trackID)
-        }
     }
 
     func setGain(_ trackID: SessionTrack.ID, db: Float) {
