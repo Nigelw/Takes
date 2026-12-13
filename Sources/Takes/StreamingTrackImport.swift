@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 enum StreamingTrackImportError: Error, Equatable, LocalizedError {
     static let downloaderFailureMessage = "An error occurred. Check your connection and try again."
@@ -1239,36 +1240,57 @@ protocol StreamingAudioDownloading: Sendable {
     func download(_ sourceURL: URL, into directory: URL, filenameBase: String?) throws -> URL
 }
 
-private final class YTDLPCancellableProcess: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: Process?
-    private var cancelled = false
+/// A child process the downloader can stop. `Process` is the only
+/// production conformance; tests substitute a stub to drive registration and
+/// cancellation in a chosen order.
+protocol YTDLPTerminatable: AnyObject, Sendable {
+    func terminate()
+}
 
-    func setProcess(_ process: Process) {
-        lock.lock()
-        self.process = process
-        let shouldTerminate = cancelled
-        lock.unlock()
+extension Process: YTDLPTerminatable {}
 
+/// Links a download's task cancellation to its yt-dlp child process.
+///
+/// Cancellation can arrive before launch, between launch and registration,
+/// while the child runs, or after it exits. Each decision is made under the
+/// lock; the termination itself happens outside it, and at most once.
+final class YTDLPCancellableProcess<Child: YTDLPTerminatable>: Sendable {
+    private struct State {
+        var child: Child?
+        var cancelled = false
+        var terminated = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Records the launched child. Terminates it at once if cancellation
+    /// already arrived.
+    func register(_ child: Child) {
+        let shouldTerminate = state.withLock { state in
+            state.child = child
+            guard state.cancelled, !state.terminated else { return false }
+            state.terminated = true
+            return true
+        }
         if shouldTerminate {
-            process.terminate()
+            child.terminate()
         }
     }
 
+    /// Marks the download cancelled and terminates the registered child, if
+    /// any and not already terminated.
     func cancel() {
-        lock.lock()
-        cancelled = true
-        let process = process
-        lock.unlock()
-
-        process?.terminate()
+        let child: Child? = state.withLock { state in
+            state.cancelled = true
+            guard let child = state.child, !state.terminated else { return nil }
+            state.terminated = true
+            return child
+        }
+        child?.terminate()
     }
 
     var isCancelled: Bool {
-        lock.lock()
-        let value = cancelled
-        lock.unlock()
-        return value
+        state.withLock { $0.cancelled }
     }
 }
 
@@ -1282,7 +1304,7 @@ struct YTDLPDownloader: StreamingAudioDownloading {
     }
 
     func download(_ sourceURL: URL, into directory: URL, filenameBase: String?) async throws -> URL {
-        let cancellation = YTDLPCancellableProcess()
+        let cancellation = YTDLPCancellableProcess<Process>()
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
                 try download(sourceURL, into: directory, filenameBase: filenameBase, cancellation: cancellation)
@@ -1296,7 +1318,7 @@ struct YTDLPDownloader: StreamingAudioDownloading {
         _ sourceURL: URL,
         into directory: URL,
         filenameBase: String?,
-        cancellation: YTDLPCancellableProcess?
+        cancellation: YTDLPCancellableProcess<Process>?
     ) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let outputLogURL = FileManager.default.temporaryDirectory
@@ -1327,9 +1349,14 @@ struct YTDLPDownloader: StreamingAudioDownloading {
         process.standardOutput = output
         process.standardError = error
 
+        // The async download runs in a detached task, so its caller's
+        // cancellation reaches it only through `cancellation`.
         try Task.checkCancellation()
+        if cancellation?.isCancelled == true {
+            throw CancellationError()
+        }
         try process.run()
-        cancellation?.setProcess(process)
+        cancellation?.register(process)
         process.waitUntilExit()
 
         if cancellation?.isCancelled == true {

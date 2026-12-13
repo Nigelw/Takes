@@ -18,34 +18,57 @@ struct WindowBackground: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-/// Invisible AppKit view that makes the control bar behave like a titlebar:
-/// it sits behind the SwiftUI controls, so buttons and sliders above it keep
-/// their clicks, while presses on empty bar space fall through here and drag
-/// the window. Double-clicks honour the system "double-click a window's title
-/// bar to" preference.
-struct WindowDragArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { DragView() }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    private final class DragView: NSView {
-        override func mouseDown(with event: NSEvent) {
-            window?.performDrag(with: event)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            if event.clickCount == 2 {
-                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-                case "Minimize":
-                    window?.performMiniaturize(nil)
-                case "None":
-                    break
-                default:
-                    window?.performZoom(nil)
+/// Empty space that drags the window, like a titlebar. As a background it
+/// sits behind the bar's controls, so buttons and sliders keep their clicks;
+/// as an overlay (the cover) it takes the whole surface. A double-click
+/// performs the system's title bar action only inside the titlebar band.
+struct WindowDragArea: View {
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            .simultaneousGesture(
+                SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { value in
+                    guard TitlebarDoubleClickAction.isInTitlebarBand(value.location),
+                          let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
+                    TitlebarDoubleClickAction.current.perform(in: window)
                 }
-                return
-            }
-            super.mouseUp(with: event)
+            )
+    }
+}
+
+/// The Desktop & Dock "Double-click a window's title bar to" setting. AppKit
+/// offers no public way to perform it, or Fill, which zooms here.
+enum TitlebarDoubleClickAction: Equatable {
+    case zoom
+    case minimize
+    case none
+
+    init(preference: String?) {
+        switch preference {
+        case "Minimize": self = .minimize
+        case "None": self = .none
+        default: self = .zoom
+        }
+    }
+
+    static var current: Self {
+        Self(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
+    }
+
+    /// The hidden titlebar's band at the top of the window, in window
+    /// coordinates (the content reaches the window's top edge).
+    static func isInTitlebarBand(_ point: CGPoint) -> Bool {
+        point.y >= 0 && point.y < TakesWindowPolicy.hiddenTitlebarSafeAreaInset
+    }
+
+    @MainActor
+    func perform(in window: NSWindow) {
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        switch self {
+        case .zoom: window.performZoom(nil)
+        case .minimize: window.performMiniaturize(nil)
+        case .none: break
         }
     }
 }

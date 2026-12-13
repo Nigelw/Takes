@@ -39,7 +39,7 @@ Build time: ~30 s cold, seconds incremental. Look for `** BUILD SUCCEEDED **` at
 
 ## Run (agent path)
 
-Use `build-debug.sh` to kill any existing instance, build, and launch:
+Use `build-debug.sh` to build, quit any running instance, and launch:
 
 ```bash
 bash scripts/build-debug.sh
@@ -60,29 +60,30 @@ After the script prints `Takes is running`, use computer-use tools to interact:
 
 ## Load audio files (agent path)
 
-To get audio into the app, **don't drive the open dialog with computer-use**. Instead load files straight from the shell. The app declares `public.audio` as a handled document type and routes opened URLs through `AppDelegate.application(_:open:)`, so `open -a` lands in the same code path as File ▸ Open / drag-and-drop:
+To get audio into the app, **don't drive the open dialog with computer-use**. Instead pass the files to `build-debug.sh`, which relaunches the Debug build with them. The app declares `public.audio` as a handled document type and routes opened URLs through `AppDelegate.application(_:open:)`, the same code path as File ▸ Open / drag-and-drop:
 
 ```bash
-APP="$PWD/.derived-data/Build/Products/Debug/Takes.app"
-open -a "$APP" "/abs/path/track-a.m4a" "/abs/path/track-b.m4a"
+bash scripts/build-debug.sh --no-build "Private/Audio Samples/track-a.m4a" "Private/Audio Samples/track-b.m4a"
 ```
 
-- Use **absolute file paths** (and an absolute path to the `.app`).
-- This **appends** to the current session, like opening files normally. For a clean load, quit/relaunch first (or click Clear All).
-- The app must already be built and launched once so Launch Services has it registered (`build-debug.sh` handles build + launch).
+- Leave out `--no-build` to build first. Relative paths are fine; the script makes them absolute.
+- The relaunched build restores its playlist first, so the files **append** to it, like opening files normally. For a clean load, click Clear All first.
+- Don't use `open -a "$APP" files…`. An installed Takes in `/Applications` has the same bundle ID, and Launch Services may hand the files to it instead of the Debug build. The script opens them with `open -n` as part of the launch, so they reach the new Debug process.
 - Sample audio for testing lives in `Private/Audio Samples/` (e.g. the two `Where to Begin` takes make a good comparison pair).
 
 After loading, use computer-use only for what genuinely needs eyes — confirming the waveform rendered, checking playback, reading the UI.
 
 ### Quit the app
 
+Match the Debug build's path: `pkill -x Takes` would also quit an installed copy in `/Applications`.
+
 ```bash
-pkill -x Takes
+pkill -f "$PWD/.derived-data/Build/Products/Debug/Takes.app/Contents/MacOS/Takes"
 ```
 
 ## Run (hand-off to user)
 
-Build and launch, then stop and let the user drive it. `build-debug.sh` kills any existing instance, builds, and launches:
+Build and launch, then stop and let the user drive it. `build-debug.sh` builds, quits any running instance, and launches:
 
 ```bash
 bash scripts/build-debug.sh
@@ -126,7 +127,8 @@ Use only the checks relevant to the change unless the user asks for a full manua
 
 ## Gotchas
 
-- **`open` returns immediately** — the process takes ~1 second to appear. `build-debug.sh` polls `pgrep -x Takes` to wait. Don't screenshot immediately after calling `open`; wait for the script to confirm the PID.
+- **A failed build launches nothing.** `build-debug.sh` writes xcodebuild's output to `.derived-data/build-debug.log`. On success it prints `Build succeeded (N warnings; …)`. On failure it prints the `error:` lines (compiler errors included, with their file paths) and `** BUILD FAILED **`, exits with xcodebuild's non-zero status, and leaves any running Takes alone. Never report the app as ready unless the script printed `Takes is running` and exited 0; read the log for full context.
+- **`open` returns immediately** — the process takes ~1 second to appear. `build-debug.sh` polls for the Debug build's process, matched by its path, to wait. Don't screenshot immediately after calling `open`; wait for the script to confirm the PID.
 
 ## Troubleshooting
 
@@ -134,5 +136,5 @@ Use only the checks relevant to the change unless the user asks for a full manua
 |---|---|
 | `** BUILD FAILED **` with missing Sparkle framework | Run `xcodebuild` once; it fetches the SPM dependency automatically on first run. If it still fails, open `Takes.xcodeproj` in Xcode once to resolve packages. |
 | `open` reports the app can't be opened (damaged/quarantine) | Run `xattr -d com.apple.quarantine .derived-data/Build/Products/Debug/Takes.app` |
-| `pgrep -x Takes` never succeeds after launch | Check Console.app for crash logs; usually a missing entitlement or code-signing issue on unsigned builds. Re-run the full build step. |
-| Takes is already running from a previous session | `pkill -x Takes` before launching, or `build-debug.sh` does this automatically. |
+| `build-debug.sh` reports Takes did not start | Check Console.app for crash logs; usually a missing entitlement or code-signing issue on unsigned builds. Re-run the full build step. |
+| The Debug build is already running from a previous session | `build-debug.sh` quits it before launching. It leaves an installed copy in `/Applications` running. |

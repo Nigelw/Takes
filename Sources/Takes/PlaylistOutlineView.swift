@@ -396,6 +396,8 @@ final class PlaylistOutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             || isPlaying != self.isPlaying
             || metadataFields != self.metadataFields
         let becameActive = isActive && !self.isActive
+        // Compare's transition resizes the hidden outline, and AppKit clamps
+        // its scroll offset as it grows; return to where the list was left.
         let previousItems = items
         let fileCountChanged = structureChanged
             && newItems.reduce(0) { $0 + $1.versions.count } != previousItems.reduce(0) { $0 + $1.versions.count }
@@ -1253,6 +1255,25 @@ private final class PlaylistClipView: NSClipView {
             rect.size.height = max(rect.height, outline.frame.minY + lastRow.maxY + PlaylistRowMetrics.verticalPadding)
         }
         return rect
+    }
+
+    /// The offset a resize clamped the list away from, and where it clamped
+    /// it to. Growing past the last row pulls the offset up; this lets a
+    /// later shrink (compare's transitions grow the list briefly) put it back.
+    private var clampedOffset: (preferredY: CGFloat, clampedY: CGFloat)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        // A scroll since the clamp makes the remembered offset stale.
+        let preferredY = clampedOffset.flatMap { $0.clampedY == bounds.minY ? $0.preferredY : nil } ?? bounds.minY
+        super.setFrameSize(newSize)
+        var proposed = bounds
+        proposed.origin.y = preferredY
+        let y = constrainBoundsRect(proposed).minY
+        if y != bounds.minY {
+            scroll(to: NSPoint(x: bounds.minX, y: y))
+            enclosingScrollView?.reflectScrolledClipView(self)
+        }
+        clampedOffset = bounds.minY == preferredY ? nil : (preferredY, bounds.minY)
     }
 
     func scrollVertically(to y: CGFloat) {

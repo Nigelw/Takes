@@ -1359,8 +1359,12 @@ struct ContentView: View {
     /// The lane strip under the pointer: its band brightens, and so do the
     /// playhead's keylines across it.
     @State private var hoveredStripTrackID: SessionTrack.ID?
-    @State private var mainWindow: NSWindow?
-    @State private var mainWindowIsKey = true
+    /// The main window and its key status, owned by `WorkspaceView`.
+    private let mainWindow: NSWindow?
+    private let mainWindowIsKey: Bool
+    /// The main window as the mouse monitor's AppKit closure reads it: the
+    /// closure outlives this view value, so it can't read `mainWindow`.
+    @State private var monitoredWindow = MonitoredWindow()
     @State private var loopDraft: LoopDraft?
     @State private var loopResizeDraft: LoopRegion?
     /// Row indices whose lanes may rasterize: the rows intersecting the
@@ -1418,12 +1422,16 @@ struct ContentView: View {
     init(
         coordinator: PlaylistCoordinator,
         openFileCommandState: OpenFileCommandState,
+        mainWindow: NSWindow?,
+        mainWindowIsKey: Bool,
         windowIsDropTargeted: Bool,
         importProviders: @escaping ([NSItemProvider]) -> Bool,
         locateVersion: @escaping (PlaylistVersion.ID) -> Void = { _ in }
     ) {
         self.coordinator = coordinator
         self.openFileCommandState = openFileCommandState
+        self.mainWindow = mainWindow
+        self.mainWindowIsKey = mainWindowIsKey
         self.windowIsDropTargeted = windowIsDropTargeted
         self.importProviders = importProviders
         self.locateVersion = locateVersion
@@ -1435,35 +1443,14 @@ struct ContentView: View {
             .disabled(!isComparisonActive)
             .accessibilityHidden(!isComparisonActive)
             .frame(minWidth: TakesWindowPolicy.minimumWidth)
-            .environment(\.transportAppearance, settings.transportAppearance)
+            // Covers the playlist as compare fades in over it.
             .background(WindowBackground().ignoresSafeArea())
-            .background {
-                MainWindowConfigurationView { window in
-                    mainWindow = window
-                    mainWindowIsKey = window.isKeyWindow
-                }
-            }
-            .overlay {
-                if !mainWindowIsKey {
-                    InactiveWindowInteractionShield(window: mainWindow)
-                        .ignoresSafeArea()
-                }
+            .onChange(of: mainWindow.map(ObjectIdentifier.init), initial: true) { _, _ in
+                monitoredWindow.window = mainWindow
             }
             .onAppear {
                 setupMouseMonitor()
                 waveformStore.sync(tracks: controller.session.tracks, context: controller.runtimeContext)
-                NSApp.appearance = settings.appearanceTheme.nsAppearance
-            }
-            .onChange(of: settings.appearanceTheme) { _, theme in
-                NSApp.appearance = theme.nsAppearance
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-                guard notification.object as? NSWindow === mainWindow else { return }
-                mainWindowIsKey = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
-                guard notification.object as? NSWindow === mainWindow else { return }
-                mainWindowIsKey = false
             }
             .onChange(of: controller.session.tracks) { _, tracks in
                 waveformStore.sync(tracks: tracks, context: controller.runtimeContext)
@@ -1925,11 +1912,15 @@ struct ContentView: View {
         playheadDragX = nil
         guard isComparisonActive else { return }
         commitPlayheadDrag(atX: x, waveformWidth: waveformWidth)
-        // The playhead now sits under the pointer, so the grab cursor is the
-        // right resting state. Record it centrally so the next pointer move
-        // can reset it if the pointer is no longer on the grabber.
+        // The drag held the closed hand. Settle on the cursor for where the
+        // button came up: the open hand back on the playhead, the arrow when
+        // released outside the timeline.
         timelineCursorShape = .playheadGrab
-        NSCursor.openHand.set()
+        if let event = NSApp.currentEvent {
+            updateTimelineCursor(for: event)
+        } else {
+            NSCursor.openHand.set()
+        }
     }
 
     private func clampedPlayheadDragX(_ x: CGFloat, waveformWidth: CGFloat) -> CGFloat {
@@ -2323,6 +2314,18 @@ struct ContentView: View {
         } else {
             let time = globalTime(atX: location.x, width: waveformWidth)
             isStart ? commitLoopResize(start: time) : commitLoopResize(end: time)
+            // In the lanes the edge has followed the pointer, and its own
+            // pointer style holds. Released elsewhere, settle the cursor
+            // there (the arrow, or the hand on the ruler's grabber) rather
+            // than leave the resize cursor until the pointer moves.
+            let lanesHeight = CompareLaneLayout.contentHeight(laneCount: controller.session.tracks.count)
+            let isInLanes = (0...waveformWidth).contains(location.x) && location.y >= 0 && location.y < lanesHeight
+            if !isInLanes, let event = NSApp.currentEvent {
+                // Not `.standard`, so the manager sets the arrow rather than
+                // assume it is already showing.
+                timelineCursorShape = .playheadGrab
+                updateTimelineCursor(for: event)
+            }
         }
     }
 
@@ -2475,7 +2478,7 @@ struct ContentView: View {
 
     private func setupMouseMonitor() {
         let clickMonitor = MouseMonitor { event in
-            guard isComparisonActive, let window = event.window, window === mainWindow else { return }
+            guard isComparisonActive, let window = event.window, window === monitoredWindow.window else { return }
             let locationInWindow = event.locationInWindow
 
             if event.type == .mouseMoved {
@@ -2528,12 +2531,7 @@ struct ContentView: View {
     enum TimelineCursorShape {
         case standard
         case playheadGrab
-        case loopResize
     }
-
-    /// Pointer distance (points) from a loop edge within which the resize
-    /// cursor shows; matches the resize handles' hit strip half-width.
-    private static let loopResizeCursorRange: CGFloat = 6
 
     /// Decide which timeline cursor applies at the pointer and apply it on
     /// transitions only. Runs on every mouse-move; the math is a handful of
@@ -2544,7 +2542,7 @@ struct ContentView: View {
         guard
             let geometry = timelineCursorGeometry,
             let window = event.window,
-            window === mainWindow,
+            window === monitoredWindow.window,
             let contentView = window.contentView
         else {
             setTimelineCursor(.standard)
@@ -2580,26 +2578,16 @@ struct ContentView: View {
         }
 
         // The lanes: the playhead line, which draws over everything there
-        // and takes its own clicks (`TimelinePlayheadHitPolicy`), then the
-        // loop resize handles at the loop edges. Both draw over the lane
-        // strips and take their clicks there, so they come first.
+        // and takes its own clicks (`TimelinePlayheadHitPolicy`), so it wins
+        // over the loop edges' resize handles (whose pointer style is their
+        // own) and the lane strips.
         if y > seatBottom, abs(columnX - playheadX) <= Self.lanePlayheadHitWidth / 2 {
             setTimelineCursor(.playheadGrab)
             return
         }
 
-        if y > seatBottom, let loop = displayedLoopRegion {
-            let startX = xPosition(for: loop.start, width: geometry.waveformWidth)
-            let endX = xPosition(for: loop.end, width: geometry.waveformWidth)
-            if abs(columnX - startX) <= Self.loopResizeCursorRange
-                || abs(columnX - endX) <= Self.loopResizeCursorRange {
-                setTimelineCursor(.loopResize)
-                return
-            }
-        }
-
-        // Elsewhere a lane strip's badge/title/format and offset field keep
-        // their own cursor.
+        // Elsewhere the loop edges, a lane strip's badge/title/format and
+        // offset field keep their own cursor.
         setTimelineCursor(.standard)
     }
 
@@ -2614,8 +2602,6 @@ struct ContentView: View {
             NSCursor.arrow.set()
         case .playheadGrab:
             reassertTimelineCursor(NSCursor.openHand, shape: shape)
-        case .loopResize:
-            reassertTimelineCursor(NSCursor.resizeLeftRight, shape: shape)
         }
     }
 
@@ -2640,6 +2626,13 @@ struct ContentView: View {
         controller.magnifyTimeline(by: magnification, atFraction: fraction)
     }
 
+}
+
+/// Holds the main window for the mouse monitor, which runs outside SwiftUI's
+/// view updates. Weak, so a closed window is never kept alive.
+@MainActor
+private final class MonitoredWindow {
+    weak var window: NSWindow?
 }
 
 private struct LaneDropAnchorView: NSViewRepresentable {
@@ -3186,79 +3179,6 @@ final class TimelineScrollNSView: NSScrollView {
             viewportWidth: Double(width)
         )
         onMagnify?(Double(event.magnification) * Self.zoomSensitivity, fraction)
-    }
-}
-
-struct MainWindowConfigurationView: NSViewRepresentable {
-    let configure: @MainActor (NSWindow) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        configureWindow(for: view)
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        configureWindow(for: view)
-    }
-
-    private func configureWindow(for view: NSView) {
-        Task { @MainActor in
-            guard let window = view.window else { return }
-            configure(window)
-        }
-    }
-}
-
-struct InactiveWindowInteractionShield: NSViewRepresentable {
-    weak var window: NSWindow?
-
-    func makeNSView(context: Context) -> ShieldView {
-        let view = ShieldView()
-        view.targetWindow = window
-        return view
-    }
-
-    func updateNSView(_ view: ShieldView, context: Context) {
-        view.targetWindow = window
-    }
-
-    final class ShieldView: NSView {
-        weak var targetWindow: NSWindow?
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard !Self.shouldPassThrough(event: NSApp.currentEvent) else { return nil }
-            return super.hitTest(point)
-        }
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-            !Self.shouldPassThrough(event: event)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func rightMouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func otherMouseDown(with event: NSEvent) {
-            activateWindow()
-        }
-
-        override func scrollWheel(with event: NSEvent) {
-            activateWindow()
-        }
-
-        private func activateWindow() {
-            NSApp.activate(ignoringOtherApps: true)
-            (targetWindow ?? window)?.makeKeyAndOrderFront(nil)
-        }
-
-        private static func shouldPassThrough(event: NSEvent?) -> Bool {
-            event?.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command) == true
-        }
     }
 }
 
@@ -4027,6 +3947,18 @@ struct HoverSensor: NSViewRepresentable {
                 options: [.mouseEnteredAndExited, trackingActivity, .inVisibleRect],
                 owner: self
             ))
+            // AppKit calls this mid-layout; report after it, outside any
+            // SwiftUI update.
+            DispatchQueue.main.async { [weak self] in self?.syncWithPointer() }
+        }
+
+        /// A tracking area added with the pointer already inside reports no
+        /// entry, so match the pointer whenever the area changes: a view that
+        /// grows or moves under a still pointer reports it.
+        private func syncWithPointer() {
+            guard let window, trackingActivity != .activeInKeyWindow || window.isKeyWindow else { return }
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            setInside(visibleRect.contains(point))
         }
 
         override func mouseEntered(with event: NSEvent) { setInside(true) }
@@ -4461,13 +4393,11 @@ private struct LoopOverlayContentView: View {
 
     private func resizeHandle(atX x: CGFloat, isStart: Bool) -> some View {
         let hitWidth: CGFloat = 12
-        // Cursor feedback (resizeLeftRight) is handled by the mouse-monitor
-        // cursor manager — SwiftUI hover doesn't fire reliably underneath the
-        // NSView-based timeline scroll overlay.
         return Rectangle()
             .fill(Color.white.opacity(0.001))
             .frame(width: hitWidth, height: height)
             .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
             .offset(x: x - hitWidth / 2)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(ContentView.loopColumnSpace))
