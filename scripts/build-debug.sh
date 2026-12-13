@@ -1,16 +1,34 @@
 #!/usr/bin/env bash
-# Usage: bash scripts/build-debug.sh [--no-build]
+# Usage: bash scripts/build-debug.sh [--no-build] [audio files...]
 # Builds the Debug app (unless --no-build), quits this build if it is running,
 # then launches it. Other copies, such as /Applications/Takes.app, are left
-# alone. A failed build prints the compiler errors and exits non-zero,
-# leaving any running Takes alone and launching nothing.
+# alone. Audio files given after the options open in the launched build,
+# appended to its restored playlist. A failed build prints the compiler
+# errors and exits non-zero, leaving any running Takes alone and launching
+# nothing.
 # Run from the Takes/ repo root.
 set -euo pipefail
 
 APP=".derived-data/Build/Products/Debug/Takes.app"
 LOG=".derived-data/build-debug.log"
 
-if [[ "${1:-}" != "--no-build" ]]; then
+build=1
+if [[ "${1:-}" == "--no-build" ]]; then
+  build=0
+  shift
+fi
+
+# Absolute paths, checked before anything is built or quit.
+files=()
+for f in "$@"; do
+  if [[ ! -f "$f" ]]; then
+    echo "ERROR: $f is not a file." >&2
+    exit 1
+  fi
+  files+=("$(cd "$(dirname "$f")" && pwd)/$(basename "$f")")
+done
+
+if [[ $build -eq 1 ]]; then
   echo "Building Takes..."
   mkdir -p .derived-data
   status=0
@@ -63,8 +81,16 @@ fi
 
 echo "Launching $APP..."
 # -n: launch this bundle even when another copy with the same bundle ID is
-# running; without it, open may only bring that copy forward.
-open -n "$APP"
+# running; without it, open may only bring that copy forward. Files go to the
+# new process, never to that copy, so they open with the launch rather than
+# through a later open -a, which Launch Services could route to either.
+if [[ ${#files[@]} -gt 0 ]]; then
+  echo "Opening ${#files[@]} file(s) in it."
+  # open -a needs an absolute path to the app.
+  open -n -a "$(cd "$APP" && pwd)" "${files[@]}"
+else
+  open -n "$APP"
+fi
 
 # Wait until the process appears (up to 10 s)
 for i in $(seq 1 20); do

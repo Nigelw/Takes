@@ -60,16 +60,15 @@ After the script prints `Takes is running`, use computer-use tools to interact:
 
 ## Load audio files (agent path)
 
-To get audio into the app, **don't drive the open dialog with computer-use**. Instead load files straight from the shell. The app declares `public.audio` as a handled document type and routes opened URLs through `AppDelegate.application(_:open:)`, so `open -a` lands in the same code path as File ▸ Open / drag-and-drop:
+To get audio into the app, **don't drive the open dialog with computer-use**. Instead pass the files to `build-debug.sh`, which relaunches the Debug build with them. The app declares `public.audio` as a handled document type and routes opened URLs through `AppDelegate.application(_:open:)`, the same code path as File ▸ Open / drag-and-drop:
 
 ```bash
-APP="$PWD/.derived-data/Build/Products/Debug/Takes.app"
-open -a "$APP" "/abs/path/track-a.m4a" "/abs/path/track-b.m4a"
+bash scripts/build-debug.sh --no-build "Private/Audio Samples/track-a.m4a" "Private/Audio Samples/track-b.m4a"
 ```
 
-- Use **absolute file paths** (and an absolute path to the `.app`).
-- This **appends** to the current session, like opening files normally. For a clean load, quit/relaunch first (or click Clear All).
-- The app must already be built and launched once so Launch Services has it registered (`build-debug.sh` handles build + launch).
+- Leave out `--no-build` to build first. Relative paths are fine; the script makes them absolute.
+- The relaunched build restores its playlist first, so the files **append** to it, like opening files normally. For a clean load, click Clear All first.
+- Don't use `open -a "$APP" files…`. An installed Takes in `/Applications` has the same bundle ID, and Launch Services may hand the files to it instead of the Debug build. The script opens them with `open -n` as part of the launch, so they reach the new Debug process.
 - Sample audio for testing lives in `Private/Audio Samples/` (e.g. the two `Where to Begin` takes make a good comparison pair).
 
 After loading, use computer-use only for what genuinely needs eyes — confirming the waveform rendered, checking playback, reading the UI.
