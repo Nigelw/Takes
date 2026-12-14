@@ -27,7 +27,7 @@ Fix: when moving into Rejected, choose a Finder-style unique name
 (`Song Mix 2.wav`). `rejectionOriginalURL` already stores the original path,
 so restoring still works. Failing on a collision is fine for the move back.
 
-### 2. Restoring gets stuck once the file's surroundings change
+### 2. Restoring gets stuck once the file's surroundings change (fixed)
 
 The move back (`RejectedFileMove.swift:54-58`) requires the file to be at
 exactly `<original parent>/Rejected/<original name>`. That check fails if:
@@ -42,12 +42,12 @@ stays set. Re-rejecting skips the move because `rejectionOriginalURL != nil`,
 so every later clear fails the same way. The version can't be repaired from
 inside the app.
 
-Fix:
-
-- If the file is already at `original`, clear `rejectionOriginalURL` and
-  report success.
-- Otherwise, restore into the parent of the Rejected folder the file is in
-  now, using its current name.
+Fixed: when clearing, `RejectedFileMove` no longer compares the file's
+location with `rejectionOriginalURL`. A file still in a folder named Rejected
+(any case) is restored into that folder's parent under its current name. A
+file found anywhere else is left in place and `rejectionOriginalURL` is
+cleared. Covered by
+`clearingRejectionRestoresAfterTheFileOrItsFolderChanges`.
 
 ### 3. A lowercase `rejected` folder probably breaks restoring
 
@@ -55,8 +55,9 @@ Fix:
 APFS, so the file goes into `rejected/`. Bookmark resolution probably
 returns the on-disk case, so the check at `RejectedFileMove.swift:56` (a
 case-sensitive string comparison of `/A/rejected` with `/A/Rejected`) would
-fail and lead to finding 2. Moderate confidence; untested. Comparing file
-resource identifiers instead of path strings would avoid it.
+fail and lead to finding 2. Moderate confidence; untested. The fix for
+finding 2 removes that comparison, so restoring no longer depends on the
+folder's case.
 
 ### 4. A failed reject is never retried
 
@@ -66,13 +67,19 @@ later: not when the volume returns, and not when the setting is turned on.
 Turning on "Move rejected files" also doesn't move anything already
 rejected. Decide whether that is intended.
 
-### 5. Moving a version between items doesn't move its file
+### 5. Moving a version between items doesn't move its file (fixed)
 
 Only `toggleRejection` passes `rejectionDestination`. Dragging or grouping a
 version out of a rejected item into a kept item leaves its file in
 `Rejected/` while the version shows as kept. A version moved into a rejected
 item is never moved to Rejected. Toggling reject and then clear fixes the
 state, but it is inconsistent until then.
+
+Fixed: every workspace edit now moves the files of versions whose effective
+rejection (item or version flag) changed. Leaving a rejected item restores
+the file; entering one moves it to Rejected when the setting is on. Undo and
+Redo move it back. Covered by
+`movingVersionsBetweenRejectedAndKeptItemsMovesTheirFiles`.
 
 ## Overlooked conditions
 
@@ -104,11 +111,11 @@ Existing tests cover the basic move, a Codable round trip, Undo and Redo with
 playback active, and a restore collision. Not covered:
 
 - Re-bounce to the same filename, then reject twice (bug 1)
-- Rename the album folder in Finder, then clear (bug 2)
+- Rename the album folder in Finder, then clear (bug 2, now has a unit test)
 - Create a lowercase `rejected` folder first (bug 3)
 - Reject while the volume is unmounted, then remount (bug 4)
-- Drag a version out of a rejected group (bug 5)
+- Drag a version out of a rejected group (bug 5, now has a unit test)
 - Add to Music, then reject or clear (condition 1)
 - Open the Rejected folder in Finder, then clear everything (condition 4)
 
-Bugs 1 and 2 are the most likely in normal use.
+Bugs 1 and 2 were the most likely in normal use. Bug 1 remains open.

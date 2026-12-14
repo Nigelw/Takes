@@ -49,15 +49,21 @@ enum RejectedFileMove {
         }
 
         let original = reference.rejectionOriginalURL
+        let isInRejectedFolder = sourceFolder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame
         let folder: URL
         let destination: URL
-        if let original {
-            folder = original.deletingLastPathComponent().appendingPathComponent(folderName, isDirectory: true)
-            guard original.isFileURL, sourceFolder.path == folder.path,
-                  original.lastPathComponent == source.lastPathComponent else { throw MoveError.unexpectedLocation }
-            destination = original
+        if original != nil {
+            // The file left its Rejected folder another way (moved back by
+            // hand, or elsewhere): leave it where it is.
+            if !isInRejectedFolder {
+                return makeFileReference(for: source, from: reference, original: nil)
+            }
+            // Restore beside the Rejected folder the file is in now, so a
+            // renamed parent folder or a renamed file still restores.
+            folder = sourceFolder
+            destination = sourceFolder.deletingLastPathComponent().appendingPathComponent(source.lastPathComponent)
         } else {
-            if sourceFolder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame { return nil }
+            if isInRejectedFolder { return nil }
             folder = sourceFolder.appendingPathComponent(folderName, isDirectory: true)
             destination = folder.appendingPathComponent(source.lastPathComponent)
         }
@@ -90,19 +96,24 @@ enum RejectedFileMove {
         if let waveform = WaveformCache.shared.waveform(for: waveformIdentity) {
             WaveformCache.shared.insert(waveform, for: WaveformSource.Identity(url: destination))
         }
-        var updated = PlaylistWorkspaceStore.makeFileReference(for: destination, isWorkspaceOwned: reference.isWorkspaceOwned)
-        updated.rejectionOriginalURL = original == nil ? source : nil
+        return makeFileReference(for: destination, from: reference, original: original == nil ? source : nil)
+    }
+
+    private static func makeFileReference(
+        for url: URL, from reference: PlaylistFileReference, original: URL?
+    ) -> PlaylistFileReference {
+        var updated = PlaylistWorkspaceStore.makeFileReference(for: url, isWorkspaceOwned: reference.isWorkspaceOwned)
+        updated.rejectionOriginalURL = original
         return updated
     }
 
     private enum MoveError: LocalizedError {
-        case unavailable, unsupportedFile, unexpectedLocation, unsupportedFolder, destinationExists
+        case unavailable, unsupportedFile, unsupportedFolder, destinationExists
 
         var errorDescription: String? {
             switch self {
             case .unavailable: "File not found or unreadable."
             case .unsupportedFile: "Only regular files can be moved."
-            case .unexpectedLocation: "The file is outside its original Rejected folder."
             case .unsupportedFolder: "The Rejected folder must be a directory beside the source file."
             case .destinationExists: "A file with this name already exists at the destination."
             }

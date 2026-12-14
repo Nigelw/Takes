@@ -2017,6 +2017,108 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
+    @Test func clearingRejectionRestoresAfterTheFileOrItsFolderChanges() throws {
+        let files = FileManager.default
+        let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+        settings.movesRejectedFiles = true
+
+        func rejectedSetup(_ name: String) throws -> (PlaylistCoordinator, PlaylistItem, URL) {
+            let url = try makeTemporaryAudioFile(name: name)
+            let source = PlaylistFileReference.canonicalURL(for: url)
+            let item = PlaylistItem(title: "Track", versions: [.init(file: .init(storedURL: source), metadata: .init())])
+            let coordinator = PlaylistCoordinator(workspace: .init(items: [item]), settings: settings)
+            coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
+            #expect(coordinator.workspace.allVersions.first?.file.rejectionOriginalURL == source)
+            return (coordinator, item, source)
+        }
+        func expectRestored(_ coordinator: PlaylistCoordinator, at url: URL) {
+            #expect(coordinator.rejectedFileMoveFailures.isEmpty)
+            #expect(files.fileExists(atPath: url.path))
+            #expect(coordinator.workspace.allVersions.first?.file.storedURL.path == url.path)
+            #expect(coordinator.workspace.allVersions.first?.file.rejectionOriginalURL == nil)
+        }
+
+        // The parent folder was renamed in Finder.
+        let (renamedParent, parentItem, parentSource) = try rejectedSetup("parent.wav")
+        let oldParent = parentSource.deletingLastPathComponent()
+        let newParent = oldParent.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: newParent) }
+        try files.moveItem(at: oldParent, to: newParent)
+        renamedParent.toggleRejection(itemIDs: [parentItem.id], undoManager: nil)
+        expectRestored(renamedParent, at: newParent.appendingPathComponent("parent.wav"))
+        #expect(!files.fileExists(atPath: newParent.appendingPathComponent("Rejected").path))
+
+        // The file was renamed inside Rejected.
+        let (renamedFile, fileItem, fileSource) = try rejectedSetup("file.wav")
+        defer { try? files.removeItem(at: fileSource.deletingLastPathComponent()) }
+        let rejectedFolder = fileSource.deletingLastPathComponent().appendingPathComponent("Rejected")
+        try files.moveItem(at: rejectedFolder.appendingPathComponent("file.wav"),
+                           to: rejectedFolder.appendingPathComponent("renamed.wav"))
+        renamedFile.toggleRejection(itemIDs: [fileItem.id], undoManager: nil)
+        expectRestored(renamedFile, at: fileSource.deletingLastPathComponent().appendingPathComponent("renamed.wav"))
+
+        // The file was moved back by hand; Reject moves it again afterwards.
+        let (movedBack, backItem, backSource) = try rejectedSetup("back.wav")
+        defer { try? files.removeItem(at: backSource.deletingLastPathComponent()) }
+        let backRejected = backSource.deletingLastPathComponent().appendingPathComponent("Rejected/back.wav")
+        try files.moveItem(at: backRejected, to: backSource)
+        movedBack.toggleRejection(itemIDs: [backItem.id], undoManager: nil)
+        expectRestored(movedBack, at: backSource)
+        movedBack.toggleRejection(itemIDs: [backItem.id], undoManager: nil)
+        #expect(files.fileExists(atPath: backRejected.path))
+        #expect(movedBack.workspace.allVersions.first?.file.rejectionOriginalURL == backSource)
+    }
+
+    @MainActor
+    @Test func movingVersionsBetweenRejectedAndKeptItemsMovesTheirFiles() throws {
+        let urls = try ["out.wav", "in.wav", "stay.wav"].map { try makeTemporaryAudioFile(name: $0) }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        let sources = urls.map(PlaylistFileReference.canonicalURL(for:))
+        let rejected = sources.map {
+            $0.deletingLastPathComponent().appendingPathComponent("Rejected").appendingPathComponent($0.lastPathComponent)
+        }
+        let versions = sources.map { PlaylistVersion(file: .init(storedURL: $0), metadata: .init()) }
+        let rejectedItem = PlaylistItem(title: "Rejected", versions: [versions[0], versions[2]])
+        let keptItem = PlaylistItem(title: "Kept", versions: [versions[1]])
+        let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+        settings.movesRejectedFiles = true
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [rejectedItem, keptItem]), settings: settings)
+        let files = FileManager.default
+        func file(_ index: Int) -> PlaylistFileReference? {
+            coordinator.workspace.allVersions.first { $0.id == versions[index].id }?.file
+        }
+        coordinator.toggleRejection(itemIDs: [rejectedItem.id], undoManager: nil)
+        #expect(files.fileExists(atPath: rejected[0].path))
+
+        // Out of a rejected item: the file returns, and Undo moves it back.
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        #expect(coordinator.moveVersions([versions[0].id], to: keptItem.id, before: nil, undoManager: undo))
+        undo.endUndoGrouping()
+        #expect(files.fileExists(atPath: sources[0].path))
+        #expect(file(0)?.rejectionOriginalURL == nil)
+        #expect(files.fileExists(atPath: rejected[2].path))
+        undo.undo()
+        #expect(files.fileExists(atPath: rejected[0].path))
+        #expect(file(0)?.storedURL.path == rejected[0].path)
+        undo.redo()
+        #expect(files.fileExists(atPath: sources[0].path))
+        #expect(file(0)?.rejectionOriginalURL == nil)
+
+        // Into a rejected item: the file follows the setting.
+        settings.movesRejectedFiles = false
+        #expect(coordinator.moveVersions([versions[1].id], to: rejectedItem.id, before: nil, undoManager: nil))
+        #expect(files.fileExists(atPath: sources[1].path))
+        #expect(coordinator.moveVersions([versions[1].id], to: keptItem.id, before: nil, undoManager: nil))
+        settings.movesRejectedFiles = true
+        #expect(coordinator.moveVersions([versions[1].id], to: rejectedItem.id, before: nil, undoManager: nil))
+        #expect(files.fileExists(atPath: rejected[1].path))
+        #expect(file(1)?.rejectionOriginalURL == sources[1])
+        #expect(coordinator.rejectedFileMoveFailures.isEmpty)
+    }
+
+    @MainActor
     @Test func rejectUndoesAndRedoesAsOneEdit() {
         let a = PlaylistItem(title: "A", versions: ["a1", "a2"].map { makeVersion("\($0).wav") })
         let coordinator = PlaylistCoordinator(workspace: PlaylistWorkspace(items: [a]))

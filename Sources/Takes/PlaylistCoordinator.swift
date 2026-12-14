@@ -871,6 +871,24 @@ final class PlaylistCoordinator {
 
     func dismissRejectedFileMoveFailures() { rejectedFileMoveFailures = [] }
 
+    /// File moves for edits other than Reject: a version whose effective
+    /// rejection changes because it moved to another item follows it into or
+    /// out of Rejected, as Reject and Clear Rejection would move it.
+    private func rejectionChangeDestination(
+        from before: PlaylistWorkspace
+    ) -> (PlaylistItem, PlaylistVersion) -> Bool? {
+        var wasRejected: [PlaylistVersion.ID: Bool] = [:]
+        for item in before.items {
+            for version in item.versions { wasRejected[version.id] = item.isRejected || version.isRejected }
+        }
+        let movesToRejected = settings?.movesRejectedFiles == true
+        return { item, version in
+            let rejected = item.isRejected || version.isRejected
+            guard let previous = wasRejected[version.id], previous != rejected else { return nil }
+            return rejected ? (movesToRejected ? true : nil) : false
+        }
+    }
+
     // MARK: - Organization
 
     @discardableResult
@@ -1980,12 +1998,16 @@ final class PlaylistCoordinator {
         do {
             var candidate = before
             try mutation(&candidate)
-            let fileMoves = rejectionDestination.map { RejectedFileMove.apply(to: &candidate, destination: $0) }
+            let fileMoves = RejectedFileMove.apply(
+                to: &candidate, destination: rejectionDestination ?? rejectionChangeDestination(from: before)
+            )
             workspace = candidate
             let modeBeforeMutation = mode
             synchronizeModeWithWorkspaceView()
-            let movedFiles = fileMoves?.urls ?? [:]
-            if let fileMoves { rejectedFileMoveFailures = fileMoves.failures }
+            let movedFiles = fileMoves.urls
+            if rejectionDestination != nil || !fileMoves.failures.isEmpty {
+                rejectedFileMoveFailures = fileMoves.failures
+            }
             syncRuntimeRejection(movedFiles: movedFiles)
             let removedFromRuntime = removedVersionID.map { removeComparisonVersionFromRuntime($0) } ?? false
             let movedFileIDs = Set(movedFiles.keys)
