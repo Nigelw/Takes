@@ -41,7 +41,7 @@ Measured results (Release, Activity Monitor/top):
 | 1 track playing | 39% | ~2% |
 | 10 tracks playing | 90% | ~5% |
 | 18–20 tracks playing | 105% | ~8.5% |
-| Paused / idle | 3–4% | 0.0% |
+| Idle after pause grace period | 3–4% | 0.0% |
 
 Two of this plan's assumptions were **wrong**; corrections that shaped the fix:
 
@@ -62,7 +62,19 @@ Two of this plan's assumptions were **wrong**; corrections that shaped the fix:
    **Any future "smooth motion during playback" feature must use CA, not
    SwiftUI animation or TimelineView.**
 
-Also done: engine pause on pause/stop/end (idle 0%), equatable
+Pause silences the players immediately and keeps the engine running for five
+seconds. Play cancels the pending engine pause. Stop and the end of the playlist
+pause the engine immediately. During manual or automatic track changes, reuse
+the running engine until the next playable item starts or traversal ends.
+Restarting audio hardware can block the main thread for hundreds of milliseconds
+on Bluetooth. The delay varies by output device.
+
+To check this behavior, play two short files with Repeat Off. Try Pause and
+Play within five seconds, then after ten seconds. Check Next, Previous and
+automatic advance for a hardware restart. Check idle CPU after the grace
+period and at the end of the last file.
+
+Also done: equatable
 `WaveformLaneView`, Now-Playing set-and-forget via `withObservationTracking`,
 waveform QoS bump, mouse-monitor + pulse-animation idle fixes.
 

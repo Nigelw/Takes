@@ -19,7 +19,7 @@ final class PlaybackController {
 
     /// Called only when a Repeat Off session reaches its natural end.
     /// Pausing, stopping, replacement, and playback errors do not call it.
-    @ObservationIgnored var onPlaybackEnded: ((PlaylistRuntimeContext?) -> Void)?
+    @ObservationIgnored var onPlaybackEnded: (@MainActor (PlaylistRuntimeContext?) async -> Void)?
 
     /// The window currently drawn, in absolute seconds — a sub-window of the
     /// content range `[timelineStart, timelineEnd]`; when it equals the content
@@ -154,6 +154,13 @@ final class PlaybackController {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var engineConfigurationObserver: NotificationObserverToken?
     @ObservationIgnored private var scrollAnimationTimer: Timer?
+    @ObservationIgnored private var idleEnginePauseTask: Task<Void, Never>?
+    private let idleEnginePauseDelay: Duration
+
+    #if DEBUG
+    var isEngineRunning: Bool { engine.isRunning }
+    @ObservationIgnored private(set) var engineStartCount = 0
+    #endif
     @ObservationIgnored private var scrollAnimation: ScrollAnimation?
     @ObservationIgnored private var isTimelineScrollActive = false
 
@@ -199,8 +206,10 @@ final class PlaybackController {
 
     init(
         loader: AudioFileLoading = AudioFileLoader(),
-        libraryTrackSelector: LibraryTrackSelecting = LibraryTrackSelectionLoader()
+        libraryTrackSelector: LibraryTrackSelecting = LibraryTrackSelectionLoader(),
+        idleEnginePauseDelay: Duration = .seconds(5)
     ) {
+        self.idleEnginePauseDelay = idleEnginePauseDelay
         self.loader = loader
         self.libraryTrackSelector = libraryTrackSelector
         engineConfigurationObserver = NotificationObserverToken(NotificationCenter.default.addObserver(
@@ -231,10 +240,12 @@ final class PlaybackController {
     /// failures or a superseded replacement leave the previous runtime intact.
     /// Once commit begins, a scheduling failure leaves the new runtime stopped.
     /// The supplied session's IDs, gain, offsets, repeat/loop configuration,
-    /// and playing state are preserved.
+    /// and playing state are preserved. Pass resumePlayback to play a paused
+    /// candidate immediately after commit without cycling the audio hardware.
     func replaceRuntimeSession(
         _ newSession: ComparisonSession,
-        context: PlaylistRuntimeContext
+        context: PlaylistRuntimeContext,
+        resumePlayback: Bool = false
     ) async throws {
         guard newSession.tracks.count <= Self.maximumTrackCount else {
             let skippedFileNames = Array(newSession.tracks.dropFirst(Self.maximumTrackCount))
@@ -281,7 +292,8 @@ final class PlaybackController {
             try commitRuntimeSession(
                 newSession,
                 context: context,
-                preparedTracks: preparedTracks
+                preparedTracks: preparedTracks,
+                resumePlayback: resumePlayback
             )
             pendingRuntimeContext = nil
         } catch is CancellationError {
@@ -420,7 +432,8 @@ final class PlaybackController {
     private func commitRuntimeSession(
         _ newSession: ComparisonSession,
         context: PlaylistRuntimeContext,
-        preparedTracks: [(sessionTrack: SessionTrack, file: AVAudioFile)]
+        preparedTracks: [(sessionTrack: SessionTrack, file: AVAudioFile)],
+        resumePlayback: Bool
     ) throws {
         stopScrollAnimation()
         teardownRuntimeTracks()
@@ -455,11 +468,14 @@ final class PlaybackController {
             return
         }
 
-        for runtime in runtimeTracksInSessionOrder() {
-            runtime.player.stop()
+        // Use normal Play semantics for playlist handoffs, including rewind
+        // at EOF and keeping the loaded item available if output startup fails.
+        if resumePlayback && session.isPlayable {
+            play()
+        } else {
+            applyAudibility()
+            pauseEngine()
         }
-        applyAudibility()
-        pauseEngine()
     }
 
     /// Leave the controller in a stopped, empty-runtime state when scheduling a
@@ -618,6 +634,7 @@ final class PlaybackController {
         timer?.invalidate()
         playbackError = error
         applyAudibility()
+        pauseEngine()
     }
 
     private func restorePlaybackAfterTrackMutation(at resumePosition: TimeInterval) {
@@ -727,6 +744,7 @@ final class PlaybackController {
         } catch {
             playbackError = .engineStartFailed
         }
+        if !session.isPlaying { pauseEngine() }
     }
 
     func pause() {
@@ -744,7 +762,7 @@ final class PlaybackController {
         // iteration is discarded — forget it now.
         isLoopPreQueued = false
         timer?.invalidate()
-        pauseEngine()
+        scheduleEnginePause()
     }
 
     func stop() {
@@ -763,13 +781,20 @@ final class PlaybackController {
         pauseEngine()
     }
 
-    /// Stop the engine's render thread while no transport is running so an
-    /// idle Takes costs ~0% CPU. Every resume path goes through `play()`,
-    /// which calls `ensureEngineRunning()` and reschedules players from
-    /// scratch, so nothing depends on the engine staying hot while paused.
+    /// Only an explicit pause gets a grace period for quick resumes.
+    private func scheduleEnginePause() {
+        idleEnginePauseTask?.cancel()
+        idleEnginePauseTask = Task { [weak self, idleEnginePauseDelay] in
+            try? await Task.sleep(for: idleEnginePauseDelay)
+            guard !Task.isCancelled, let self, !self.session.isPlaying else { return }
+            self.pauseEngine()
+        }
+    }
+
     private func pauseEngine() {
-        guard engine.isRunning else { return }
-        engine.pause()
+        idleEnginePauseTask?.cancel()
+        idleEnginePauseTask = nil
+        if engine.isRunning { engine.pause() }
     }
 
     func seek(to seconds: TimeInterval) {
@@ -999,6 +1024,7 @@ final class PlaybackController {
         timer?.invalidate()
         recalculateSessionDuration()
         applyAudibility()
+        pauseEngine()
     }
 
     func setGain(_ trackID: SessionTrack.ID, db: Float) {
@@ -1762,10 +1788,15 @@ final class PlaybackController {
     }
 
     private func ensureEngineRunning() throws {
+        idleEnginePauseTask?.cancel()
+        idleEnginePauseTask = nil
         configureEngine()
         if !engine.isRunning {
             do {
                 try engine.start()
+                #if DEBUG
+                engineStartCount += 1
+                #endif
             } catch {
                 throw PlaybackError.engineStartFailed
             }
@@ -2088,12 +2119,12 @@ final class PlaybackController {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.refreshTransportTick()
+                await self?.refreshTransportTick()
             }
         }
     }
 
-    private func refreshTransportTick() {
+    private func refreshTransportTick() async {
         guard session.isPlaying else { return }
         let transport = currentTransportPosition()
         // Deliberately no `session.transportPosition` write here: `session` is
@@ -2115,7 +2146,15 @@ final class PlaybackController {
         switch Self.advanceAtEnd(mode: session.repeatMode, canSwitch: session.canSwitchPlayback) {
         case .stop:
             let reachedNaturalRepeatOffEnd = session.repeatMode == .off && session.loopRegion == nil
-            stopAtEnd(notifyPlaybackEnded: reachedNaturalRepeatOffEnd)
+            parkAtEnd()
+            // Let the playlist reuse the running engine through the handoff.
+            let endedContext = runtimeContext
+            if reachedNaturalRepeatOffEnd {
+                await onPlaybackEnded?(endedContext)
+            }
+            if runtimeContext == endedContext, !session.isPlaying, idleEnginePauseTask == nil {
+                pauseEngine()
+            }
         case .restart:
             handleLoopWrap(switchTrack: false)
         case .switchThenRestart:
@@ -2186,7 +2225,12 @@ final class PlaybackController {
     /// Stop playback at the end of the playable range (Repeat Off).
     /// Repeat Off: stop at the end of the playable range, leaving the playhead
     /// parked there. The next `play()` rewinds to the start of the range.
-    private func stopAtEnd(notifyPlaybackEnded: Bool = false) {
+    private func stopAtEnd() {
+        parkAtEnd()
+        pauseEngine()
+    }
+
+    private func parkAtEnd() {
         for runtime in runtimeTracksInSessionOrder() {
             runtime.player.stop()
         }
@@ -2197,11 +2241,6 @@ final class PlaybackController {
         playbackStartedFromTransport = session.transportPosition
         timer?.invalidate()
         applyAudibility()
-        pauseEngine()
-
-        if notifyPlaybackEnded {
-            onPlaybackEnded?(runtimeContext)
-        }
     }
 
     /// Jump the playhead back to `start` and keep playing without tearing the

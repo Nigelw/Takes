@@ -234,6 +234,39 @@ struct PlaylistRuntimeTests {
         #expect(controller.session.isPlaying == false)
     }
 
+    @MainActor
+    @Test
+    func pauseKeepsEngineReadyUntilTimeoutAndStopPausesImmediately() async throws {
+        let url = try makeTemporaryAudioFile(name: "engine-idle.wav", duration: 10)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let id = UUID()
+        let session = makeSession(
+            tracks: [SessionTrack(id: id, loadedTrack: makeTrack(url: url, duration: 10))],
+            activeTrackID: id, isPlaying: true
+        )
+        let controller = PlaybackController(idleEnginePauseDelay: .milliseconds(100))
+        defer { controller.stop() }
+        try await controller.replaceRuntimeSession(session, context: PlaylistRuntimeContext(itemID: UUID()))
+        controller.pause()
+        #expect(controller.isEngineRunning)
+        controller.play()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(controller.isEngineRunning)
+        #expect(controller.engineStartCount == 1)
+
+        controller.pause()
+        for _ in 0..<100 where controller.isEngineRunning {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(!controller.isEngineRunning)
+        controller.play()
+        #expect(controller.session.isPlaying)
+        #expect(controller.engineStartCount == 2)
+        controller.pause()
+        controller.stop()
+        #expect(!controller.isEngineRunning)
+    }
+
     private func makeSession(
         tracks: [SessionTrack],
         activeTrackID: SessionTrack.ID?,

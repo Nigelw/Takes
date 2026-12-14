@@ -1664,6 +1664,22 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
+    @Test func playingNextAndPreviousReuseTheRunningEngine() async throws {
+        let (coordinator, items, urls) = try makeCullingPlaylist(["a", "b"], rejected: [])
+        defer {
+            coordinator.controller.stop()
+            urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) }
+        }
+        await coordinator.playItem(id: items[0].id)
+        coordinator.next()
+        try await waitFor { coordinator.currentItemID == items[1].id }
+        coordinator.previous()
+        try await waitFor { coordinator.currentItemID == items[0].id }
+        #expect(coordinator.isPlaying)
+        #expect(coordinator.controller.engineStartCount == 1)
+    }
+
+    @MainActor
     @Test func naturalAdvanceSkipsRejectedTracksAndEndsWhenOnlyRejectedRemain() async throws {
         let short = try makeTemporaryAudioFile(name: "cull-short.wav", duration: 0.05)
         let urls = try ["rejected.wav", "kept.wav", "tail.wav"].map { try makeTemporaryAudioFile(name: "cull-\($0)", duration: 2) }
@@ -1681,6 +1697,8 @@ struct PlaylistCoordinatorTests {
         #expect(coordinator.isPlaying)
         #expect(!coordinator.listeningHistory.contains(rejected.id))
 
+        #expect(coordinator.controller.engineStartCount == 1)
+
         // Every remaining track rejected: playback ends at the last one heard.
         let tail = PlaylistItem(
             title: "Tail", versions: [makePlaylistVersion(url: urls[2], title: "Tail")], isRejected: true
@@ -1692,6 +1710,7 @@ struct PlaylistCoordinatorTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(ending.currentItemID == first.id)
         #expect(!ending.isPlaying)
+        #expect(!ending.controller.isEngineRunning)
     }
 
     @MainActor

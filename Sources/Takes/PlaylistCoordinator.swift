@@ -332,7 +332,7 @@ final class PlaylistCoordinator {
         )
         self.traversal.reset(currentID: self.currentItemID)
         self.controller.onPlaybackEnded = { [weak self] context in
-            self?.receivedPlaybackEnded(context)
+            await self?.receivedPlaybackEnded(context)
         }
         self.runtimeTrackCount = self.controller.runtimeTrackCount
     }
@@ -1503,7 +1503,9 @@ final class PlaylistCoordinator {
             loopRegion: nil
         )
         do {
-            try await controller.replaceRuntimeSession(session, context: context)
+            try await controller.replaceRuntimeSession(
+                session, context: context, resumePlayback: snapshot.isPlaying
+            )
             guard generation == navigationGeneration else {
                 if controller.runtimeContext == context {
                     controller.invalidateRuntimeContext()
@@ -1528,7 +1530,6 @@ final class PlaylistCoordinator {
             }
             currentVersionID = versionID
             fileIssues[versionID] = nil
-            if snapshot.isPlaying { controller.play() }
             updateListeningStateFromRuntime()
             clearError()
             return .activated
@@ -1585,7 +1586,9 @@ final class PlaylistCoordinator {
             } ?? session.tracks.first?.id
         }
         do {
-            try await controller.replaceRuntimeSession(session, context: context)
+            try await controller.replaceRuntimeSession(
+                session, context: context, resumePlayback: snapshot.isPlaying
+            )
             guard generation == navigationGeneration else {
                 if controller.runtimeContext == context {
                     controller.invalidateRuntimeContext()
@@ -1607,7 +1610,6 @@ final class PlaylistCoordinator {
                     controller.scrollTimeline(toVisibleStart: start)
                 }
             }
-            if snapshot.isPlaying, session.isPlayable { controller.play() }
             updateListeningStateFromRuntime()
             if autoAlignAfterActivation, controller.settings?.alignTracksOnOpen == true {
                 controller.autoAlignTracks()
@@ -1796,7 +1798,7 @@ final class PlaylistCoordinator {
         }
     }
 
-    private func receivedPlaybackEnded(_ context: PlaylistRuntimeContext?) {
+    private func receivedPlaybackEnded(_ context: PlaylistRuntimeContext?) async {
         guard let context,
               context == runtimeContext else { return }
         guard mode.itemID == nil else {
@@ -1804,7 +1806,9 @@ final class PlaylistCoordinator {
             return
         }
         updateListeningStateFromRuntime()
-        if currentItemID != nil { enqueuePlaylistAdvance(.naturalEnd) }
+        if let currentItemID {
+            await advancePlaylist(.naturalEnd, from: currentItemID, wasPlaying: true)
+        }
     }
 
     // MARK: - Workspace helpers
