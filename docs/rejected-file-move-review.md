@@ -1,0 +1,114 @@
+# Rejected File Move Review
+
+Code review of the "Move rejected files" setting, read at `main` d703e62. The
+feature was added in c977e29. The review is from reading the code only:
+nothing was built, run, or tested. Line numbers refer to d703e62.
+
+The core is `Sources/Takes/RejectedFileMove.swift`, called from
+`toggleRejection` (`PlaylistCoordinator.swift:863`) and
+`applyOrganizationUndo` (`PlaylistCoordinator.swift:2179`).
+
+The basic paths look correct: reject, clear, Undo, Redo, partial failures,
+and the restore collision. When a move fails, though, the rejection flag
+still changes, so the flag and the file's location can disagree. Several
+findings below follow from that.
+
+## Likely bugs
+
+### 1. Rejecting a second file with the same name fails
+
+The destination is always `Rejected/<same name>`. Reject `Song Mix.wav`,
+bounce a new `Song Mix.wav` to the same path, and reject that one too. The
+second reject finds the destination in `reservedPaths` (or `renamex_np`
+returns `EEXIST`) and fails with "A file with this name already exists at
+the destination." This is likely when re-bouncing takes.
+
+Fix: when moving into Rejected, choose a Finder-style unique name
+(`Song Mix 2.wav`). `rejectionOriginalURL` already stores the original path,
+so restoring still works. Failing on a collision is fine for the move back.
+
+### 2. Restoring gets stuck once the file's surroundings change
+
+The move back (`RejectedFileMove.swift:54-58`) requires the file to be at
+exactly `<original parent>/Rejected/<original name>`. That check fails if:
+
+- the parent folder was renamed or moved in Finder (the bookmark finds the
+  file, but `sourceFolder != folder`)
+- the file was renamed inside Rejected
+- the user moved the file back by hand
+
+The flag clears, the file stays where it is, and `rejectionOriginalURL`
+stays set. Re-rejecting skips the move because `rejectionOriginalURL != nil`,
+so every later clear fails the same way. The version can't be repaired from
+inside the app.
+
+Fix:
+
+- If the file is already at `original`, clear `rejectionOriginalURL` and
+  report success.
+- Otherwise, restore into the parent of the Rejected folder the file is in
+  now, using its current name.
+
+### 3. A lowercase `rejected` folder probably breaks restoring
+
+`createDirectory` is skipped because `fileExists` is case-insensitive on
+APFS, so the file goes into `rejected/`. Bookmark resolution probably
+returns the on-disk case, so the check at `RejectedFileMove.swift:56` (a
+case-sensitive string comparison of `/A/rejected` with `/A/Rejected`) would
+fail and lead to finding 2. Moderate confidence; untested. Comparing file
+resource identifiers instead of path strings would avoid it.
+
+### 4. A failed reject is never retried
+
+If the move fails (volume offline, no write permission, file busy), the
+version is still marked rejected and the file stays put. Nothing retries
+later: not when the volume returns, and not when the setting is turned on.
+Turning on "Move rejected files" also doesn't move anything already
+rejected. Decide whether that is intended.
+
+### 5. Moving a version between items doesn't move its file
+
+Only `toggleRejection` passes `rejectionDestination`. Dragging or grouping a
+version out of a rejected item into a kept item leaves its file in
+`Rejected/` while the version shows as kept. A version moved into a rejected
+item is never moved to Rejected. Toggling reject and then clear fixes the
+state, but it is inconsistent until then.
+
+## Overlooked conditions
+
+1. **Apple Music links.** c977e29 also adds "Add Rejected" to Music
+   playlists. If Music references files in place ("Copy files to Music Media
+   folder" off), moving a file after adding it can leave Music with a
+   missing-file entry. How Music handles moves on the same volume is
+   unconfirmed.
+2. **Locate drops the restore path.** Locate
+   (`PlaylistCoordinator.swift:1400`) builds a fresh reference, so
+   `rejectionOriginalURL` is lost and clearing won't move the file back.
+3. **Symlinked files.** `attributesOfItem` doesn't follow links, so a
+   symlinked file fails with "Only regular files can be moved." Reasonable,
+   but the message is unclear to someone who doesn't know the file is a link.
+4. **`.DS_Store` keeps empty Rejected folders.** `rmdir` fails once Finder has
+   written a `.DS_Store` inside, so the folder stays after everything is
+   restored.
+5. **File I/O on the main actor.** Bookmark resolution, stat, and rename run
+   synchronously for every target. A large selection on a network or slow
+   external volume freezes the UI.
+6. **In-flight work may use old paths (low confidence).** A runtime load that
+   captured its `newSession` before an `await` could open the old URL after
+   the move. Rejection doesn't cancel a pending refresh
+   (`runtimeRequiresRefresh` ignores moved files). The window looks narrow.
+
+## Manual tests
+
+Existing tests cover the basic move, a Codable round trip, Undo and Redo with
+playback active, and a restore collision. Not covered:
+
+- Re-bounce to the same filename, then reject twice (bug 1)
+- Rename the album folder in Finder, then clear (bug 2)
+- Create a lowercase `rejected` folder first (bug 3)
+- Reject while the volume is unmounted, then remount (bug 4)
+- Drag a version out of a rejected group (bug 5)
+- Add to Music, then reject or clear (condition 1)
+- Open the Rejected folder in Finder, then clear everything (condition 4)
+
+Bugs 1 and 2 are the most likely in normal use.
