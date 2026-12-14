@@ -340,6 +340,7 @@ extension FocusedValues {
 
 struct PlaylistCommands: Commands {
     let coordinator: PlaylistCoordinator
+    let mainWindow: MainWindowPresence
     @FocusedValue(\.playlistCommandContext) private var context
     @FocusedValue(\.playlistOrganizationAvailability) private var availability
     @FocusedValue(\.openFileCommandState) private var openFileCommandState
@@ -352,9 +353,9 @@ struct PlaylistCommands: Commands {
     var body: some Commands {
         CommandMenu("Track") {
             if !isComparison {
-                Button("Go to Current Track") { context?.selectCurrentTrack() }
+                Button("Go to Current Track") { goToCurrentTrack() }
                     .keyboardShortcut("l", modifiers: [.command])
-                    .disabled(context == nil || coordinator.currentItemID == nil || canUseGlobalMenuShortcuts != true)
+                    .disabled(!canGoToCurrentTrack)
                 Divider()
             }
 
@@ -399,6 +400,20 @@ struct PlaylistCommands: Commands {
             }
             .keyboardShortcut(.delete, modifiers: [.command])
             .disabled(openFileCommandState == nil || canClearTracks != true || canUseGlobalMenuShortcuts != true)
+        }
+    }
+
+    /// With the main window closed, reopens it and selects the current track.
+    private var canGoToCurrentTrack: Bool {
+        guard coordinator.currentItemID != nil else { return false }
+        return context == nil ? !mainWindow.isOpen : canUseGlobalMenuShortcuts == true
+    }
+
+    private func goToCurrentTrack() {
+        if let context {
+            context.selectCurrentTrack()
+        } else {
+            mainWindow.showAndPerform { _, playlist in playlist.selectCurrentTrack() }
         }
     }
 
