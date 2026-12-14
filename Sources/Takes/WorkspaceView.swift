@@ -10,6 +10,7 @@ struct WorkspaceView: View {
     @Binding private var lastMusicDestination: MusicPlaylistLibrary.Selection?
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var presentation: PlaylistPresentationState
     @StateObject private var openFiles: OpenFileCommandState
@@ -160,12 +161,17 @@ struct WorkspaceView: View {
     var body: some View {
         focusedContent
             .task {
-                guard !didStart else { return }
-                didStart = true
+                // SwiftUI keeps this view's state when the window closes and
+                // reopens, so the key monitor and open handlers, which stop on
+                // disappear, are installed on every appearance.
                 setupKeyboard()
-                await persistence.start()
-                restoreModeHeight()
+                if !didStart {
+                    didStart = true
+                    await persistence.start()
+                    restoreModeHeight()
+                }
                 configureOpenRouter()
+                appFileOpenRouter.mainWindow.windowDidAppear(openFiles: openFiles, playlist: commandContext)
             }
             .task(id: coverVersion?.id) {
                 if let coverVersion { artworkStore.load(for: coverVersion) }
@@ -232,7 +238,11 @@ struct WorkspaceView: View {
                 guard isWorkspaceTextEditingNotification(notification) else { return }
                 refreshTextInputFocus()
             }
-            .onDisappear { keyMonitor?.stop() }
+            .onDisappear {
+                keyMonitor?.stop()
+                appFileOpenRouter.detachHandlers()
+                appFileOpenRouter.mainWindow.windowDidDisappear()
+            }
     }
 
     private var windowContent: some View {
@@ -590,6 +600,8 @@ struct WorkspaceView: View {
     }
 
     private func configureOpenRouter() {
+        let openWindow = openWindow
+        appFileOpenRouter.mainWindow.openWindow = { openWindow(id: TakesWindowPolicy.mainWindowID) }
         appFileOpenRouter.setHandler { urls, destination in
             let previous = externalOpenTask
             externalOpenTask = Task { @MainActor in
@@ -1064,6 +1076,7 @@ struct WorkspaceView: View {
     }
 
     private func setupKeyboard() {
+        keyMonitor?.stop()
         let monitor = KeyMonitor { event in
             guard let mainWindow, event.window === mainWindow else { return false }
             // Read the focus at the key press. The notification-driven flag

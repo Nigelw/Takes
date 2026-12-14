@@ -95,6 +95,40 @@ enum AppOpenedURLResolver {
     }
 }
 
+/// Whether the main window is open, and a way to reopen it and run commands
+/// that need its workspace view. Menu commands that keep working with the
+/// window closed read `isOpen`.
+@MainActor
+@Observable
+final class MainWindowPresence {
+    typealias WindowAction = @MainActor (OpenFileCommandState, PlaylistCommandContext) -> Void
+
+    private(set) var isOpen = false
+    @ObservationIgnored var openWindow: (@MainActor () -> Void)?
+    @ObservationIgnored private var pendingActions: [WindowAction] = []
+
+    func show() {
+        openWindow?()
+    }
+
+    /// Reopens the window and runs `action` once its workspace is ready.
+    func showAndPerform(_ action: @escaping WindowAction) {
+        pendingActions.append(action)
+        show()
+    }
+
+    func windowDidAppear(openFiles: OpenFileCommandState, playlist: PlaylistCommandContext) {
+        isOpen = true
+        let actions = pendingActions
+        pendingActions.removeAll()
+        actions.forEach { $0(openFiles, playlist) }
+    }
+
+    func windowDidDisappear() {
+        isOpen = false
+    }
+}
+
 @MainActor
 final class AppFileOpenRouter {
     typealias AudioFileHandler = @MainActor ([URL], PlaylistImportDestination) -> Void
@@ -102,6 +136,9 @@ final class AppFileOpenRouter {
 
     private var audioFileHandler: AudioFileHandler?
     private var streamingURLHandler: StreamingURLHandler?
+    /// Reopened when an open arrives after the window closed. The workspace
+    /// view installs fresh handlers on appearing and drains the queued batches.
+    let mainWindow = MainWindowPresence()
     private var pendingURLBatches: [(urls: [URL], destination: PlaylistImportDestination)] = []
     private var pendingStreamingURLBatches: [[String]] = []
 
@@ -123,6 +160,13 @@ final class AppFileOpenRouter {
         pendingStreamingURLBatches.forEach(handler)
     }
 
+    /// Called when the main window closes. Opens queue until a window
+    /// installs handlers again.
+    func detachHandlers() {
+        audioFileHandler = nil
+        streamingURLHandler = nil
+    }
+
     func open(_ urls: [URL], modifierFlags: NSEvent.ModifierFlags = []) {
         let destination: PlaylistImportDestination = modifierFlags.contains(.shift) && urls.allSatisfy(\.isFileURL)
             ? .newComparison : .playlist
@@ -132,6 +176,7 @@ final class AppFileOpenRouter {
                 audioFileHandler(audioFileURLs, destination)
             } else {
                 pendingURLBatches.append((audioFileURLs, destination))
+                mainWindow.show()
             }
         }
 
@@ -141,10 +186,12 @@ final class AppFileOpenRouter {
             streamingURLHandler(streamingURLStrings)
         } else {
             pendingStreamingURLBatches.append(streamingURLStrings)
+            mainWindow.show()
         }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let fileOpenRouter = AppFileOpenRouter()
     var flushWorkspaceBeforeTermination: (@MainActor () async -> Bool)?
@@ -160,6 +207,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sender.reply(toApplicationShouldTerminate: saved)
         }
         return .terminateLater
+    }
+
+    /// A single SwiftUI `Window` scene quits the app when it closes. Keep the
+    /// app running; the Dock icon and the Window menu reopen it.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -821,11 +874,12 @@ struct TakesApp: App {
                 }
             }
 
-            FileCommands(coordinator: coordinator)
+            FileCommands(coordinator: coordinator, mainWindow: appDelegate.fileOpenRouter.mainWindow)
             EditCommands(coordinator: coordinator)
-            PlaylistCommands(coordinator: coordinator)
-            PlaybackCommands(coordinator: coordinator)
+            PlaylistCommands(coordinator: coordinator, mainWindow: appDelegate.fileOpenRouter.mainWindow)
+            PlaybackCommands(coordinator: coordinator, mainWindow: appDelegate.fileOpenRouter.mainWindow)
             ViewCommands(coordinator: coordinator)
+            MainWindowListCommands()
 
             CommandGroup(replacing: .help) {
                 Link("Visit Website", destination: URL(string: "https://takes.nigelwarren.com")!)
@@ -1016,6 +1070,7 @@ private struct ResetMainWindowSizeButton: View {
 
 private struct FileCommands: Commands {
     let coordinator: PlaylistCoordinator
+    let mainWindow: MainWindowPresence
     @FocusedValue(\.openFileCommandState) private var openFileCommandState
     @FocusedValue(\.canShowActiveTrackInFinder) private var canShowActiveTrackInFinder
     @FocusedValue(\.playlistCommandContext) private var playlistContext
@@ -1024,28 +1079,28 @@ private struct FileCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") {
-                openFileCommandState?.presentOpenDialog()
+                performOpenCommand { $0.presentOpenDialog() }
             }
             .keyboardShortcut("o")
-            .disabled(openFileCommandState == nil)
+            .disabled(!canOpen)
 
             Button(ImportActionMenuItem.streamingURL.title) {
-                openFileCommandState?.presentStreamingURLPrompt()
+                performOpenCommand { $0.presentStreamingURLPrompt() }
             }
             .keyboardShortcut("o", modifiers: [.shift, .command])
-            .disabled(openFileCommandState == nil)
+            .disabled(!canOpen)
 
             Button(ImportActionMenuItem.finderSelection.title) {
-                openFileCommandState?.openFinderSelection()
+                performOpenCommand { $0.openFinderSelection() }
             }
             .keyboardShortcut("f", modifiers: [.shift, .command])
-            .disabled(openFileCommandState == nil)
+            .disabled(!canOpen)
 
             Button(ImportActionMenuItem.musicSelection.title) {
-                openFileCommandState?.openAppleMusicSelection()
+                performOpenCommand { $0.openAppleMusicSelection() }
             }
             .keyboardShortcut("m", modifiers: [.shift, .command])
-            .disabled(openFileCommandState == nil)
+            .disabled(!canOpen)
 
             Divider()
 
@@ -1061,6 +1116,18 @@ private struct FileCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.shift, .command])
             .disabled(openFileCommandState == nil || canShowActiveTrackInFinder != true)
+        }
+    }
+
+    /// Opening works with the main window closed: the command reopens it and
+    /// runs there.
+    private var canOpen: Bool { openFileCommandState != nil || !mainWindow.isOpen }
+
+    private func performOpenCommand(_ command: @escaping @MainActor (OpenFileCommandState) -> Void) {
+        if let openFileCommandState {
+            command(openFileCommandState)
+        } else {
+            mainWindow.showAndPerform { openFiles, _ in command(openFiles) }
         }
     }
 }
@@ -1131,6 +1198,7 @@ private struct EditCommands: Commands {
 
 private struct PlaybackCommands: Commands {
     let coordinator: PlaylistCoordinator
+    let mainWindow: MainWindowPresence
     private var controller: PlaybackController { coordinator.controller }
     private var isComparison: Bool { coordinator.mode.itemID != nil }
     @FocusedValue(\.playlistCommandContext) private var playlistContext
@@ -1143,36 +1211,36 @@ private struct PlaybackCommands: Commands {
                 coordinator.togglePlayback()
             }
             .keyboardShortcut(.space, modifiers: [])
-            .disabled(!coordinator.canPlay || canUseGlobalMenuShortcuts != true)
+            .disabled(!coordinator.canPlay || !canUseGlobalShortcuts)
 
             if isComparison {
                 Button("Switch Track") { coordinator.next() }
                     .keyboardShortcut("x", modifiers: [])
-                    .disabled(!coordinator.canNext || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canNext || !canUseGlobalShortcuts)
 
                 Button("Switch to Previous Track") { coordinator.previous() }
                     .keyboardShortcut("x", modifiers: [.shift])
-                    .disabled(!coordinator.canPrevious || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canPrevious || !canUseGlobalShortcuts)
 
                 Divider()
 
                 Button("Jump to Beginning") { coordinator.seek(to: controller.session.timelineStart) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command])
-                    .disabled(!coordinator.canPlay || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canPlay || !canUseGlobalShortcuts)
 
                 Button("Jump to End") { coordinator.seek(to: controller.session.timelineEnd) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
-                    .disabled(!coordinator.canPlay || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canPlay || !canUseGlobalShortcuts)
             } else {
                 // Standard media-player Previous/Next (`PlaylistCoordinator.previous`,
                 // `next`): Previous restarts a track past its first seconds.
                 Button("Next Track") { coordinator.next() }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
-                    .disabled(!coordinator.canNext || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canNext || !canUseGlobalShortcuts)
 
                 Button("Previous Track") { coordinator.previous() }
                     .keyboardShortcut(.leftArrow, modifiers: [.command])
-                    .disabled(!coordinator.canPrevious || canUseGlobalMenuShortcuts != true)
+                    .disabled(!coordinator.canPrevious || !canUseGlobalShortcuts)
             }
 
             // Compare skips on the plain arrows; the playlist's arrows move
@@ -1187,7 +1255,7 @@ private struct PlaybackCommands: Commands {
                 Button("Skip Backward 10s") { coordinator.skip(by: -10) }
                     .keyboardShortcut(.leftArrow, modifiers: skipModifiers.union(.shift))
             }
-            .disabled(!coordinator.canPlay || canUseGlobalMenuShortcuts != true)
+            .disabled(!coordinator.canPlay || !canUseGlobalShortcuts)
 
             Divider()
 
@@ -1226,7 +1294,7 @@ private struct PlaybackCommands: Commands {
                     .disabled(!coordinator.canPlay)
                 }
             }
-            .disabled((isComparison && !controller.session.isPlayable) || canUseGlobalMenuShortcuts != true)
+            .disabled((isComparison && !controller.session.isPlayable) || !canUseGlobalShortcuts)
 
             if !isComparison {
                 Toggle("Shuffle", isOn: Binding(get: { coordinator.workspace.isShuffleEnabled }, set: { coordinator.setShuffleEnabled($0) }))
@@ -1281,7 +1349,7 @@ private struct PlaybackCommands: Commands {
                 }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
             }
-            .disabled(!isComparison || controller.session.activeTrack == nil || canUseGlobalMenuShortcuts != true)
+            .disabled(!isComparison || controller.session.activeTrack == nil || !canUseGlobalShortcuts)
 
             Button("Reset Offset") {
                 if let trackID = coordinator.activeComparisonVersionID {
@@ -1298,8 +1366,26 @@ private struct PlaybackCommands: Commands {
         }
     }
 
+    /// Transport commands keep working with the main window closed. With it
+    /// open they follow the window's focus, so text fields keep their keys.
+    private var canUseGlobalShortcuts: Bool { canUseGlobalMenuShortcuts == true || !mainWindow.isOpen }
     private var showsPlaylist: Bool { mainWindowCommandState?.visibility.showsPlaylist == true }
     private var skipModifiers: EventModifiers { isComparison ? [] : [.option] }
+}
+
+/// Lists the main window in the Window menu so it can be reopened after
+/// being closed. The Dock icon reopens it too.
+private struct MainWindowListCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .singleWindowList) {
+            Button("Takes") {
+                openWindow(id: TakesWindowPolicy.mainWindowID)
+            }
+            .keyboardShortcut("0", modifiers: [.command])
+        }
+    }
 }
 
 private struct ViewCommands: Commands {
