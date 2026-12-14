@@ -3,7 +3,7 @@
     <channel>
         <title>Takes</title>
         <item>
-            <title>3.0.0b5</title>
+            <title>3.0b5</title>
             <pubDate>Sun, 13 Dec 2026 10:30:14 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
             <sparkle:version>19</sparkle:version>
@@ -11,7 +11,7 @@
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <description sparkle:format="markdown"><![CDATA[### Improved
 
-- Tidied up the "Updates" settings
+- Tidied up the "Updates" settings.
 - Increased artwork resolution.
 - Takes now requires macOS 15 or later due to under-the-hood modernizations.
 

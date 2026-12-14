@@ -1,10 +1,10 @@
 # Changelog
 
-## 3.0.0b5 (2026-12-13)
+## 3.0b5 (2026-12-13)
 
 ### Improved
 
-- Tidied up the "Updates" settings
+- Tidied up the "Updates" settings.
 - Increased artwork resolution.
 - Takes now requires macOS 15 or later due to under-the-hood modernizations.
 
