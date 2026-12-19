@@ -64,13 +64,13 @@ fail and lead to finding 2. Moderate confidence; untested. The fix for
 finding 2 removes that comparison, so restoring no longer depends on the
 folder's case.
 
-### 4. A failed reject is never retried
+### 4. Failed moves are final (by design)
 
-If the move fails (volume offline, no write permission, file busy), the
-version is still marked rejected and the file stays put. Nothing retries
-later: not when the volume returns, and not when the setting is turned on.
-Turning on "Move rejected files" also doesn't move anything already
-rejected. Decide whether that is intended.
+Reject and Clear Rejection change the flag even if the file move fails.
+Takes reports the failure and leaves the file in place. There is no Retry
+button or pending move queue. Remounting a volume, reopening Takes or
+enabling the setting does not retry a move. Enabling the setting applies
+to future rejections and leaves existing rejections alone.
 
 ### 5. Moving a version between items doesn't move its file (fixed)
 
@@ -88,11 +88,13 @@ Redo move it back. Covered by
 
 ## Overlooked conditions
 
-1. **Apple Music links.** c977e29 also adds "Add Rejected" to Music
-   playlists. If Music references files in place ("Copy files to Music Media
-   folder" off), moving a file after adding it can leave Music with a
-   missing-file entry. How Music handles moves on the same volume is
-   unconfirmed.
+1. **Apple Music links (open).** Takes passes a file alias to Music’s
+   AppleScript `add` command in `MusicPlaylistLibrary.swift`. It does not
+   retain the resulting track ID or update Music after a move. A separate
+   copy in Music’s Media folder is independent of the source. For files
+   referenced in place, [Apple warns that moving the source can prevent
+   playback](https://support.apple.com/guide/music/mus3081/mac).
+   Whether Music follows Takes’ same-volume renames remains unverified.
 2. **Locate and restoration (fixed).** Locate never moves a file. It keeps
    the original URL and any name Takes assigned only when Takes previously
    moved the version and the selected file is directly inside a folder named
@@ -120,7 +122,24 @@ playback active, and collisions in both directions. Manual checks:
 - Re-bounce to the same filename, then reject twice (bug 1, now has unit coverage)
 - Rename the album folder in Finder, then clear (bug 2, now has a unit test)
 - Create a lowercase `rejected` folder first (bug 3)
-- Reject while the volume is unmounted, then remount (bug 4)
+- Reject while the volume is unmounted. Remount and relaunch. Confirm the file stays put.
 - Drag a version out of a rejected group (bug 5, now has a unit test)
-- Add to Music, then reject or clear (condition 1)
+- Check Music references using the procedure below.
 - Open the Rejected folder in Finder, then clear everything (condition 4)
+
+### Music reference check
+
+Use a disposable local Music library with sync off and temporary audio
+outside the Media folder. Record the macOS and Music versions.
+
+1. Disable copying on import. Add a track through Takes and verify the
+   Music track’s file location points to the source. Record its persistent ID.
+2. Reject in Takes with file moves enabled. Check the same Music entry’s
+   location and playback before and after reopening Music. Clear rejection
+   and repeat the checks.
+3. Start with a different file already in Rejected, add it through Add
+   Rejected, then clear rejection. Repeat with a filename collision and
+   with Music closed during the move.
+4. Test a new import with copying enabled as a control. Confirm Music uses
+   its own copy. In each case verify the audio belongs to the expected take,
+   especially if a new bounce occupies the previous path.
