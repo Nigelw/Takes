@@ -48,9 +48,9 @@ enum RejectedFileMove {
         }
         let sourceFolder = PlaylistFileReference.canonicalURL(for: resolved.deletingLastPathComponent())
         let source = sourceFolder.appendingPathComponent(resolved.lastPathComponent)
-        guard try files.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType == .typeRegular else {
-            throw MoveError.unsupportedFile
-        }
+        let type = try files.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType
+        if type == .typeSymbolicLink { throw MoveError.symbolicLink }
+        guard type == .typeRegular else { throw MoveError.unsupportedFile }
 
         let original = reference.rejectionOriginalURL
         let isInRejectedFolder = isRejectedFolder(sourceFolder)
@@ -89,12 +89,25 @@ enum RejectedFileMove {
             if createdFolder { rmdir(folder.path) }
             throw error
         }
-        if original != nil { rmdir(folder.path) }
+        if original != nil { removeEmptyRejectedFolder(folder) }
 
         if let waveform = WaveformCache.shared.waveform(for: waveformIdentity) {
             WaveformCache.shared.insert(waveform, for: WaveformSource.Identity(url: destination))
         }
         return makeFileReference(for: destination, from: reference, original: original == nil ? source : nil)
+    }
+
+    private static func removeEmptyRejectedFolder(_ folder: URL) {
+        // Cleanup is best effort. Never recursively remove a folder, even if
+        // another file arrives between listing it and the final rmdir.
+        guard rmdir(folder.path) != 0, errno == ENOTEMPTY else { return }
+        let files = FileManager.default
+        let metadata = folder.appendingPathComponent(".DS_Store")
+        guard (try? files.contentsOfDirectory(atPath: folder.path)) == [".DS_Store"],
+              let attributes = try? files.attributesOfItem(atPath: metadata.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              unlink(metadata.path) == 0 else { return }
+        rmdir(folder.path)
     }
 
     private static func rename(_ source: URL, to preferred: URL, reserving paths: Set<String>) throws -> URL {
@@ -128,11 +141,12 @@ enum RejectedFileMove {
     }
 
     private enum MoveError: LocalizedError {
-        case unavailable, unsupportedFile, unsupportedFolder
+        case unavailable, symbolicLink, unsupportedFile, unsupportedFolder
 
         var errorDescription: String? {
             switch self {
             case .unavailable: "File not found or unreadable."
+            case .symbolicLink: "This is a symbolic link. Takes left both the link and the original file in place."
             case .unsupportedFile: "Only regular files can be moved."
             case .unsupportedFolder: "The Rejected folder must be a directory beside the source file."
             }

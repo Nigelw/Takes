@@ -100,19 +100,25 @@ Redo move it back. Covered by
    moved the version and the selected file is directly inside a folder named
    `Rejected` (any case). Clearing rejection then uses the rules in finding 1.
    Other selections stay where the user located them.
-3. **Symlinked files.** `attributesOfItem` doesn't follow links, so a
-   symlinked file fails with "Only regular files can be moved." Reasonable,
-   but the message is unclear to someone who doesn't know the file is a link.
-4. **`.DS_Store` keeps empty Rejected folders.** `rmdir` fails once Finder has
-   written a `.DS_Store` inside, so the folder stays after everything is
-   restored.
+3. **Symbolic links (fixed).** The move failure alert identifies the file
+   as a symbolic link and explains that both the link and its target stayed
+   in place. The rejection flag still changes.
+4. **Finder metadata and empty folders (fixed).** After restoring a file,
+   Takes removes the Rejected folder if empty or if its only entry is a
+   regular file named `.DS_Store`. Any other entry, including a hidden file,
+   directory or symbolic link, prevents cleanup. Cleanup failures do not
+   affect the restored file or its rejection status.
 5. **File I/O on the main actor.** Bookmark resolution, stat, and rename run
    synchronously for every target. A large selection on a network or slow
    external volume freezes the UI.
-6. **In-flight work may use old paths (low confidence).** A runtime load that
-   captured its `newSession` before an `await` could open the old URL after
-   the move. Rejection doesn't cancel a pending refresh
-   (`runtimeRequiresRefresh` ignores moved files). The window looks narrow.
+6. **Playback loading during file moves (reviewed).** A queued refresh
+   resolves the current workspace files when it runs. Playlist and Compare
+   activation and `replaceRuntimeSession` share the main actor. Although
+   the replacement method is async, it has no suspension point between
+   receiving the session, opening files and installing the runtime. A later
+   move updates the loaded URLs in place. Revisit this if opening files
+   becomes asynchronous. `queuedComparisonRefreshOpensMovedFile` covers
+   rejection and restoration before a queued Compare refresh runs.
 
 ## Manual tests
 
