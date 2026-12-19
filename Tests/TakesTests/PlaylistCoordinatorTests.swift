@@ -2057,6 +2057,45 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
+    @Test(arguments: [true, false], [true, false])
+    func locateRetainsRestoreDetailsOnlyForManagedFilesInRejected(managed: Bool, inRejected: Bool) async throws {
+        let files = FileManager.default
+        let temporary = PlaylistFileReference.canonicalURL(for: try makeTemporaryAudioFile(name: "Mix 2.wav"))
+        let album = temporary.deletingLastPathComponent()
+        defer { try? files.removeItem(at: album) }
+        let folder = album.appendingPathComponent(inRejected ? "rejected" : "Other")
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        let located = folder.appendingPathComponent("Mix 2.wav")
+        try files.moveItem(at: temporary, to: located)
+
+        let original = album.appendingPathComponent("Old/Mix.wav")
+        var missing = PlaylistFileReference(storedURL: album.appendingPathComponent("Old/Rejected/Mix 2.wav"))
+        if managed {
+            missing.rejectionOriginalURL = original
+            missing.rejectionAssignedName = "Mix 2.wav"
+        }
+        let version = PlaylistVersion(file: missing, metadata: .init())
+        var item = PlaylistItem(title: "Mix", versions: [version])
+        item.isRejected = true
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [item]))
+        await coordinator.locateFile(versionID: version.id, url: located)
+
+        let linked = try #require(coordinator.workspace.allVersions.first?.file)
+        let shouldRestore = managed && inRejected
+        #expect(linked.storedURL == located)
+        #expect(files.fileExists(atPath: located.path))
+        #expect(linked.rejectionOriginalURL == (shouldRestore ? original : nil))
+        #expect(linked.rejectionAssignedName == (shouldRestore ? "Mix 2.wav" : nil))
+
+        coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
+        let expected = shouldRestore ? album.appendingPathComponent("Mix.wav") : located
+        #expect(coordinator.rejectedFileMoveFailures.isEmpty)
+        #expect(coordinator.workspace.allVersions.first?.file.storedURL == expected)
+        #expect(files.fileExists(atPath: expected.path))
+        #expect(files.fileExists(atPath: located.path) == !shouldRestore)
+    }
+
+    @MainActor
     @Test func clearingRejectionRestoresAfterTheFileOrItsFolderChanges() throws {
         let files = FileManager.default
         let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())

@@ -7,6 +7,10 @@ import Foundation
 enum RejectedFileMove {
     static let folderName = "Rejected"
 
+    static func isRejectedFolder(_ folder: URL) -> Bool {
+        folder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame
+    }
+
     struct Result {
         var urls: [PlaylistVersion.ID: URL] = [:]
         var failures: [ImportFailure] = []
@@ -49,7 +53,7 @@ enum RejectedFileMove {
         }
 
         let original = reference.rejectionOriginalURL
-        let isInRejectedFolder = sourceFolder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame
+        let isInRejectedFolder = isRejectedFolder(sourceFolder)
         let folder: URL
         let preferred: URL
         if let original {

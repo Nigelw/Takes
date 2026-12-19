@@ -1415,12 +1415,19 @@ final class PlaylistCoordinator {
                 reportError(PlaylistWorkspaceError.duplicateFile(replacementCanonicalURL).localizedDescription)
                 return
             }
-            candidate.items[currentItemIndex].versions[currentVersionIndex].file = PlaylistWorkspaceStore.makeFileReference(
+            let previous = candidate.items[currentItemIndex].versions[currentVersionIndex].file
+            var replacement = PlaylistWorkspaceStore.makeFileReference(
                 for: url,
                 // Locating is a user-selected original, even when the missing
                 // reference happened to point at a retained download.
                 isWorkspaceOwned: false
             )
+            if let original = previous.rejectionOriginalURL,
+               RejectedFileMove.isRejectedFolder(replacementCanonicalURL.deletingLastPathComponent()) {
+                replacement.rejectionOriginalURL = original
+                replacement.rejectionAssignedName = previous.rejectionAssignedName
+            }
+            candidate.items[currentItemIndex].versions[currentVersionIndex].file = replacement
             candidate.items[currentItemIndex].versions[currentVersionIndex].metadata = Self.playlistMetadata(from: loaded)
             if var listening = candidate.listeningState, listening.versionID == versionID {
                 listening.filePosition = min(max(listening.filePosition, 0), loaded.duration)

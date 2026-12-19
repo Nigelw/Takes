@@ -93,9 +93,11 @@ Redo move it back. Covered by
    folder" off), moving a file after adding it can leave Music with a
    missing-file entry. How Music handles moves on the same volume is
    unconfirmed.
-2. **Locate drops the restore path.** Locate
-   (`PlaylistCoordinator.swift:1400`) builds a fresh reference, so
-   `rejectionOriginalURL` is lost and clearing won't move the file back.
+2. **Locate and restoration (fixed).** Locate never moves a file. It keeps
+   the original URL and any name Takes assigned only when Takes previously
+   moved the version and the selected file is directly inside a folder named
+   `Rejected` (any case). Clearing rejection then uses the rules in finding 1.
+   Other selections stay where the user located them.
 3. **Symlinked files.** `attributesOfItem` doesn't follow links, so a
    symlinked file fails with "Only regular files can be moved." Reasonable,
    but the message is unclear to someone who doesn't know the file is a link.
