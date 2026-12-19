@@ -1995,7 +1995,7 @@ struct PlaylistCoordinatorTests {
     }
 
     @MainActor
-    @Test func rejectionRestoreCollisionPreservesBothFilesAndTheMovedReference() throws {
+    @Test func rejectionRestoreCollisionPreservesBothFilesWithUniqueName() throws {
         let url = try makeTemporaryAudioFile(name: "collision.wav")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let source = PlaylistFileReference.canonicalURL(for: url)
@@ -2011,9 +2011,49 @@ struct PlaylistCoordinatorTests {
         try occupied.write(to: source)
         coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
         #expect(try Data(contentsOf: source) == occupied)
-        #expect(try Data(contentsOf: moved.storedURL) == originalBytes)
-        #expect(coordinator.workspace.allVersions.first?.file == moved)
-        #expect(coordinator.rejectedFileMoveFailures.count == 1)
+        let restored = try #require(coordinator.workspace.allVersions.first?.file)
+        #expect(restored.storedURL == source.deletingLastPathComponent().appendingPathComponent("collision 2.wav"))
+        #expect(try Data(contentsOf: restored.storedURL) == originalBytes)
+        #expect(!FileManager.default.fileExists(atPath: moved.storedURL.path))
+        #expect(restored.rejectionOriginalURL == nil)
+        #expect(coordinator.rejectedFileMoveFailures.isEmpty)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func rejectionCollisionRestoresOriginalUnlessRenamed(inFinder: Bool) throws {
+        let source = PlaylistFileReference.canonicalURL(for: try makeTemporaryAudioFile(name: "Song.Mix.wav"))
+        let parent = source.deletingLastPathComponent()
+        let files = FileManager.default
+        defer { try? files.removeItem(at: parent) }
+        let folder = parent.appendingPathComponent("Rejected")
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        let first = folder.appendingPathComponent("Song.Mix.wav")
+        let second = folder.appendingPathComponent("Song.Mix 2.wav")
+        let third = folder.appendingPathComponent("Song.Mix 3.wav")
+        let occupied = Data("previous bounce".utf8)
+        try occupied.write(to: first)
+        let bytes = try Data(contentsOf: source)
+        let item = PlaylistItem(title: "Mix", versions: [.init(file: .init(storedURL: source), metadata: .init())])
+        let missing = PlaylistItem(title: "Missing", versions: [.init(file: .init(storedURL: second), metadata: .init())])
+        let settings = AppSettings(defaults: InMemoryAppSettingsDefaults())
+        settings.movesRejectedFiles = true
+        let coordinator = PlaylistCoordinator(workspace: .init(items: [item, missing]), settings: settings)
+        coordinator.toggleRejection(itemIDs: [item.id], undoManager: nil)
+        #expect(coordinator.rejectedFileMoveFailures.isEmpty)
+        #expect(try Data(contentsOf: third) == bytes)
+        #expect(!files.fileExists(atPath: second.path))
+        let snapshot = try JSONEncoder().encode(coordinator.workspace)
+        if inFinder { try files.moveItem(at: third, to: folder.appendingPathComponent("Custom.wav")) }
+        let workspace = try JSONDecoder().decode(PlaylistWorkspace.self, from: snapshot)
+        let reopened = PlaylistCoordinator(workspace: workspace, settings: settings)
+        reopened.toggleRejection(itemIDs: [item.id], undoManager: nil)
+        let expected = inFinder ? parent.appendingPathComponent("Custom.wav") : source
+        #expect(reopened.rejectedFileMoveFailures.isEmpty)
+        #expect(reopened.workspace.allVersions.first?.file.storedURL == expected)
+        #expect(reopened.workspace.allVersions.first?.file.rejectionAssignedName == nil)
+        #expect(try Data(contentsOf: expected) == bytes)
+        #expect(try Data(contentsOf: first) == occupied)
     }
 
     @MainActor

@@ -15,17 +15,22 @@ findings below follow from that.
 
 ## Likely bugs
 
-### 1. Rejecting a second file with the same name fails
+### 1. Rejecting a second file with the same name fails (fixed)
 
-The destination is always `Rejected/<same name>`. Reject `Song Mix.wav`,
-bounce a new `Song Mix.wav` to the same path, and reject that one too. The
-second reject finds the destination in `reservedPaths` (or `renamex_np`
-returns `EEXIST`) and fails with "A file with this name already exists at
-the destination." This is likely when re-bouncing takes.
+Reject and restore both try the preferred name first, then numbered names
+such as `Song Mix 2.wav`, `Song Mix 3.wav`, and so on. Missing workspace
+files reserve their paths. Each rename is exclusive so it cannot overwrite
+another file.
 
-Fix: when moving into Rejected, choose a Finder-style unique name
-(`Song Mix 2.wav`). `rejectionOriginalURL` already stores the original path,
-so restoring still works. Failing on a collision is fine for the move back.
+If Takes adds a number on rejection, it saves that name in the optional
+`rejectionAssignedName` field. On restore, Takes tries the original name
+only if the file still has that assigned name. A Finder rename takes
+precedence. Older snapshots lack the field and keep the current filename.
+
+For example, a second bounce rejected as `Song Mix 2.wav` returns as
+`Song Mix.wav` if available. If another bounce occupies that path, Takes
+tries `Song Mix 2.wav` next. A file renamed to `Rough.wav` in Finder
+returns as `Rough.wav` or the next available numbered variant.
 
 ### 2. Restoring gets stuck once the file's surroundings change (fixed)
 
@@ -44,7 +49,7 @@ inside the app.
 
 Fixed: when clearing, `RejectedFileMove` no longer compares the file's
 location with `rejectionOriginalURL`. A file still in a folder named Rejected
-(any case) is restored into that folder's parent under its current name. A
+(any case) is restored into that folder's parent using the naming rules above. A
 file found anywhere else is left in place and `rejectionOriginalURL` is
 cleared. Covered by
 `clearingRejectionRestoresAfterTheFileOrItsFolderChanges`.
@@ -108,14 +113,12 @@ Redo move it back. Covered by
 ## Manual tests
 
 Existing tests cover the basic move, a Codable round trip, Undo and Redo with
-playback active, and a restore collision. Not covered:
+playback active, and collisions in both directions. Manual checks:
 
-- Re-bounce to the same filename, then reject twice (bug 1)
+- Re-bounce to the same filename, then reject twice (bug 1, now has unit coverage)
 - Rename the album folder in Finder, then clear (bug 2, now has a unit test)
 - Create a lowercase `rejected` folder first (bug 3)
 - Reject while the volume is unmounted, then remount (bug 4)
 - Drag a version out of a rejected group (bug 5, now has a unit test)
 - Add to Music, then reject or clear (condition 1)
 - Open the Rejected folder in Finder, then clear everything (condition 4)
-
-Bugs 1 and 2 were the most likely in normal use. Bug 1 remains open.
