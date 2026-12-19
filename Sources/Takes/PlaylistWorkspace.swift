@@ -52,6 +52,8 @@ struct PlaylistFileReference: Codable, Equatable {
     var isWorkspaceOwned: Bool
     /// Present only for files Takes moved into a Rejected folder.
     var rejectionOriginalURL: URL? = nil
+    /// Name assigned to avoid a collision, so a later Finder rename takes precedence.
+    var rejectionAssignedName: String? = nil
 
     init(
         storedURL: URL,

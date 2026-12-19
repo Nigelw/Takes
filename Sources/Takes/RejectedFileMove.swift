@@ -7,6 +7,10 @@ import Foundation
 enum RejectedFileMove {
     static let folderName = "Rejected"
 
+    static func isRejectedFolder(_ folder: URL) -> Bool {
+        folder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame
+    }
+
     struct Result {
         var urls: [PlaylistVersion.ID: URL] = [:]
         var failures: [ImportFailure] = []
@@ -44,67 +48,107 @@ enum RejectedFileMove {
         }
         let sourceFolder = PlaylistFileReference.canonicalURL(for: resolved.deletingLastPathComponent())
         let source = sourceFolder.appendingPathComponent(resolved.lastPathComponent)
-        guard try files.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType == .typeRegular else {
-            throw MoveError.unsupportedFile
-        }
+        let type = try files.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType
+        if type == .typeSymbolicLink { throw MoveError.symbolicLink }
+        guard type == .typeRegular else { throw MoveError.unsupportedFile }
 
         let original = reference.rejectionOriginalURL
+        let isInRejectedFolder = isRejectedFolder(sourceFolder)
         let folder: URL
-        let destination: URL
+        let preferred: URL
         if let original {
-            folder = original.deletingLastPathComponent().appendingPathComponent(folderName, isDirectory: true)
-            guard original.isFileURL, sourceFolder.path == folder.path,
-                  original.lastPathComponent == source.lastPathComponent else { throw MoveError.unexpectedLocation }
-            destination = original
+            // The file left its Rejected folder another way (moved back by
+            // hand, or elsewhere): leave it where it is.
+            if !isInRejectedFolder {
+                return makeFileReference(for: source, from: reference, original: nil)
+            }
+            folder = sourceFolder
+            let name = source.lastPathComponent == reference.rejectionAssignedName
+                ? original.lastPathComponent : source.lastPathComponent
+            preferred = folder.deletingLastPathComponent().appendingPathComponent(name)
         } else {
-            if sourceFolder.lastPathComponent.caseInsensitiveCompare(folderName) == .orderedSame { return nil }
+            if isInRejectedFolder { return nil }
             folder = sourceFolder.appendingPathComponent(folderName, isDirectory: true)
-            destination = folder.appendingPathComponent(source.lastPathComponent)
+            preferred = folder.appendingPathComponent(source.lastPathComponent)
         }
 
-        guard !reservedPaths.contains(PlaylistFileReference.canonicalURL(for: destination).path) else {
-            throw MoveError.destinationExists
-        }
         var createdFolder = false
         if original == nil && !files.fileExists(atPath: folder.path) {
             try files.createDirectory(at: folder, withIntermediateDirectories: false)
             createdFolder = true
         }
 
+        let destination: URL
         let waveformIdentity = WaveformSource.Identity(url: source)
         do {
             guard try files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else {
                 throw MoveError.unsupportedFolder
             }
-            if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) != 0 {
-                let code = errno
-                if code == EEXIST { throw MoveError.destinationExists }
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
-            }
+            destination = try rename(source, to: preferred, reserving: reservedPaths)
         } catch {
             if createdFolder { rmdir(folder.path) }
             throw error
         }
-        if original != nil { rmdir(folder.path) }
+        if original != nil { removeEmptyRejectedFolder(folder) }
 
         if let waveform = WaveformCache.shared.waveform(for: waveformIdentity) {
             WaveformCache.shared.insert(waveform, for: WaveformSource.Identity(url: destination))
         }
-        var updated = PlaylistWorkspaceStore.makeFileReference(for: destination, isWorkspaceOwned: reference.isWorkspaceOwned)
-        updated.rejectionOriginalURL = original == nil ? source : nil
+        return makeFileReference(for: destination, from: reference, original: original == nil ? source : nil)
+    }
+
+    private static func removeEmptyRejectedFolder(_ folder: URL) {
+        // Cleanup is best effort. Never recursively remove a folder, even if
+        // another file arrives between listing it and the final rmdir.
+        guard rmdir(folder.path) != 0, errno == ENOTEMPTY else { return }
+        let files = FileManager.default
+        let metadata = folder.appendingPathComponent(".DS_Store")
+        guard (try? files.contentsOfDirectory(atPath: folder.path)) == [".DS_Store"],
+              let attributes = try? files.attributesOfItem(atPath: metadata.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              unlink(metadata.path) == 0 else { return }
+        rmdir(folder.path)
+    }
+
+    private static func rename(_ source: URL, to preferred: URL, reserving paths: Set<String>) throws -> URL {
+        let stem = preferred.deletingPathExtension().lastPathComponent
+        let suffix = preferred.pathExtension.isEmpty ? "" : "." + preferred.pathExtension
+        var candidate = preferred
+        var number = 2
+        while true {
+            // Missing workspace files also reserve their paths. The exclusive rename
+            // handles on-disk collisions even if another process creates a file mid-move.
+            if !paths.contains(PlaylistFileReference.canonicalURL(for: candidate).path) {
+                if renamex_np(source.path, candidate.path, UInt32(RENAME_EXCL)) == 0 { return candidate }
+                let code = errno
+                if code != EEXIST { throw NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
+            }
+            candidate = preferred.deletingLastPathComponent()
+                .appendingPathComponent("\(stem) \(number)\(suffix)")
+            number += 1
+        }
+    }
+
+    private static func makeFileReference(
+        for url: URL, from reference: PlaylistFileReference, original: URL?
+    ) -> PlaylistFileReference {
+        var updated = PlaylistWorkspaceStore.makeFileReference(for: url, isWorkspaceOwned: reference.isWorkspaceOwned)
+        updated.rejectionOriginalURL = original
+        if let original, original.lastPathComponent != url.lastPathComponent {
+            updated.rejectionAssignedName = url.lastPathComponent
+        }
         return updated
     }
 
     private enum MoveError: LocalizedError {
-        case unavailable, unsupportedFile, unexpectedLocation, unsupportedFolder, destinationExists
+        case unavailable, symbolicLink, unsupportedFile, unsupportedFolder
 
         var errorDescription: String? {
             switch self {
             case .unavailable: "File not found or unreadable."
+            case .symbolicLink: "This is a symbolic link. Takes left both the link and the original file in place."
             case .unsupportedFile: "Only regular files can be moved."
-            case .unexpectedLocation: "The file is outside its original Rejected folder."
             case .unsupportedFolder: "The Rejected folder must be a directory beside the source file."
-            case .destinationExists: "A file with this name already exists at the destination."
             }
         }
     }
