@@ -1404,14 +1404,14 @@ final class PlaybackController {
         setRepeatMode(session.repeatMode.next)
     }
 
-    /// Activate a loop: force Switch & Repeat so the loop is heard across tracks.
+    /// Activate a loop in Repeat One mode.
     /// A loop starts from its beginning unless the current playhead already sits
     /// inside it. Replacing an active loop while playing preserves playback when
     /// the new loop still contains the live transport.
     func beginLoop(_ region: LoopRegion) {
         let transport = session.isPlaying ? currentTransportPosition() : session.transportPosition
         session.loopRegion = region
-        session.repeatMode = .switchAndRepeat
+        session.repeatMode = .one
 
         guard transport >= region.start, transport < region.end else {
             seek(to: region.start)
@@ -1822,10 +1822,8 @@ final class PlaybackController {
         }
     }
 
-    /// Whether reaching the end of the playable range should wrap (loop) rather
-    /// than stop — i.e. Repeat One, Switch & Repeat, or any active loop region
-    /// (which forces Switch & Repeat). This is exactly the set of states where a
-    /// gapless pre-queue applies.
+    /// Whether the repeat mode wraps at the end of the playable range and
+    /// needs a gapless pre-queue.
     private var wrappingModeActive: Bool {
         guard session.isPlayable else { return false }
         return Self.advanceAtEnd(mode: session.repeatMode, canSwitch: session.canSwitchPlayback) != .stop

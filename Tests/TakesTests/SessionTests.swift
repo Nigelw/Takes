@@ -2031,7 +2031,7 @@ struct SessionTests {
 
     @MainActor
     @Test
-    func beginLoopForcesSwitchAndRepeatAndMovesPlayheadToStart() async throws {
+    func beginLoopSetsRepeatOneAndMovesPlayheadToStart() async throws {
         let url = try makeTemporaryAudioFile(name: "loop.wav")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let controller = PlaybackController()
@@ -2040,7 +2040,7 @@ struct SessionTests {
         controller.beginLoop(LoopRegion(start: 0.2, end: 0.5))
 
         #expect(controller.session.loopRegion == LoopRegion(start: 0.2, end: 0.5))
-        #expect(controller.session.repeatMode == .switchAndRepeat)
+        #expect(controller.session.repeatMode == .one)
         #expect(abs(controller.session.transportPosition - 0.2) < 0.0001)
     }
 
@@ -2058,7 +2058,7 @@ struct SessionTests {
 
         #expect(!controller.session.isPlaying)
         #expect(controller.session.loopRegion == LoopRegion(start: 0.3, end: 0.8))
-        #expect(controller.session.repeatMode == .switchAndRepeat)
+        #expect(controller.session.repeatMode == .one)
         #expect(abs(controller.session.transportPosition - 0.4) < 0.0001)
     }
 
@@ -2078,7 +2078,7 @@ struct SessionTests {
 
         #expect(controller.session.isPlaying)
         #expect(controller.session.loopRegion == LoopRegion(start: 0.3, end: 0.8))
-        #expect(controller.session.repeatMode == .switchAndRepeat)
+        #expect(controller.session.repeatMode == .one)
         #expect(controller.session.transportPosition >= 0.4)
         #expect(controller.session.transportPosition < 0.8)
     }
@@ -2181,6 +2181,7 @@ struct SessionTests {
         let firstID = try #require(controller.session.tracks.first?.id)
 
         controller.beginLoop(LoopRegion(start: 0.2, end: 0.5))
+        controller.setRepeatMode(.switchAndRepeat)
         controller.play()
 
         #expect(controller.session.isPlaying)
