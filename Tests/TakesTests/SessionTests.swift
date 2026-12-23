@@ -2717,8 +2717,9 @@ struct SessionTests {
     func compareRepeatGlyphNamesEachMode() {
         #expect(ControlBarRepeatSymbol.compare(.off) == "repeat")
         #expect(ControlBarRepeatSymbol.compare(.one) == "repeat.1")
-        #expect(ControlBarRepeatSymbol.compare(.switchAndRepeat)
-            == "point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath.fill")
+        #expect(ControlBarRepeatSymbol.compare(.switchAndRepeat) == "SwitchAndRepeat")
+        // A custom symbol, so the asset catalog has to carry it.
+        #expect(NSImage(named: ControlBarRepeatSymbol.switchAndRepeat) != nil)
     }
 
     @Test

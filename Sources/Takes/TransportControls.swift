@@ -869,7 +869,12 @@ struct CompareTransportButtons {
         return Button {
             if coordinator.mode.itemID != nil { coordinator.cycleRepeatMode() }
         } label: {
-            Image(systemName: ControlBarRepeatSymbol.compare(mode))
+            // Centred by its outline, Switch & Repeat looks high beside
+            // Repeat: its only arrowhead is at the bottom. This lowers it
+            // by 1 pt at 20 pt. SwiftUI centres the symbol by its
+            // ink, so an offset inside the SVG has no effect.
+            ControlBarRepeatSymbol.image(for: mode)
+                .offset(y: mode == .switchAndRepeat ? ControlBarSideButtonStyle.glyphSize / 20 : 0)
         }
         .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off))
         .disabled(!controller.session.isPlayable)
@@ -967,7 +972,9 @@ extension View {
 /// The side buttons' glyphs that change with the repeat mode (side-button
 /// lamps spec §4): every lit Repeat names its mode.
 enum ControlBarRepeatSymbol {
-    nonisolated static let switchAndRepeat = "point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath.fill"
+    /// A custom symbol in the asset catalog: a path that turns back, then
+    /// plays on. One merged outline, so translucent tints stay even.
+    nonisolated static let switchAndRepeat = "SwitchAndRepeat"
 
     nonisolated static func compare(_ mode: RepeatMode) -> String {
         switch mode {
@@ -975,6 +982,11 @@ enum ControlBarRepeatSymbol {
         case .one: return "repeat.1"
         case .switchAndRepeat: return switchAndRepeat
         }
+    }
+
+    static func image(for mode: RepeatMode) -> Image {
+        let name = compare(mode)
+        return mode == .switchAndRepeat ? Image(name) : Image(systemName: name)
     }
 }
 
