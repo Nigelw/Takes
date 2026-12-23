@@ -229,26 +229,28 @@ enum CompareLaneLayout {
 
 // MARK: - Compare info bar
 
-/// The compare info bar (A2 compare info-bar variant §2): 32 pt between
-/// the control bar's divider and the ruler, on the well with no line to the
-/// ruler. The version count on the left, the elapsed time centred in the
-/// window, Done on the right.
+/// The row between the control bar's divider and the ruler: Playlist, which
+/// goes back, on the left and the version count on the right. It shares the
+/// ruler's background with no line between them.
 ///
-/// The bar's own body reads nothing from the controller. The count and the
-/// time are leaves: the count re-renders when the session changes, the time
-/// (`ControlBarElapsedDigits`) once per displayed second.
+/// The row's own body reads nothing from the controller; the count is a leaf.
 struct CompareInfoBar: View {
     let controller: PlaybackController
-    let done: () -> Void
+    let backToPlaylist: () -> Void
 
     var body: some View {
-        CompareInfoBarRow {
+        HStack(spacing: 8) {
+            Button(action: backToPlaylist) {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.left").font(.system(size: 9, weight: .semibold))
+                    Text("Playlist")
+                }
+            }
+            .buttonStyle(CompareBackButtonStyle())
+            .help("Back to Playlist")
+            .accessibilityLabel("Back to Playlist")
+            Spacer(minLength: 0)
             CompareVersionCount(controller: controller)
-            CompareInfoBarTime(controller: controller)
-            Button("Done", action: done)
-                .buttonStyle(CompareDoneButtonStyle())
-                .help("Back to Playlist")
-                .accessibilityLabel("Back to Playlist")
         }
         .padding(.horizontal, CompareInfoBarMetrics.edgeInset)
         .frame(height: CompareInfoBarMetrics.height)
@@ -257,7 +259,7 @@ struct CompareInfoBar: View {
 }
 
 enum CompareInfoBarMetrics {
-    static let height: CGFloat = 32
+    static let height: CGFloat = 28
     static let edgeInset: CGFloat = 10
 }
 
@@ -269,8 +271,7 @@ enum CompareInfoBarText {
     }
 }
 
-/// The version count: one style, 12 pt medium secondary, tail-truncated if it
-/// ever meets the time.
+/// The version count: one style, 12 pt medium secondary, tail-truncated.
 private struct CompareVersionCount: View {
     let controller: PlaybackController
 
@@ -283,120 +284,38 @@ private struct CompareVersionCount: View {
     }
 }
 
-/// The info bar's three columns: the centre at its natural width, centred
-/// in the bar whatever the sides hold; the sides each get the equal width
-/// left beside it, the first leading-aligned and the last trailing-aligned.
-/// Expects three subviews.
-struct CompareInfoBarRow: Layout {
-    static let columnSpacing: CGFloat = 8
-
-    /// The width each side column may take beside a centre of `centerWidth`.
-    static func sideWidth(barWidth: CGFloat, centerWidth: CGFloat) -> CGFloat {
-        max((barWidth - centerWidth) / 2 - columnSpacing, 0)
-    }
-
-    static func centerWidth(barWidth: CGFloat, sideWidth: CGFloat) -> CGFloat {
-        max(barWidth - 2 * (sideWidth + columnSpacing), 0)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 3 else { return .zero }
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        return CGSize(
-            width: proposal.width ?? sizes[1].width + 2 * (max(sizes[0].width, sizes[2].width) + Self.columnSpacing),
-            height: proposal.height ?? sizes.map(\.height).max() ?? 0
-        )
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 3 else { return }
-        let sideWidth = max(subviews[0].sizeThatFits(.unspecified).width, subviews[2].sizeThatFits(.unspecified).width)
-        let centerProposal = ProposedViewSize(
-            width: Self.centerWidth(barWidth: bounds.width, sideWidth: sideWidth), height: bounds.height
-        )
-        let center = subviews[1].sizeThatFits(centerProposal)
-        let side = ProposedViewSize(
-            width: Self.sideWidth(barWidth: bounds.width, centerWidth: center.width),
-            height: bounds.height
-        )
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: side)
-        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: centerProposal)
-        subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: side)
-    }
-}
-
-/// Done (§2.3): a rectangular button, not a pill. 22 pt tall, 5 pt radius,
-/// 12 pt horizontal padding, 12 pt semibold white on the primary fill (the
-/// light primary in light appearance), with a faint top highlight and a
-/// small drop shadow, the canvas's values. Built by hand because
-/// `.borderedProminent` follows the system accent and sizes differently.
-///
-/// Pressed, it sinks into the bar as Play does (`CircleTransportButtonStyle`):
-/// a dark inner shadow falls across the top of the face, the rim inverts
-/// (dark top edge), the drop shadow goes, the label drops half a point, and
-/// the face darkens.
-struct CompareDoneButtonStyle: ButtonStyle {
-    static let height: CGFloat = 22
+/// The Playlist button: a quiet grey button, 20 pt tall with a 5 pt radius,
+/// to match the bottom bar's small standard buttons. Built by hand because
+/// the standard small button is taller than the 28 pt row allows for.
+struct CompareBackButtonStyle: ButtonStyle {
+    static let height: CGFloat = 20
     static let cornerRadius: CGFloat = 5
-    static let horizontalPadding: CGFloat = 12
-    /// Play's pressed inner shadow, scaled from its 56 pt face to 22 pt.
-    static let pressedInnerShadowRadius: CGFloat = 1.5
-    static let pressedInnerShadowY: CGFloat = 1
-    static let pressedLabelOffset: CGFloat = 0.5
+    /// The chevron's own margin makes the leading side look wider.
+    static let leadingPadding: CGFloat = 6
+    static let trailingPadding: CGFloat = 9
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        let isDark = colorScheme == .dark
+        let fill = isDark
+            ? Color.white.opacity(configuration.isPressed ? 0.32 : 0.2)
+            : Color(white: configuration.isPressed ? 0.86 : 1)
         return configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: 11.5, weight: .medium))
             .lineLimit(1)
             .fixedSize()
-            .offset(y: pressed ? Self.pressedLabelOffset : 0)
-            .padding(.horizontal, Self.horizontalPadding)
+            .padding(.leading, Self.leadingPadding)
+            .padding(.trailing, Self.trailingPadding)
             .frame(height: Self.height)
             .background {
-                shape
-                    .fill(face(pressed: pressed))
-                    // Canvas: inset 0 0.5px 0 rgba(255,255,255,0.3). Pressed,
-                    // the lit top edge becomes a shadowed one.
-                    .overlay {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: pressed ? .black.opacity(0.3) : .white.opacity(0.3), location: 0),
-                                    .init(color: .clear, location: 0.12)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.5
-                        )
-                    }
-                    // Canvas: 0 0.5px 1.5px rgba(0,0,0,0.5); lighter on the
-                    // pale light-appearance well. Gone while pressed: the
-                    // button sits in the bar instead of on it.
-                    .shadow(color: .black.opacity(pressed ? 0 : (colorScheme == .dark ? 0.5 : 0.25)),
-                            radius: 0.75, y: 0.5)
+                shape.fill(fill)
+                    .overlay(shape.strokeBorder(isDark ? .white.opacity(0.08) : .black.opacity(0.12), lineWidth: 0.5))
             }
-            .brightness(pressed ? -0.10 : 0)
-            .animation(.easeOut(duration: 0.12), value: pressed)
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.5)
-    }
-
-    /// The primary fill, with Play's dark inner shadow from the top while
-    /// pressed (its opacities: 0.80 light, 0.55 dark).
-    private func face(pressed: Bool) -> AnyShapeStyle {
-        guard pressed else { return AnyShapeStyle(Theme.primary) }
-        return AnyShapeStyle(Theme.primary.shadow(.inner(
-            color: .black.opacity(colorScheme == .dark ? 0.55 : 0.80),
-            radius: Self.pressedInnerShadowRadius,
-            y: Self.pressedInnerShadowY
-        )))
     }
 }
 
@@ -1246,7 +1165,9 @@ final class OpenFileCommandState: ObservableObject {
 struct MainWindowCommandState {
     let resetWindowSizing: @MainActor () -> Void
     let visibility: WorkspaceVisibility
+    let isComparison: Bool
     let toggleVisibility: @MainActor (WorkspaceVisibility.Region) -> Void
+    let switchLayout: @MainActor () -> Void
 }
 
 private struct OpenFileCommandStateKey: FocusedValueKey {
@@ -1379,7 +1300,6 @@ struct ContentView: View {
     /// re-laying-out. Written from the container via an equality-guarded
     /// `.onChange`; see `LaneViewport` for why it can't be a row input.
     @State private var laneViewportStore = LaneViewportStore()
-    @State private var controlBarHeight: CGFloat = TakesWindowPolicy.controlBarReservedHeight - ControlBarDivider.height
     @Environment(\.playerReveal) private var playerReveal
 
     /// An in-progress loop drag, in absolute seconds. `start` is where the drag
@@ -1479,7 +1399,7 @@ struct ContentView: View {
 
     private var contentStack: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WorkspacePlayer(isShown: settings.windowVisibility.showsPlayer) {
+            WorkspacePlayer(isShown: settings.windowVisibility.showsControlBar) {
                 controlBar
             }
             if settings.windowVisibility.showsPlaylist {
@@ -1503,8 +1423,9 @@ struct ContentView: View {
         VStack(spacing: 0) {
             Color.clear
                 .frame(
-                    height: (playerReveal?.visibleHeight ?? (settings.windowVisibility.showsPlayer ? controlBarHeight : 0))
-                        + ControlBarDivider.height + CompareInfoBarMetrics.height
+                    height: (playerReveal.map { $0.visibleHeight + ControlBarDivider.height }
+                        ?? TakesWindowPolicy.controlBarHeight(for: settings.windowVisibility))
+                        + CompareInfoBarMetrics.height
                         + (controller.displayedTrackRowCount == 0 ? 0 : CompareLaneLayout.seatBottom)
                 )
             FileImportHighlight(isTargeted: isFileImportTargeted)
@@ -1515,20 +1436,25 @@ struct ContentView: View {
         .allowsHitTesting(false)
     }
 
-    /// Compare control bar (spec §5.1): Blind · Play · Switch Track · Repeat,
-    /// with no readout. The elapsed time and Done are in the info bar below
-    /// the divider (A2 compare info-bar variant).
+    /// Compare's control bar: Blind · Play · Switch Track · Repeat, the
+    /// audible version's name, and the minimap.
     private var controlBar: some View {
         let buttons = CompareTransportButtons(coordinator: coordinator, showsDebugLabels: settings.showsComponentDebugLabels)
-        return ControlBarLayout {
-            buttons.blindListening
-        } center: {
-            buttons.center()
-        } trailing: {
-            buttons.repeatMode
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            if abs(height - controlBarHeight) > 0.5 { controlBarHeight = height }
+        let session = controller.session
+        return WorkspaceControlBar(
+            controller: controller,
+            title: ControlBarReadoutTitle.comparison(session),
+            artist: ControlBarReadoutTitle.comparisonArtist(session)
+        ) { size in
+            buttons.blindListening(size: size)
+        } center: { size, _ in
+            buttons.center(size: size)
+        } trailing: { size in
+            buttons.repeatMode(size: size)
+        } strip: { style in
+            TimelineMinimap(controller: controller, style: style) { position in
+                if coordinator.mode.itemID != nil { coordinator.seek(to: position) }
+            }
         }
         .componentDebugLabel("Control Bar", enabled: settings.showsComponentDebugLabels)
     }
@@ -1537,7 +1463,7 @@ struct ContentView: View {
     // zoomed playback-follow step). Nothing evaluated as part of a view BODY in
     // this file may read it except the dedicated per-event leaves
     // (`LaneView`, `TimelineHeaderRulerView`, `TimelinePlayheadOverlayView`,
-    // `LoopOverlayContentView`, `TimelineScrollOverlayLeaf`) — reading it in a
+    // `LoopOverlayContentView`, `TimelineScrollOverlayLeaf`, `TimelineMinimap`) — reading it in a
     // container body registers an Observation dependency that re-runs (and
     // re-layouts) the whole tree per event. Gesture/event closures may read it
     // freely; they aren't observation-tracked.

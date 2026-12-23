@@ -1,159 +1,113 @@
 import AppKit
 import SwiftUI
 
-// MARK: - A2 control-bar readouts
+// MARK: - Control-bar readout
 
-/// The playlist readout's title (spec §5.2): the version's title tag, else
+/// The control bar's track name in both modes: the version's title tag, else
 /// its filename without the extension, preserving the source capitalization.
-/// Compare has no readout title: its info bar shows the take count, and the
-/// active lane and the cover carry the audible version.
+/// Compare shows the audible version's, or `Track n` in Blind Listening Mode.
 enum ControlBarReadoutTitle {
     static func playlist(_ version: PlaylistVersion?) -> String {
         version.map(PlaylistRowText.versionName) ?? ""
     }
+
+    static func comparison(_ session: ComparisonSession) -> String {
+        guard let track = session.activeTrack?.loadedTrack, let index = session.activeTrackIndex else { return "" }
+        return LaneStripText.name(for: track, index: index, isBlind: session.isBlindListeningModeEnabled)
+    }
+
+    /// The audible version's artist. Blind Listening Mode shows it only when
+    /// every version has the same one, so it can't tell the versions apart.
+    static func comparisonArtist(_ session: ComparisonSession) -> String {
+        guard let track = session.activeTrack?.loadedTrack else { return "" }
+        let revealsVersion = session.isBlindListeningModeEnabled
+            && session.tracks.contains { $0.loadedTrack.artist != track.artist }
+        return revealsVersion ? "" : track.artist ?? ""
+    }
+
+    /// Shown until a track is loaded.
+    static let empty = "Ready"
 }
 
-/// Playlist readout, 41 pt, two lines (spec §5.2): elapsed time, a divider
-/// and the playing version's title, over an LED progress meter that is also
-/// the seek control.
+/// Showcase's readout, 44 pt with every edge on a whole point: the 13 pt
+/// title line and, 5 pt below it, a 12 pt line with the time beside the
+/// progress meter or minimap (7 + 13 + 5 + 12 + 7).
+enum ControlBarReadoutMetrics {
+    static let titleHeight: CGFloat = 13
+    static let lineSpacing: CGFloat = 5
+    static let stripHeight: CGFloat = 12
+    static let verticalMargin: CGFloat = 7
+    static let height = verticalMargin + titleHeight + lineSpacing + stripHeight + verticalMargin
+    static let horizontalInset: CGFloat = 10
+    /// Between the time and the meter or minimap.
+    static let timeSpacing: CGFloat = 10
+    static let digitHeight: CGFloat = 10
+    /// v2.9.0's radius scale (11 at 56, 9 at 42).
+    static let cornerRadius: CGFloat = 9
+    /// The title face: 1 pt dots with 1 pt gaps give 13 pt capitals on an
+    /// 11 pt advance. Whole points, so every dot lands on the pixel grid.
+    static let titleMetrics = DotMatrixMetrics(dotSize: 1, dotGap: 1, cellGap: 2)
+    /// 3 pt cells on a 4 pt pitch.
+    static let meterMetrics = DotMatrixMetrics(dotSize: 3, dotGap: 1, cellGap: 3)
+    static let meterHeight: CGFloat = 5
+}
+
+/// The readout in Showcase's control bar: the title over the elapsed time and
+/// `strip`, the playlist's progress meter or compare's minimap.
 ///
 /// Steady playback does no per-frame main-thread work: the elapsed digits are
 /// their own leaf and re-render once per displayed second
 /// (`playingReadoutText`), the title re-renders only when it changes and
-/// scrolls on Core Animation, and the meter steps on a discrete Core
-/// Animation keyframe per transport anchor event.
-struct PlaylistControlBarReadout: View {
-    /// 8 pt above the digits, 6 pt to the meter, 8 pt below it, every edge
-    /// on a whole point: 8 + 14 + 6 + 5 + 8 = 41 pt.
-    static var height: CGFloat {
-        contentTopInset + ControlBarReadoutLine.height + lineSpacing + meterHeight + verticalMargin
-    }
-    /// v2.9.0's radius scale (11 at 56, 9 at 42), rounded at 41.
-    static let cornerRadius: CGFloat = 9
-    /// 3 pt cells on a 4 pt pitch: about 80 cells across the 340 pt
-    /// readout of a 360 pt window.
-    static let meterMetrics = DotMatrixMetrics(dotSize: 3, dotGap: 1, cellGap: 3)
-    static let meterHeight: CGFloat = 5
-    /// The gap from the digits' bottom to the meter's top.
-    static let lineSpacing: CGFloat = 6
-    /// The margin above the digits and below the meter.
-    static let verticalMargin: CGFloat = 8
-    /// Inset from the panel top to the line (the digits' top).
-    static var contentTopInset: CGFloat { verticalMargin }
-    /// Extra hit area above and below the 5 pt meter, so it is easy to grab.
-    static let meterHitOutset: CGFloat = 3
+/// scrolls on Core Animation, and the strips move on Core Animation from one
+/// transport anchor event to the next.
+struct ControlBarReadout<Strip: View>: View {
+    private typealias Metrics = ControlBarReadoutMetrics
 
     let controller: PlaybackController
     let title: String
-    let seek: (TimeInterval) -> Void
+    @ViewBuilder let strip: Strip
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.lineSpacing) {
-            ControlBarReadoutLine(controller: controller, title: title)
-            DotMatrixProgressBar(controller: controller, seek: seek, metrics: Self.meterMetrics,
-                                 barHeight: Self.meterHeight)
-                .frame(height: Self.meterHeight + Self.meterHitOutset * 2)
-                .padding(.vertical, -Self.meterHitOutset)
+        VStack(alignment: .leading, spacing: Metrics.lineSpacing) {
+            ControlBarReadoutTitleField(title: title)
+                // Informational: clicks fall through to the window drag area,
+                // so the title isn't a dead spot in the titlebar.
+                .allowsHitTesting(false)
+            HStack(spacing: Metrics.timeSpacing) {
+                ControlBarElapsedDigits(controller: controller, digitHeight: Metrics.digitHeight)
+                    .allowsHitTesting(false)
+                strip
+            }
+            .frame(height: Metrics.stripHeight)
         }
-        .padding(.horizontal, ControlBarReadoutLine.horizontalInset)
-        .padding(.top, Self.contentTopInset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(height: Self.height)
-        .readoutGlass(cornerRadius: Self.cornerRadius, reflectionBehindContent: true)
+        .padding(.horizontal, Metrics.horizontalInset)
+        .frame(maxWidth: .infinity)
+        .frame(height: Metrics.height)
+        .readoutGlass(cornerRadius: Metrics.cornerRadius, reflectionBehindContent: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Now Playing")
     }
 }
 
-/// The compare info bar's elapsed time (A2 compare info-bar variant
-/// §2.2): the seven-segment digits in a 24 pt Glass frame, as wide as its
-/// content. The digits are `ControlBarElapsedDigits`, the isolated leaf that
-/// re-renders once per displayed second; this frame reads nothing from the
-/// controller itself.
-struct CompareInfoBarTime: View {
-    static let height: CGFloat = 24
-    static let cornerRadius: CGFloat = 6
-    static let horizontalPadding: CGFloat = 9
-
-    let controller: PlaybackController
-
-    var body: some View {
-        ControlBarElapsedDigits(controller: controller, digitHeight: ControlBarReadoutLine.digitHeight, fitsWidth: true)
-            .padding(.horizontal, Self.horizontalPadding)
-            .frame(height: Self.height)
-            .readoutGlass(cornerRadius: Self.cornerRadius)
-            // Informational, as the readouts are.
-            .allowsHitTesting(false)
-    }
-}
-
-/// The playlist readout's line: seven-segment elapsed time, a faint divider,
-/// then the title in the dot-matrix face, scrolling when it overflows.
-struct ControlBarReadoutLine: View {
-    static let horizontalInset: CGFloat = 10
-    static let digitHeight: CGFloat = 14
-    static let spacing: CGFloat = 9
-    /// The title face, matched to the canvas's 16 px Doto: 1 pt dots with
-    /// 1 pt gaps give 13 pt capitals on an 11 pt advance, just under the
-    /// 14 pt digits. Whole points, so every dot lands on the pixel grid.
-    static let titleMetrics = DotMatrixMetrics(dotSize: 1, dotGap: 1, cellGap: 2)
-    /// The line is as tall as the digits. The 13 pt title sits on their
-    /// bottom edge, 1 pt below their top, so both start on whole points.
-    static var height: CGFloat { digitHeight }
-
-    let controller: PlaybackController
-    let title: String
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: Self.spacing) {
-            ControlBarElapsedDigits(controller: controller, digitHeight: Self.digitHeight)
-            Rectangle()
-                .fill(Theme.readoutGlow.opacity(0.25))
-                .frame(width: 1, height: Self.digitHeight)
-                .accessibilityHidden(true)
-            ControlBarReadoutTitleField(title: title)
-        }
-        .frame(height: Self.height)
-        // Informational: clicks fall through to the window drag area, so
-        // the readout isn't a dead spot in the titlebar.
-        .allowsHitTesting(false)
+/// The elapsed time as text. While playing it comes from
+/// `playingReadoutText`, which changes only when the displayed second rolls
+/// over; while paused it derives from `transportPosition`, written only at
+/// anchor events. Read it only in a leaf that shows nothing else.
+extension PlaybackController {
+    var elapsedReadoutText: String {
+        session.isPlaying ? playingReadoutText : session.transportPosition.formattedSignedTimestamp
     }
 }
 
 /// The elapsed-time digits, isolated so the once-per-second text change
-/// re-renders only this leaf. While playing the text comes from
-/// `playingReadoutText`, which changes only when the displayed second rolls
-/// over; while paused it derives from `transportPosition`, written only at
-/// anchor events. Shared by the playlist readout and the compare info bar;
-/// nothing else in either reads `playingReadoutText` or the transport
-/// position.
+/// re-renders only this leaf.
 struct ControlBarElapsedDigits: View {
     let controller: PlaybackController
     let digitHeight: CGFloat
-    var fitsWidth = false
 
     var body: some View {
-        let elapsed = controller.session.isPlaying
-            ? controller.playingReadoutText
-            : controller.session.transportPosition.formattedSignedTimestamp
-        Group {
-            if fitsWidth {
-                ViewThatFits(in: .horizontal) {
-                    SevenSegmentDisplay(text: elapsed, digitHeight: digitHeight)
-                    GeometryReader { proxy in
-                        let naturalWidth = SevenSegmentDisplay.width(of: elapsed, digitHeight: digitHeight)
-                        let scale = min(proxy.size.width / naturalWidth, 1)
-                        if scale > 0 {
-                            SevenSegmentDisplay(text: elapsed, digitHeight: digitHeight * scale)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    }
-                    .frame(height: digitHeight)
-                }
-            } else {
-                SevenSegmentDisplay(text: elapsed, digitHeight: digitHeight)
-            }
-        }
+        let elapsed = controller.elapsedReadoutText
+        SevenSegmentDisplay(text: elapsed, digitHeight: digitHeight)
             .accessibilityElement()
             .accessibilityLabel("Elapsed Time")
             .accessibilityValue(elapsed)
@@ -170,7 +124,7 @@ struct ControlBarElapsedDigits: View {
 /// width and pushed the readout past the window.
 private struct ControlBarReadoutTitleField: View {
     let title: String
-    private let metrics = ControlBarReadoutLine.titleMetrics
+    private let metrics = ControlBarReadoutMetrics.titleMetrics
     @State private var columns = 1
 
     var body: some View {
@@ -178,7 +132,7 @@ private struct ControlBarReadoutTitleField: View {
             .frame(maxWidth: .infinity)
             .frame(height: metrics.lineHeight)
             .overlay(alignment: .leading) {
-                DotMatrixMarqueeText(text: title.isEmpty ? "READY" : title, columns: columns, metrics: metrics)
+                DotMatrixMarqueeText(text: title.isEmpty ? ControlBarReadoutTitle.empty.uppercased() : title, columns: columns, metrics: metrics)
                     .opacity(title.isEmpty ? 0.65 : 1)
             }
             .onGeometryChange(for: Int.self) { proxy in
@@ -196,7 +150,7 @@ private struct ControlBarReadoutTitleField: View {
 /// Geometry shared by the text lines and the progress bar so their pixel
 /// pitches match, the way one LCD controller drives the whole panel. The
 /// defaults (2 pt dots) are the large face; the A2 readout titles use
-/// `ControlBarReadoutLine.titleMetrics`.
+/// `ControlBarReadoutMetrics.titleMetrics`.
 ///
 /// Every value is a whole number of points. A 2pt dot is a 2×2 block of
 /// device pixels at 1x and 4×4 at 2x, the 1pt gap one pixel and two, so the
@@ -570,22 +524,15 @@ struct DotMatrixMarqueeDisplay: NSViewRepresentable {
     }
 }
 
-final class DotMatrixMarqueeView: NSView {
-    private let content = CALayer()
-    private var text = ""
-    private var columns = 0
-    private var metrics = DotMatrixMetrics()
-    private var sharedPeriod: CFTimeInterval?
-    private var reduceMotion = false
+/// A layer that scrolls a line of text on Core Animation's clock, frozen
+/// while the window isn't key. Subclasses render the text and call `scroll`.
+class MarqueeView: NSView {
+    let content = CALayer()
 
-    /// Pixels/second the text travels. Slow, legible, LCD-marquee pace.
-    private static let scrollSpeed: CGFloat = 32
+    /// Points/second the text travels. Slow, legible, LCD-marquee pace.
+    static let scrollSpeed: CGFloat = 32
     /// Rest at the start of each cycle before the scroll starts.
-    private static let pause: CFTimeInterval = 2.4
-    /// Blank cells separating the two back-to-back copies of the text in the
-    /// ticker bitmap.
-    private static let separatorColumns = 4
-    private static let separator = String(repeating: " ", count: separatorColumns)
+    static let pause: CFTimeInterval = 2.4
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -597,15 +544,8 @@ final class DotMatrixMarqueeView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(text: String, columns: Int, metrics: DotMatrixMetrics, sharedPeriod: CFTimeInterval?,
-                   reduceMotion: Bool) {
-        let unchanged = text == self.text && columns == self.columns && metrics == self.metrics
-            && sharedPeriod == self.sharedPeriod && reduceMotion == self.reduceMotion
-        self.text = text; self.columns = columns; self.metrics = metrics
-        self.sharedPeriod = sharedPeriod; self.reduceMotion = reduceMotion
-        guard !unchanged else { return }
-        redraw()
-    }
+    /// Renders the text at the window's scale and (re)starts the scroll.
+    func redraw() {}
 
     override func layout() {
         super.layout()
@@ -667,6 +607,47 @@ final class DotMatrixMarqueeView: NSView {
             content.beginTime = content.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
         }
         CATransaction.commit()
+    }
+
+    /// Rests, then slides `content` one cycle left, holding there until
+    /// `period` ends. The second copy of the text then sits where the first
+    /// began, so the repeat is invisible.
+    func scroll(from startX: CGFloat, to endX: CGFloat, scrollDuration: CFTimeInterval, period: CFTimeInterval) {
+        let animation = CAKeyframeAnimation(keyPath: "position.x")
+        animation.values = [startX, startX, endX, endX]
+        animation.keyTimes = [
+            0,
+            NSNumber(value: Self.pause / period),
+            NSNumber(value: (Self.pause + scrollDuration) / period),
+            1,
+        ]
+        animation.duration = period
+        animation.repeatCount = .infinity
+        animation.calculationMode = .linear
+        content.add(animation, forKey: "marquee")
+    }
+}
+
+final class DotMatrixMarqueeView: MarqueeView {
+    private var text = ""
+    private var columns = 0
+    private var metrics = DotMatrixMetrics()
+    private var sharedPeriod: CFTimeInterval?
+    private var reduceMotion = false
+
+    /// Blank cells separating the two back-to-back copies of the text in the
+    /// ticker bitmap.
+    private static let separatorColumns = 4
+    private static let separator = String(repeating: " ", count: separatorColumns)
+
+    func configure(text: String, columns: Int, metrics: DotMatrixMetrics, sharedPeriod: CFTimeInterval?,
+                   reduceMotion: Bool) {
+        let unchanged = text == self.text && columns == self.columns && metrics == self.metrics
+            && sharedPeriod == self.sharedPeriod && reduceMotion == self.reduceMotion
+        self.text = text; self.columns = columns; self.metrics = metrics
+        self.sharedPeriod = sharedPeriod; self.reduceMotion = reduceMotion
+        guard !unchanged else { return }
+        redraw()
     }
 
     private var colorScheme: ColorScheme {
@@ -732,7 +713,7 @@ final class DotMatrixMarqueeView: NSView {
                 y: Self.snapped(bounds.height + bleed - content.bounds.height, scale: scale))
     }
 
-    private func redraw() {
+    override func redraw() {
         guard columns > 0, bounds.width > 0 else { return }
         content.removeAnimation(forKey: "marquee")
 
@@ -795,18 +776,7 @@ final class DotMatrixMarqueeView: NSView {
         // sibling line rather than looping ahead of it. Scroll *speed* never
         // changes — only how long the line holds before repeating.
         let total = max(sharedPeriod ?? timing.period, timing.period)
-        let animation = CAKeyframeAnimation(keyPath: "position.x")
-        animation.values = [startX, startX, endX, endX]
-        animation.keyTimes = [
-            0,
-            NSNumber(value: Self.pause / total),
-            NSNumber(value: (Self.pause + timing.scrollDuration) / total),
-            1,
-        ]
-        animation.duration = total
-        animation.repeatCount = .infinity
-        animation.calculationMode = .linear
-        content.add(animation, forKey: "marquee")
+        scroll(from: startX, to: endX, scrollDuration: timing.scrollDuration, period: total)
         CATransaction.commit()
     }
 }

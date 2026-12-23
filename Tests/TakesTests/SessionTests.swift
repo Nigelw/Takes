@@ -144,7 +144,7 @@ struct SessionTests {
         let second = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         let marquee = DotMatrixMarqueeView(frame: frame)
         first.contentView = marquee
-        marquee.configure(text: "A long scrolling title", columns: 5, metrics: ControlBarReadoutLine.titleMetrics,
+        marquee.configure(text: "A long scrolling title", columns: 5, metrics: ControlBarReadoutMetrics.titleMetrics,
                           sharedPeriod: nil, reduceMotion: false)
         let bitmap = try #require(marquee.layer?.sublayers?.first { $0.animation(forKey: "marquee") != nil })
         let center = NotificationCenter.default
@@ -182,95 +182,187 @@ struct SessionTests {
         }
     }
 
-    /// The title face sits just under the elapsed digits (canvas: 16 px
-    /// Doto beside 14 pt digits), and the playlist readout starts its first
-    /// dot row on a whole point.
+    /// The readout's title line, then the time beside the meter or minimap,
+    /// with every edge on a whole point.
     @Test
-    func readoutTitleFaceMatchesTheDigitsAndSitsOnThePixelGrid() {
-        let metrics = ControlBarReadoutLine.titleMetrics
-        #expect(metrics.lineHeight == 13)
-        #expect(metrics.lineHeight < ControlBarReadoutLine.digitHeight)
-        #expect(metrics.cellAdvance == 11)
-
-        let inset = PlaylistControlBarReadout.contentTopInset
-        let titleTop = inset + ControlBarReadoutLine.digitHeight - metrics.lineHeight
-        #expect(titleTop == titleTop.rounded())
-        #expect(titleTop == 9)
+    func readoutLinesSitOnWholePoints() {
+        typealias M = ControlBarReadoutMetrics
+        #expect(M.titleMetrics.lineHeight == M.titleHeight)
+        #expect(M.titleMetrics.cellAdvance == 11)
+        #expect(M.height == 44)
+        #expect(M.digitHeight < M.titleHeight)
+        #expect(M.meterHeight < M.stripHeight)
+        let stripTop = M.verticalMargin + M.titleHeight + M.lineSpacing
+        #expect(stripTop == 25)
+        #expect(M.height - (stripTop + M.stripHeight) == M.verticalMargin)
     }
 
-    /// The playlist readout keeps 8 pt above the digits, 6 pt to the meter
-    /// and 8 pt below it, with every edge on a whole point: the digits, the
-    /// title on their bottom edge, and the meter.
     @Test
-    func playlistReadoutSpacingSitsOnWholePoints() {
-        let readout = PlaylistControlBarReadout.self
-        let digitsTop = readout.contentTopInset
-        let digitsBottom = digitsTop + ControlBarReadoutLine.digitHeight
-        let titleTop = digitsBottom - ControlBarReadoutLine.titleMetrics.lineHeight
-        let meterTop = digitsTop + ControlBarReadoutLine.height + readout.lineSpacing
-        let meterBottom = meterTop + readout.meterHeight
+    func compactElapsedTimeDropsTheLeadingZero() {
+        #expect(CompactElapsedText.text("00:48") == "0:48")
+        #expect(CompactElapsedText.text("-00:48") == "-0:48")
+        #expect(CompactElapsedText.text("12:48") == "12:48")
+        #expect(CompactElapsedText.text("0:48") == "0:48")
+        #expect(CompactElapsedText.text("--:--") == "--:--")
+    }
 
-        #expect(readout.height == 41)
-        #expect(ControlBarReadoutLine.height == ControlBarReadoutLine.digitHeight)
-        #expect(digitsTop == 8)
-        #expect(meterTop - digitsBottom == 6)
-        #expect(readout.height - meterBottom == 8)
-        for edge in [digitsTop, titleTop, meterTop] {
-            #expect(edge == edge.rounded())
+    @Test
+    func compareReadoutNamesTheAudibleVersionWithoutRevealingItWhenBlind() {
+        var session = ComparisonSession(tracks: [
+            SessionTrack(loadedTrack: makeTrack(name: "first.wav")), SessionTrack(loadedTrack: makeTrack(name: "second.wav"))
+        ], timelineEnd: 10)
+        #expect(ControlBarReadoutTitle.comparison(session) == "")
+        session.activeTrackID = session.tracks[1].id
+        session.tracks[1].loadedTrack.title = "Second Mix"
+        session.tracks[0].loadedTrack.artist = "Artist"
+        session.tracks[1].loadedTrack.artist = "Artist"
+        #expect(ControlBarReadoutTitle.comparison(session) == "Second Mix")
+        #expect(ControlBarReadoutTitle.comparisonArtist(session) == "Artist")
+
+        session.isBlindListeningModeEnabled = true
+        #expect(ControlBarReadoutTitle.comparison(session) == "Track 2")
+        #expect(ControlBarReadoutTitle.comparisonArtist(session) == "Artist")
+        // A different or missing artist would tell the versions apart.
+        session.tracks[0].loadedTrack.artist = nil
+        #expect(ControlBarReadoutTitle.comparisonArtist(session) == "")
+        session.activeTrackID = session.tracks[0].id
+        #expect(ControlBarReadoutTitle.comparisonArtist(session) == "")
+    }
+
+    // MARK: Control bar heights
+
+    @Test
+    func controlBarHeightsFollowTheLayoutAndItsParts() {
+        func height(_ visibility: WorkspaceVisibility) -> CGFloat { TakesWindowPolicy.controlBarHeight(for: visibility) }
+        #expect(height(.init()) == 133)
+        #expect(height(.init(showsArtwork: false)) == 145)
+        #expect(height(.init(showsTrackInfo: false)) == 79)
+        #expect(height(.init(showsArtwork: false, showsTrackInfo: false)) == 91)
+        #expect(height(.init(showsModeButtons: false)) == 133)
+        #expect(height(.init(showsPlayer: false)) == ControlBarDivider.height)
+
+        // Compact's header never changes height.
+        for (artwork, player, trackInfo) in [(true, true, true), (false, true, true), (true, false, true), (true, true, false)] {
+            #expect(height(.init(showsArtwork: artwork, showsPlayer: player, showsTrackInfo: trackInfo, layout: .compact)) == 97)
         }
+        typealias M = CompactHeaderMetrics
+        #expect(M.topPadding + M.nameRowHeight + M.rowSpacing + M.progressRowHeight + 5 == M.height)
     }
 
-    // MARK: A2 compare info bar
+    @Test
+    func compactHeaderDropsPreviousOnlyInANarrowWindowWithTheCover() {
+        typealias M = CompactHeaderMetrics
+        #expect(M.contentWidth(windowWidth: 360, showsArtwork: true) == 244)
+        #expect(M.contentWidth(windowWidth: 360, showsArtwork: true) >= M.minimumWidthForPrevious)
+        #expect(M.contentWidth(windowWidth: 260, showsArtwork: true) < M.minimumWidthForPrevious)
+        #expect(M.contentWidth(windowWidth: 260, showsArtwork: false) >= M.minimumWidthForPrevious)
+    }
 
-    /// Compare's control bar ends 10 pt under the transport row (no
-    /// readout), so it is 51 pt shorter than the playlist's, whose readout
-    /// keeps 10 + 41 + 10 pt below the row.
+    @Test
+    func coverMovesFromTheWholeTopToTheHeadersCorner() {
+        let showcase = WorkspaceVisibility(), compact = WorkspaceVisibility(layout: .compact)
+        let from = CoverPlacement(showcase, windowWidth: 360, showcaseHeight: 360, showcaseFraction: 1)
+        let to = CoverPlacement(compact, windowWidth: 360, showcaseHeight: 360, showcaseFraction: 1)
+        #expect(from.rect == CGRect(x: 0, y: 0, width: 360, height: 360))
+        #expect(from.reservedHeight == 360)
+        #expect(to.rect == CGRect(x: 264, y: 0, width: 96, height: 96))
+        #expect(to.reservedHeight == 0)
+
+        let halfway = CoverPlacement(from: from, to: to, morph: LayoutMorph(from: showcase, to: compact, progress: 0.5))
+        #expect(halfway.rect == CGRect(x: 132, y: 0, width: 228, height: 228))
+        #expect(halfway.reservedHeight == 180)
+
+        // Hidden covers wait just outside the window.
+        let closed = CoverPlacement(.init(showsArtwork: false), windowWidth: 360, showcaseHeight: 360, showcaseFraction: 0)
+        #expect(closed.rect.maxY == 0)
+        let hidden = CoverPlacement(.init(showsArtwork: false, layout: .compact), windowWidth: 360, showcaseHeight: 0, showcaseFraction: 0)
+        #expect(hidden.rect.minX == 360)
+    }
+
+    // MARK: Minimap
+
+    @Test
+    func minimapMapsTheWholeTimelineAndTheVisibleRange() throws {
+        // The timeline can start before zero.
+        let map = TimelineStripGeometry(width: 200, start: -10, end: 90, visible: 15...40)
+        #expect(map.x(at: -10) == 0)
+        #expect(map.x(at: 40) == 100)
+        #expect(map.x(at: 500) == 200)
+        #expect(map.time(atX: 100) == 40)
+        #expect(map.time(atX: -20) == -10)
+        let box = try #require(map.box)
+        #expect(box.x == 50 && box.width == 50)
+        #expect(map.boxContains(x: 75))
+        #expect(!map.boxContains(x: 49))
+
+        // Dragging the box moves the lanes' window and stops at both ends.
+        #expect(map.visibleStart(draggedBy: 20, from: 15) == 25)
+        #expect(map.visibleStart(draggedBy: 500, from: 15) == 65)
+        #expect(map.visibleStart(draggedBy: -500, from: 15) == -10)
+
+        #expect(TimelineStripGeometry(width: 200, start: 0, end: 100).box == nil)
+        #expect(TimelineStripGeometry(width: 200, start: 0, end: 0).time(atX: 100) == 0)
+    }
+
+    @Test
+    func minimapBoxStaysVisibleAtHighZoomAndInsideTheStrip() throws {
+        let map = TimelineStripGeometry(width: 200, start: 0, end: 1000, visible: 999...1000)
+        let box = try #require(map.box)
+        #expect(box.width == TimelineStripGeometry.minimumBoxWidth)
+        #expect(box.x + box.width == 200)
+    }
+
     @MainActor
     @Test
-    func compareControlBarEndsUnderTheTransportRow() {
-        let transportRow = ControlBarMetrics.primaryDiameter
-        #expect(ControlBarMetrics.transportRowBottomPadding == 10)
-        #expect(TakesWindowPolicy.compareControlBarHeight(showsArtwork: true)
-            == TakesWindowPolicy.controlBarTopPadding(showsArtwork: true) + transportRow
-                + ControlBarMetrics.transportRowBottomPadding + ControlBarDivider.height)
-        #expect(TakesWindowPolicy.compareControlBarHeight(showsArtwork: true) == 79)
-        #expect(TakesWindowPolicy.compareControlBarHeight(showsArtwork: false) == 91)
+    func minimapClicksSeekAndBoxDragsScroll() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 12), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        let strip = TimelineStripView(style: .line, showsMap: true)
+        window.contentView = strip
+        strip.frame = NSRect(x: 0, y: 0, width: 200, height: 12)
+        strip.configure(geometry: .init(width: 0, start: 0, end: 100, visible: 20...60), position: 0, playbackEnd: 100,
+                        playing: false, loop: nil)
+        strip.layoutSubtreeIfNeeded()
+        var seeks: [TimeInterval] = [], scrolls: [TimeInterval] = [], scrolling: [Bool] = []
+        strip.seek = { seeks.append($0) }
+        strip.scroll = { scrolls.append($0) }
+        strip.setScrolling = { scrolling.append($0) }
+        func event(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: strip.convert(NSPoint(x: x, y: 6), to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
 
-        #expect(ControlBarMetrics.readoutTopSpacing == 10)
-        #expect(ControlBarMetrics.readoutBottomPadding == 10)
-        let playlistBelowRow = ControlBarMetrics.readoutTopSpacing + PlaylistControlBarReadout.height
-            + ControlBarMetrics.readoutBottomPadding
-        #expect(playlistBelowRow == 61)
-        #expect(playlistBelowRow - ControlBarMetrics.transportRowBottomPadding == 51)
+        // Outside the box: seeks at once.
+        strip.mouseDown(with: try event(.leftMouseDown, x: 160))
+        strip.mouseUp(with: try event(.leftMouseUp, x: 160))
+        #expect(seeks == [80] && scrolls.isEmpty)
+
+        // A click on the box seeks too, on release.
+        strip.mouseDown(with: try event(.leftMouseDown, x: 60))
+        #expect(seeks == [80])
+        strip.mouseUp(with: try event(.leftMouseUp, x: 60))
+        #expect(seeks == [80, 30] && scrolls.isEmpty)
+
+        // A drag of the box scrolls and doesn't seek.
+        strip.mouseDown(with: try event(.leftMouseDown, x: 60))
+        strip.mouseDragged(with: try event(.leftMouseDragged, x: 61))
+        #expect(scrolls.isEmpty)
+        strip.mouseDragged(with: try event(.leftMouseDragged, x: 80))
+        strip.mouseUp(with: try event(.leftMouseUp, x: 80))
+        #expect(scrolls == [30] && scrolling == [true, false])
+        #expect(seeks == [80, 30])
     }
 
-    /// Below the divider, the 32 pt info bar replaces the 30 pt readout and
-    /// its 12 pt gap above the divider, so the ruler starts 10 pt higher.
-    @MainActor
+    // MARK: Compare info bar
+
     @Test
     func compareInfoBarGeometry() {
-        #expect(CompareInfoBarMetrics.height == 32)
+        #expect(CompareInfoBarMetrics.height == 28)
         #expect(CompareInfoBarMetrics.edgeInset == 10)
-        #expect(CompareInfoBarTime.height == 24)
-        #expect(CompareInfoBarTime.cornerRadius == 6)
-        #expect(CompareInfoBarTime.horizontalPadding == 9)
-        #expect(CompareDoneButtonStyle.height == 22)
-        #expect(CompareDoneButtonStyle.cornerRadius == 5)
-        #expect(CompareDoneButtonStyle.horizontalPadding == 12)
-        // The old row (10 + 30 pt readout + 12) gives way to 10 above the
-        // divider and the info bar below it: the ruler starts 10 pt higher.
-        let oldBelowRow: CGFloat = 10 + 30 + 12
-        #expect(oldBelowRow - (ControlBarMetrics.transportRowBottomPadding + CompareInfoBarMetrics.height) == 10)
-
-        // The centre column stays centred: both sides get the same width.
-        let side = CompareInfoBarRow.sideWidth(barWidth: 340, centerWidth: 60)
-        #expect(side == 140 - CompareInfoBarRow.columnSpacing)
-        #expect(side * 2 + 60 + CompareInfoBarRow.columnSpacing * 2 == 340)
-        #expect(CompareInfoBarRow.sideWidth(barWidth: 40, centerWidth: 60) == 0)
-        let narrowBar = TakesWindowPolicy.minimumWidth - 2 * CompareInfoBarMetrics.edgeInset
-        let availableClockWidth = CompareInfoBarRow.centerWidth(barWidth: narrowBar, sideWidth: 56)
-        #expect(CompareInfoBarRow.sideWidth(barWidth: narrowBar, centerWidth: availableClockWidth) == 56)
-        #expect(availableClockWidth < SevenSegmentDisplay.width(of: "-123:45:56", digitHeight: 14) + 18)
+        #expect(CompareBackButtonStyle.height == 20)
+        #expect(CompareBackButtonStyle.cornerRadius == 5)
     }
 
     @Test
@@ -298,8 +390,8 @@ struct SessionTests {
     func playlistMeterHasAboutEightyCellsAndItsHeadCoversOnlyTheLeadingOne() {
         // A 360 pt window's readout (340 pt) less its 10 pt insets.
         let geometry = DotMatrixProgressView.barGeometry(
-            width: 320, metrics: PlaylistControlBarReadout.meterMetrics,
-            barHeight: PlaylistControlBarReadout.meterHeight, scale: 2
+            width: 320, metrics: ControlBarReadoutMetrics.meterMetrics,
+            barHeight: ControlBarReadoutMetrics.meterHeight, scale: 2
         )
         // No endcaps: every element is a cell, 80 across, as on the canvas.
         #expect(geometry.litRightEdges.count == 80)
@@ -307,7 +399,7 @@ struct SessionTests {
         // 80 cells and 79 gaps make 319 pt, centred in the 320.
         #expect(geometry.cellRects.first?.minX == 0.5)
         #expect(geometry.cellRects.last?.maxX == 319.5)
-        #expect(geometry.frameHeight == PlaylistControlBarReadout.meterHeight)
+        #expect(geometry.frameHeight == ControlBarReadoutMetrics.meterHeight)
 
         for lit in 1...geometry.litRightEdges.count {
             let headRight = geometry.fillWidth(litCount: lit)
@@ -338,8 +430,8 @@ struct SessionTests {
         #expect(View.GlowMetrics.headOpacity == 1)
 
         let geometry = View.barGeometry(
-            width: 320, metrics: PlaylistControlBarReadout.meterMetrics,
-            barHeight: PlaylistControlBarReadout.meterHeight, scale: 2
+            width: 320, metrics: ControlBarReadoutMetrics.meterMetrics,
+            barHeight: ControlBarReadoutMetrics.meterHeight, scale: 2
         )
         let runBleed = View.GlowMetrics.bleed(blur: View.GlowMetrics.runBlur)
         let headBleed = View.GlowMetrics.bleed(blur: View.GlowMetrics.headBlur)
@@ -656,10 +748,10 @@ struct SessionTests {
         #expect(resize.fraction(at: 600) == 0)
     }
 
-    @MainActor
     @Test(arguments: [false, true])
-    func playerRevealFollowsTheWindowAndReversesAtTheSameHeight(isComparison: Bool) {
-        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(showsArtwork: true, isComparison: isComparison)
+    func playerRevealFollowsTheWindowAndReversesAtTheSameHeight(showsTrackInfo: Bool) {
+        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(for: .init(showsPlayer: false, showsTrackInfo: showsTrackInfo))
+        #expect(playerHeight == (showsTrackInfo ? 132 : 78))
         let hidden = CGRect(x: 0, y: 200, width: 360, height: 570)
         let shown = hidden.insetBy(dx: 0, dy: -playerHeight / 2).offsetBy(dx: 0, dy: -playerHeight / 2)
         var resize = TakesWindowPolicy.PlayerResize(from: hidden, to: shown, playerHeight: playerHeight, showsPlayer: true)
@@ -714,15 +806,15 @@ struct SessionTests {
 
     @Test
     func artworkScalesWithWidthAndKeepsRoomForTheControls() {
-        #expect(TakesWindowPolicy.artworkHeight(in: CGSize(width: 260, height: 530)) == 260)
-        #expect(TakesWindowPolicy.artworkHeight(in: CGSize(width: 500, height: 800)) == 500)
+        #expect(TakesWindowPolicy.artworkHeight(in: CGSize(width: 260, height: 569)) == 260)
+        #expect(TakesWindowPolicy.artworkHeight(in: CGSize(width: 500, height: 809)) == 500)
         let visibleFrame = CGRect(x: 0, y: 0, width: 1440, height: 700)
         let shown = CGRect(x: 50, y: 0, width: 900, height: 700)
-        #expect(TakesWindowPolicy.artworkHeight(in: shown.size) == 441)
+        #expect(TakesWindowPolicy.artworkHeight(in: shown.size) == 391)
         let hidden = TakesWindowPolicy.frameTogglingArtwork(
             currentFrame: shown, showsArtwork: false, visibleFrame: visibleFrame
         )
-        #expect(hidden == CGRect(x: 50, y: 429, width: 900, height: 271))
+        #expect(hidden == CGRect(x: 50, y: 379, width: 900, height: 321))
     }
 
     @Test
@@ -903,6 +995,22 @@ struct SessionTests {
         #expect(AppSettings(defaults: defaults).windowVisibility == visibility)
     }
 
+    @MainActor
+    @Test
+    func windowLayoutPersistsAndUnknownValuesFallBackToShowcase() {
+        let defaults = InMemoryAppSettingsDefaults()
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.windowVisibility.layout == .showcase)
+        settings.windowVisibility.setLayout(.compact)
+        settings.windowVisibility.toggle(.trackInfo)
+        settings.windowVisibility.toggle(.modeButtons)
+        let restored = AppSettings(defaults: defaults).windowVisibility
+        #expect(restored == settings.windowVisibility)
+        #expect(restored.layout == .compact && !restored.showsTrackInfo && !restored.showsModeButtons)
+        defaults.set("other", forKey: AppSettings.windowLayoutKey)
+        #expect(AppSettings(defaults: defaults).windowVisibility.layout == .showcase)
+    }
+
     @Test
     func windowVisibilityKeepsArtworkOrPlayerAvailable() {
         var visibility = WorkspaceVisibility()
@@ -911,6 +1019,8 @@ struct SessionTests {
         visibility.toggle(.artwork)
         visibility.toggle(.playlist)
         #expect(visibility == WorkspaceVisibility(showsPlayer: false, showsPlaylist: false))
+        // The hidden bar's parts can't be toggled.
+        #expect(!visibility.canToggle(.trackInfo) && !visibility.canToggle(.modeButtons))
 
         visibility.toggle(.player)
         visibility.toggle(.artwork)
@@ -919,19 +1029,85 @@ struct SessionTests {
         #expect(visibility == WorkspaceVisibility(showsArtwork: false, showsPlaylist: false))
     }
 
-    @MainActor
     @Test
-    func compactWindowHeightsFollowTheVisibleRegions() {
+    func compactKeepsItsButtonsOrTrackInfo() {
+        var visibility = WorkspaceVisibility(layout: .compact)
+        visibility.toggle(.artwork)
+        #expect(!visibility.showsArtwork && visibility.canToggle(.artwork))
+        visibility.toggle(.player)
+        #expect(!visibility.showsPlayer && visibility.showsControlBar)
+        #expect(!visibility.canToggle(.trackInfo) && !visibility.canToggle(.modeButtons))
+        visibility.toggle(.trackInfo)
+        #expect(visibility.showsTrackInfo)
+        visibility.toggle(.player)
+        visibility.toggle(.trackInfo)
+        #expect(!visibility.showsTrackInfo && !visibility.canToggle(.player))
+    }
+
+    @Test
+    func switchingLayoutKeepsEveryChoiceTheNewOneAllows() {
+        var visibility = WorkspaceVisibility(showsPlaylist: false, showsModeButtons: false)
+        visibility.setLayout(.compact)
+        #expect(visibility == WorkspaceVisibility(showsPlaylist: false, showsModeButtons: false, layout: .compact))
+        // Showcase can't hide both the cover and its bar.
+        visibility.toggle(.artwork)
+        visibility.toggle(.player)
+        visibility.setLayout(.showcase)
+        #expect(!visibility.showsArtwork && visibility.showsPlayer)
+        // Compact can't hide both the buttons and the track info.
+        var artworkOnly = WorkspaceVisibility(showsTrackInfo: false)
+        artworkOnly.toggle(.player)
+        artworkOnly.setLayout(.compact)
+        #expect(!artworkOnly.showsPlayer && artworkOnly.showsTrackInfo)
+    }
+
+    @Test
+    func windowHeightsFollowTheVisibleRegions() {
         let artworkOnly = WorkspaceVisibility(showsPlayer: false, showsPlaylist: false)
         #expect(TakesWindowPolicy.defaultSize(for: artworkOnly) == CGSize(width: 360, height: 360))
-        #expect(TakesWindowPolicy.minimumSize(for: artworkOnly, isComparison: true) == CGSize(width: 260, height: 260))
+        #expect(TakesWindowPolicy.minimumSize(for: artworkOnly) == CGSize(width: 260, height: 260))
 
         let playerOnly = WorkspaceVisibility(showsArtwork: false, showsPlaylist: false)
-        #expect(TakesWindowPolicy.defaultSize(for: playerOnly).height == 141)
-        #expect(TakesWindowPolicy.minimumSize(for: playerOnly, isComparison: true).height == 90)
+        #expect(TakesWindowPolicy.defaultSize(for: playerOnly).height == 144)
+        #expect(TakesWindowPolicy.minimumSize(for: playerOnly).height == 144)
 
         let artworkAndPlaylist = WorkspaceVisibility(showsPlayer: false)
-        #expect(TakesWindowPolicy.minimumSize(for: artworkAndPlaylist, isComparison: true).height == 441)
+        #expect(TakesWindowPolicy.minimumSize(for: artworkAndPlaylist).height == 437)
+
+        #expect(TakesWindowPolicy.defaultSize(for: .init()) == CGSize(width: 360, height: 760))
+        // Compact: the header alone, and over the same content as Showcase.
+        let headerOnly = WorkspaceVisibility(showsPlaylist: false, layout: .compact)
+        #expect(TakesWindowPolicy.minimumSize(for: headerOnly) == CGSize(width: 260, height: 96))
+        #expect(TakesWindowPolicy.minimumSize(for: .init(layout: .compact)).height == 273)
+        #expect(TakesWindowPolicy.defaultSize(for: .init(layout: .compact)).height == 364)
+    }
+
+    @Test
+    func switchingLayoutKeepsTheContentHeightAndTheTopEdge() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let showcase = WorkspaceVisibility(), compact = WorkspaceVisibility(layout: .compact)
+        let frame = CGRect(x: 100, y: 100, width: 360, height: 760)
+        let small = TakesWindowPolicy.frameChangingHeader(currentFrame: frame, from: showcase, to: compact, visibleFrame: screen)
+        #expect(small == CGRect(x: 100, y: 496, width: 360, height: 364))
+        #expect(TakesWindowPolicy.frameChangingHeader(currentFrame: small, from: compact, to: showcase, visibleFrame: screen) == frame)
+
+        // Near the bottom of the screen the window moves up as it grows.
+        let low = small.offsetBy(dx: 0, dy: -400)
+        let raised = TakesWindowPolicy.frameChangingHeader(currentFrame: low, from: compact, to: showcase, visibleFrame: screen)
+        #expect(raised == CGRect(x: 100, y: 0, width: 360, height: 760))
+
+        // Hiding Showcase's readout takes its 54 pt.
+        let noReadout = TakesWindowPolicy.frameChangingHeader(
+            currentFrame: frame, from: showcase, to: .init(showsTrackInfo: false), visibleFrame: screen
+        )
+        #expect(noReadout == CGRect(x: 100, y: 154, width: 360, height: 706))
+
+        // Without the playlist only the header is left.
+        let headerOnly = TakesWindowPolicy.frameChangingHeader(
+            currentFrame: CGRect(x: 100, y: 200, width: 360, height: 492), from: .init(showsPlaylist: false),
+            to: .init(showsPlaylist: false, layout: .compact), visibleFrame: screen
+        )
+        #expect(headerOnly == CGRect(x: 100, y: 596, width: 360, height: 96))
     }
 
     @Test
@@ -3093,27 +3269,26 @@ struct SessionTests {
 
     @Test
     func windowMinimumHeightHoldsTheBarsAndOneWholeLane() {
-        // Compare control bar under the titlebar, info bar, ruler, one lane,
-        // bottom bar.
-        #expect(TakesWindowPolicy.compareControlBarHeight(showsArtwork: false) == 91)
+        // Control bar under the titlebar, info bar, ruler, one lane, bottom
+        // bar.
         #expect(BottomBarMetrics.height == 30)
-        #expect(TakesWindowPolicy.minimumHeightWithoutArtwork == 271)
-        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: false) == 271)
-        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: true) == 519)
+        #expect(TakesWindowPolicy.minimumContentHeight == 176)
+        #expect(TakesWindowPolicy.minimumHeightWithoutArtwork == 321)
+        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: false) == 321)
+        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: true) == 569)
 
         for showsArtwork in [true, false] {
             let lanes = { (windowHeight: CGFloat) in
                 (windowHeight - (showsArtwork ? TakesWindowPolicy.artworkHeight(
                     in: CGSize(width: TakesWindowPolicy.defaultWidth, height: windowHeight)
                 ) : 0)
-                    - TakesWindowPolicy.compareControlBarHeight(showsArtwork: showsArtwork)
+                    - TakesWindowPolicy.controlBarHeight(showsArtwork: showsArtwork)
                     - CompareInfoBarMetrics.height
                     - CompareLaneLayout.seatBottom - BottomBarMetrics.height) / CompareLaneLayout.laneStep
             }
-            // Exactly one lane at the minimum; about two and a half (237 pt)
-            // by default.
+            // Exactly one lane at the minimum; about two (187 pt) by default.
             #expect(lanes(TakesWindowPolicy.minimumHeight(showsArtwork: showsArtwork)) == 1)
-            #expect(lanes(TakesWindowPolicy.defaultHeight(showsArtwork: showsArtwork)) == 237.0 / 96)
+            #expect(lanes(TakesWindowPolicy.defaultHeight(showsArtwork: showsArtwork)) == 187.0 / 96)
         }
     }
 
@@ -3122,16 +3297,18 @@ struct SessionTests {
     @MainActor
     @Test
     func windowFittingHeightsCoverEveryRowOrLane() {
-        #expect(TakesWindowPolicy.playlistControlBarHeight(showsArtwork: true) == 130)
-        #expect(TakesWindowPolicy.playlistControlBarHeight(showsArtwork: false) == 142)
-        // 360 + 130 + 5 + 4 × 46 + 2 × 30 + 5 + 30.
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: true, width: 360) == 774)
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, showsArtwork: false, width: 360) == 426)
+        let shown = WorkspaceVisibility(), hidden = WorkspaceVisibility(showsArtwork: false)
+        let compact = WorkspaceVisibility(layout: .compact)
+        // 360 + 133 + 5 + 4 × 46 + 2 × 30 + 5 + 30.
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: shown, width: 360) == 777)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: hidden, width: 360) == 429)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: compact, width: 360) == 381)
         // Few or no rows never go below the minimum.
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 0, versionRows: 0, showsArtwork: true, width: 260) == 519)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 0, showsArtwork: true, width: 360) == 619)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 1, showsArtwork: false, width: 360) == 271)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, showsArtwork: false, width: 360) == 463)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 0, versionRows: 0, for: shown, width: 260) == 569)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 0, for: shown, width: 360) == 669)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 1, for: hidden, width: 360) == 321)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: hidden, width: 360) == 513)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: compact, width: 360) == 465)
     }
 
     @Test
@@ -3183,13 +3360,17 @@ struct SessionTests {
     func playlistHeightIsStoredWithoutTheCover() throws {
         let defaults = try #require(UserDefaults(suiteName: "SessionTests.playlistHeight.\(UUID())"))
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == nil)
-        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 840), showsArtwork: true, defaults: defaults)
+        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 840), for: .init(), defaults: defaults)
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 452)
-        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 500), showsArtwork: false, defaults: defaults)
+        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 500), for: .init(showsArtwork: false), defaults: defaults)
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 500)
+        // The same list in Compact: 97 pt of header instead of 145.
+        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 452), for: .init(layout: .compact), defaults: defaults)
+        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 500)
+        #expect(TakesWindowPolicy.playlistHeight(restoring: 500, for: .init(layout: .compact), width: 400) == 452)
         // Never stored below the minimum.
-        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 100), showsArtwork: false, defaults: defaults)
-        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 271)
+        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 100), for: .init(showsArtwork: false), defaults: defaults)
+        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 321)
         // Compare's height, from an earlier build, is retired.
         #expect(TakesWindowPolicy.retiredLayoutDefaultsKeys.contains("main.a2.height.compare"))
     }
@@ -3198,18 +3379,25 @@ struct SessionTests {
     func restoringThePlaylistHeightKeepsTheTopEdgeOnScreen() {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = CGRect(x: 100, y: 200, width: 400, height: 620)
+        func restored(_ height: CGFloat, showsArtwork: Bool, from current: CGRect) -> CGRect? {
+            let visibility = WorkspaceVisibility(showsArtwork: showsArtwork)
+            return TakesWindowPolicy.frameSettingHeight(
+                TakesWindowPolicy.playlistHeight(restoring: height, for: visibility, width: current.width),
+                minimum: TakesWindowPolicy.minimumSize(for: visibility).height, currentFrame: current, visibleFrame: screen
+            )
+        }
         // The cover is added back when shown; width and top edge stay.
-        #expect(TakesWindowPolicy.frameRestoringPlaylistHeight(452, showsArtwork: true, currentFrame: frame, visibleFrame: screen)
+        #expect(restored(452, showsArtwork: true, from: frame)
             == CGRect(x: 100, y: 0, width: 400, height: 820))
-        #expect(TakesWindowPolicy.frameRestoringPlaylistHeight(452, showsArtwork: false, currentFrame: frame, visibleFrame: screen)
+        #expect(restored(452, showsArtwork: false, from: frame)
             == CGRect(x: 100, y: 368, width: 400, height: 452))
         // Stops at the bottom of the screen, never below the minimum.
-        #expect(TakesWindowPolicy.frameRestoringPlaylistHeight(2000, showsArtwork: false, currentFrame: frame, visibleFrame: screen)
+        #expect(restored(2000, showsArtwork: false, from: frame)
             == CGRect(x: 100, y: 0, width: 400, height: 820))
-        #expect(TakesWindowPolicy.frameRestoringPlaylistHeight(10, showsArtwork: true, currentFrame: frame, visibleFrame: screen)
-            == CGRect(x: 100, y: 161, width: 400, height: 659))
-        let fitted = CGRect(x: 100, y: 160, width: 400, height: 660)
-        #expect(TakesWindowPolicy.frameRestoringPlaylistHeight(272, showsArtwork: true, currentFrame: fitted, visibleFrame: screen)
+        #expect(restored(10, showsArtwork: true, from: frame)
+            == CGRect(x: 100, y: 111, width: 400, height: 709))
+        let fitted = CGRect(x: 100, y: 111, width: 400, height: 709)
+        #expect(restored(272, showsArtwork: true, from: fitted)
             == nil)
     }
 
@@ -3217,18 +3405,18 @@ struct SessionTests {
     func enteringCompareSizesTheWindowToItsLanes() {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let tall = CGRect(x: 100, y: 0, width: 360, height: 880)
-        // Shrinks to three lanes (619 + 2 × 96 = 811) even from a taller window.
-        let three = TakesWindowPolicy.compareFittingHeight(laneCount: 3, showsArtwork: true, width: 360)
-        #expect(TakesWindowPolicy.frameSettingHeight(three, showsArtwork: true, currentFrame: tall, visibleFrame: screen)
-            == CGRect(x: 100, y: 69, width: 360, height: 811))
+        // Shrinks to three lanes (669 + 2 × 96 = 861) even from a taller window.
+        let three = TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: .init(), width: 360)
+        #expect(TakesWindowPolicy.frameSettingHeight(three, minimum: 569, currentFrame: tall, visibleFrame: screen)
+            == CGRect(x: 100, y: 19, width: 360, height: 861))
         // Grows to the lanes, stopping at the bottom of the screen.
-        let short = CGRect(x: 100, y: 300, width: 360, height: 619)
-        let many = TakesWindowPolicy.compareFittingHeight(laneCount: 10, showsArtwork: true, width: 360)
-        #expect(TakesWindowPolicy.frameSettingHeight(many, showsArtwork: true, currentFrame: short, visibleFrame: screen)
+        let short = CGRect(x: 100, y: 250, width: 360, height: 669)
+        let many = TakesWindowPolicy.compareFittingHeight(laneCount: 10, for: .init(), width: 360)
+        #expect(TakesWindowPolicy.frameSettingHeight(many, minimum: 569, currentFrame: short, visibleFrame: screen)
             == CGRect(x: 100, y: 0, width: 360, height: 919))
         // One lane at the minimum height: unchanged.
-        let one = TakesWindowPolicy.compareFittingHeight(laneCount: 1, showsArtwork: true, width: 360)
-        #expect(TakesWindowPolicy.frameSettingHeight(one, showsArtwork: true, currentFrame: short, visibleFrame: screen) == nil)
+        let one = TakesWindowPolicy.compareFittingHeight(laneCount: 1, for: .init(), width: 360)
+        #expect(TakesWindowPolicy.frameSettingHeight(one, minimum: 569, currentFrame: short, visibleFrame: screen) == nil)
     }
 
     // MARK: A2 playlist rows (milestone 3)

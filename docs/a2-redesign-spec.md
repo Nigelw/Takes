@@ -11,6 +11,11 @@ appearance is also required (§13). Where this spec and an artboard
 disagree, this spec wins. Values marked **v2.9.0** were
 taken from that tag's source and must match it; everything else is new.
 
+[window-layouts.md](window-layouts.md) supersedes parts of this spec: the
+readouts (§5.2), the artwork toggle (§4), compare's info bar, and the
+control-bar and minimum heights in §13. A2's arrangement is now the Showcase
+layout.
+
 Before starting, read `AGENTS.md`. The invariants there (one
 `PlaybackController`, `NSOutlineView` playlist table, Core Animation for
 continuous motion, track-row / lane-leaf isolation, gapless loop wraps) all

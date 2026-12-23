@@ -41,6 +41,11 @@ xcodebuild \
   `PlaylistWorkspaceStore.swift` owns snapshot format and recovery.
 - `PlaylistOutlineView.swift` owns the AppKit playlist table.
   `ContentView.swift` owns the Compare timeline and lanes.
+- `WorkspaceControlBar.swift` owns the control bar both modes share, the
+  Compact header, and the layout button. `TimelineStrip.swift` owns Compact's
+  progress line and Compare's minimap. `WorkspaceVisibility` in
+  `AppSettings.swift` holds the layout and what it shows, and
+  `TakesWindowPolicy` derives every bar and window height from it.
 
 ## Constraints to preserve
 
@@ -80,7 +85,8 @@ xcodebuild \
 - Draw waveform paths synchronously from the peak pyramid. Asynchronous
   rasterized images caused blank or stale lanes during zoom and scroll. Keep
   viewport updates in lane leaves through `LaneViewportStore`, with track rows
-  and info strips isolated from per-scroll and per-zoom updates.
+  and info strips isolated from per-scroll and per-zoom updates. The minimap
+  reads the visible window too, so keep it a leaf.
 - Pre-queue the next loop or repeat iteration. Keep wraps to re-anchoring,
   audibility changes, and queueing the following iteration. Schedule changes
   go through `rescheduleAndStart` to re-arm the pre-queue.
@@ -89,6 +95,8 @@ xcodebuild \
 
 - [Playlist row drag](docs/playlist-row-drag.md) explains AppKit's count-badge
   behavior, the main-window drop-target constraints, and manual drag checks.
+- [Window layouts](docs/window-layouts.md) describes Showcase and Compact,
+  what each can hide, and how the window resizes between them.
 - [Performance plan and measurements](docs/performance-plan-status.md) records
   profiling results and regressions from earlier rendering approaches.
 - [Comparative quality analysis](docs/comparative-quality-analysis.md) explains

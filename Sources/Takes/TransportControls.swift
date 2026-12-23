@@ -634,22 +634,19 @@ struct SevenSegmentDisplay: View {
 
 // MARK: - A2 control bar
 
-/// The A2 control bar shared by playlist and compare (spec §3, §5): the
-/// transport row, over the readout in playlist mode, on one surface.
-/// Stretches to any window width: the
+/// Showcase's control bar, shared by playlist and compare: the transport row
+/// over the readout, on one surface. Stretches to any window width: the
 /// centre group stays centred, the side buttons sit midway between the
 /// window edges and the playlist's centre group (`ControlBarTransportRow`),
-/// and the readout takes the width inside the 10 pt edge insets. Compare has
-/// no readout (its info bar sits below the divider), so its bar ends 10 pt
-/// under the transport row.
+/// and the readout takes the width inside the 10 pt edge insets. Without the
+/// readout the bar ends 10 pt under the transport row.
 struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: View>: View {
     @Environment(\.controlBarTopPadding) private var topPadding
+    let showsReadout: Bool
     @ViewBuilder let leading: Leading
     @ViewBuilder let center: Center
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let readout: Readout
-
-    private var hasReadout: Bool { Readout.self != EmptyView.self }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -662,10 +659,10 @@ struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: Vi
                         .frame(width: ControlBarMetrics.sideSlotSize.width, height: ControlBarMetrics.sideSlotSize.height)
                 }
                 // 12 pt under the cover; 24 pt under the titlebar overlay so
-                // the side buttons clear the window buttons and the toggle.
+                // the side buttons clear the window buttons and the layout button.
                 .padding(.top, topPadding)
-                .padding(.bottom, hasReadout ? 0 : ControlBarMetrics.transportRowBottomPadding)
-                if hasReadout {
+                .padding(.bottom, showsReadout ? 0 : ControlBarMetrics.transportRowBottomPadding)
+                if showsReadout {
                     readout
                         .padding(.horizontal, ControlBarMetrics.edgeInset)
                         .padding(.top, ControlBarMetrics.readoutTopSpacing)
@@ -702,10 +699,13 @@ struct PlayerReveal {
 /// The divider belongs to the region below and follows the exposed edge.
 struct WorkspacePlayer<Bar: View>: View {
     @Environment(\.playerReveal) private var reveal
+    @Environment(\.layoutMorph) private var layoutMorph
     let isShown: Bool
     @ViewBuilder let bar: Bar
 
     var body: some View {
+        // A layout change may end with the bar hidden; it stays for the way.
+        let isShown = isShown || layoutMorph != nil
         Group {
             if isShown || reveal != nil { bar }
         }
@@ -724,20 +724,6 @@ extension View {
             .offset(y: (visibleHeight ?? height ?? 0) - (height ?? 0))
             .frame(height: visibleHeight, alignment: .top)
             .clipped()
-    }
-}
-
-extension ControlBarLayout where Readout == EmptyView {
-    /// A control bar with no readout: compare's (A2 compare info-bar
-    /// variant), whose elapsed time is in the info bar below the divider.
-    init(
-        @ViewBuilder leading: () -> Leading,
-        @ViewBuilder center: () -> Center,
-        @ViewBuilder trailing: () -> Trailing
-    ) {
-        self.init(leading: leading, center: center, trailing: trailing) {
-            EmptyView()
-        }
     }
 }
 
@@ -760,7 +746,12 @@ struct ControlBarDivider: View {
 
 enum TransportButtonSize {
     case regular
+    /// Compact's header and the controls over the artwork.
     case mini
+
+    /// Shuffle, Blind and Repeat.
+    var sideGlyphSize: CGFloat { self == .regular ? 20 : 16 }
+    var sideSlotSize: CGSize { self == .regular ? ControlBarMetrics.sideSlotSize : CompactHeaderMetrics.sideSlotSize }
 
     @MainActor
     func style(for kind: CircleTransportButtonStyle.Kind) -> CircleTransportButtonStyle {
@@ -808,10 +799,11 @@ struct TransportPlayButton: View {
 struct BasicTransportButtons: View {
     let coordinator: PlaylistCoordinator
     var size: TransportButtonSize = .regular
+    var showsPrevious = true
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        stepButton(isNext: false)
+        if showsPrevious { stepButton(isNext: false) }
         TransportPlayButton(coordinator: coordinator, size: size)
         stepButton(isNext: true)
     }
@@ -864,7 +856,7 @@ struct CompareTransportButtons {
         .componentDebugLabel("Switch Track", enabled: showsDebugLabels)
     }
 
-    var repeatMode: some View {
+    func repeatMode(size: TransportButtonSize = .regular) -> some View {
         let mode = controller.session.repeatMode
         return Button {
             if coordinator.mode.itemID != nil { coordinator.cycleRepeatMode() }
@@ -874,9 +866,9 @@ struct CompareTransportButtons {
             // by 1 pt at 20 pt. SwiftUI centres the symbol by its
             // ink, so an offset inside the SVG has no effect.
             ControlBarRepeatSymbol.image(for: mode)
-                .offset(y: mode == .switchAndRepeat ? ControlBarSideButtonStyle.glyphSize / 20 : 0)
+                .offset(y: mode == .switchAndRepeat ? size.sideGlyphSize / 20 : 0)
         }
-        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off))
+        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off, size: size))
         .disabled(!controller.session.isPlayable)
         .help(Self.repeatHelp(for: mode))
         .accessibilityLabel("Repeat")
@@ -884,7 +876,7 @@ struct CompareTransportButtons {
         .componentDebugLabel("Repeat", enabled: showsDebugLabels)
     }
 
-    var blindListening: some View {
+    func blindListening(size: TransportButtonSize = .regular) -> some View {
         let isOn = controller.session.isBlindListeningModeEnabled
         return Button {
             if coordinator.mode.itemID != nil { controller.toggleBlindListeningMode() }
@@ -893,12 +885,12 @@ struct CompareTransportButtons {
                 // The custom symbol sits high in its box; nudged down by the
                 // same proportion as at v2.9.0's 15 pt.
                 Image("BlindListening")
-                    .offset(y: 2.5 * ControlBarSideButtonStyle.glyphSize / 15)
+                    .offset(y: 2.5 * size.sideGlyphSize / 15)
             } else {
                 Image(systemName: "eye")
             }
         }
-        .buttonStyle(ControlBarSideButtonStyle(isOn: isOn))
+        .buttonStyle(ControlBarSideButtonStyle(isOn: isOn, size: size))
         .disabled(!controller.session.canToggleBlindListeningMode)
         .help("Blind Listening Mode")
         .accessibilityLabel("Blind Listening Mode")
@@ -920,13 +912,12 @@ struct CompareTransportButtons {
 }
 
 /// Shuffle, Blind and Repeat (spec §5.1; side-button lamps spec §2–3, no
-/// lamp): a plain 20 pt icon, no circle, centred in the 30 × 40 pt side
-/// slot. Off, the glyph is the dimmed off colour; on, it lights
+/// lamp): a plain icon, no circle, centred in its side slot: 20 pt in
+/// 30 × 40 pt, or 16 pt in 26 × 22 pt in Compact. Off, the glyph is the dimmed off colour; on, it lights
 /// (`Theme.sideButtonLitGlyph` with `SideButtonAppearance.glyphGlow`).
 struct ControlBarSideButtonStyle: ButtonStyle {
-    static let glyphSize: CGFloat = 20
-
     var isOn = false
+    var size: TransportButtonSize = .regular
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
@@ -936,11 +927,10 @@ struct ControlBarSideButtonStyle: ButtonStyle {
         let appearance = transportAppearance.sideButton(for: colorScheme)
         let glow = isOn && isEnabled
         return configuration.label
-            .font(.system(size: Self.glyphSize, weight: .medium))
+            .font(.system(size: size.sideGlyphSize, weight: .medium))
             .foregroundStyle(glyphStyle(appearance))
             .sideButtonGlyphGlow(glow ? appearance.glyphGlow : [])
-            .frame(width: ControlBarMetrics.sideSlotSize.width,
-                   height: ControlBarMetrics.sideSlotSize.height)
+            .frame(width: size.sideSlotSize.width, height: size.sideSlotSize.height)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -954,7 +944,7 @@ struct ControlBarSideButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// The lit side-button glyph's glow layers (also the artwork toggle's).
+    /// The lit side-button glyph's glow layers.
     /// Pass an empty array for none.
     func sideButtonGlyphGlow(_ layers: [GlowLayer]) -> some View {
         // A fixed number of shadow modifiers keeps the view's identity stable
@@ -1022,11 +1012,11 @@ enum ControlBarMetrics {
     /// Shuffle/Blind and Repeat: a 20 pt glyph's hit area.
     static let sideSlotSize = CGSize(width: 30, height: 40)
     static let centerSpacing: CGFloat = 12
-    /// Playlist only: the gap from the transport row to the readout, and
-    /// from the readout to the divider.
+    /// The gap from the transport row to the readout, and from the readout
+    /// to the divider.
     static let readoutTopSpacing: CGFloat = 10
     static let readoutBottomPadding: CGFloat = 10
-    /// Compare only: the gap from the transport row to the divider.
+    /// Without the readout: the gap from the transport row to the divider.
     static let transportRowBottomPadding: CGFloat = 10
     static let primaryDiameter: CGFloat = 56
     static let primaryGlyphSize: CGFloat = 22
