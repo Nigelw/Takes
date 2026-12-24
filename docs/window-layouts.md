@@ -75,8 +75,10 @@ with its paler light mode.
 - Keys ease between states as the playback buttons do
   (`TransportButtonMotion.press`), and the glyph sinks 0.75 pt while pressed.
   Every face stays in the view tree and fades; swapping them would jump.
-  SwiftUI's frame clock stops while a menu is open, so the menu key draws its
-  own frames for the press.
+- The menu key doesn't ease. SwiftUI's frame clock stops while a menu is open,
+  so it would hang and then jump. It comes up when the menu starts to fade,
+  read from the menu window's opacity: `popUp` returns, and the menu's delegate
+  hears of it, only 0.25 s later.
 - Over Showcase's cover the keys are frosted, on the playback controls' glass.
 
 ## Layout button and visibility
@@ -141,6 +143,8 @@ button that goes back, and the version count at the right.
    Shuffle or Blind, and Repeat hide and come back.
 8. Click the menu half without moving the pointer: the menu opens below the
    button and nothing is chosen.
-9. Press and hold each titlebar button, then let go: it eases down and back up.
+   Choose an item, or click elsewhere: the menu half comes up as the menu goes.
+9. Press and hold the other titlebar buttons, then let go: they ease down and
+   back up.
    Turning on the second of Shuffle and Repeat joins the wells without a flash.
 10. Click another app's window: the layout button dims with the other controls.

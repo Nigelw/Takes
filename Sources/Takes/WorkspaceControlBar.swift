@@ -386,11 +386,8 @@ struct WorkspaceLayoutControl: View {
     @Binding var isMenuOpen: Bool
     let switchLayout: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
-    /// Changes to draw another frame while the menu is open.
-    @State private var menuFrame = 0
 
     var body: some View {
-        let _ = menuFrame
         let title = visibility.layout.switchTitle
         HStack(spacing: 0) {
             Button(action: switchLayout) {
@@ -405,7 +402,6 @@ struct WorkspaceLayoutControl: View {
             Image(systemName: "chevron.down")
                 .font(.system(size: 8, weight: .bold))
                 .offset(y: isMenuOpen ? TransportButtonMotion.pressedGlyphOffset : 0)
-                .animation(TransportButtonMotion.press, value: isMenuOpen)
                 .frame(width: Self.menuSegmentWidth, height: Self.height)
                 .titlebarKey(isMenuOpen ? .pressed : .raised)
                 .accessibilityHidden(true)
@@ -413,13 +409,14 @@ struct WorkspaceLayoutControl: View {
                     WorkspaceRegionMenu(
                         visibility: visibility,
                         menuOffset: Self.layoutSegmentWidth + TitlebarKeys.separatorWidth,
-                        setOpen: { isMenuOpen = $0 }, drawFrame: { menuFrame += 1 }, toggle: toggle
+                        setOpen: { isMenuOpen = $0 }, toggle: toggle
                     )
                     .help("Show or Hide")
                 }
         }
         .foregroundStyle(Theme.transportGlyph)
-        .titlebarKeys(widths: (Self.layoutSegmentWidth, Self.menuSegmentWidth), isOverCover: visibility.showsCover)
+        .titlebarKeys(widths: (Self.layoutSegmentWidth, Self.menuSegmentWidth), isOverCover: visibility.showsCover,
+                      animatesTrailing: false)
     }
 
     private struct KeyStyle: ButtonStyle {
@@ -492,9 +489,11 @@ extension View {
         preference(key: TitlebarKeyStates.self, value: [state])
     }
 
-    fileprivate func titlebarKeys(widths: (CGFloat, CGFloat), isOverCover: Bool = false) -> some View {
+    fileprivate func titlebarKeys(
+        widths: (CGFloat, CGFloat), isOverCover: Bool = false, animatesTrailing: Bool = true
+    ) -> some View {
         backgroundPreferenceValue(TitlebarKeyStates.self) { states in
-            TitlebarKeyFaces(states: states, widths: widths, isOverCover: isOverCover)
+            TitlebarKeyFaces(states: states, widths: widths, isOverCover: isOverCover, animatesTrailing: animatesTrailing)
         }
     }
 }
@@ -504,13 +503,18 @@ private struct TitlebarKeyFaces: View {
     let states: [TitlebarKeyState]
     let widths: (CGFloat, CGFloat)
     let isOverCover: Bool
+    /// Off for a key that opens a menu: SwiftUI's frame clock stops while the
+    /// menu is open, so an animation would hang and then jump.
+    let animatesTrailing: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let isDark = colorScheme == .dark
+        let trailing = states.count > 1 ? states[1] : .raised
         let sharesWell = TitlebarKeys.sharesWell(states)
         HStack(spacing: 0) {
             key(states.first ?? .raised, edges: .leading, sharesWell: sharesWell).frame(width: widths.0)
+                .animation(TransportButtonMotion.press, value: states)
             ZStack {
                 Rectangle()
                     .fill(.black.opacity(isDark ? 0.3 : 0.12))
@@ -524,9 +528,10 @@ private struct TitlebarKeyFaces: View {
                     .opacity(sharesWell ? 1 : 0)
             }
             .frame(width: TitlebarKeys.separatorWidth)
-            key(states.count > 1 ? states[1] : .raised, edges: .trailing, sharesWell: sharesWell).frame(width: widths.1)
+            .animation(TransportButtonMotion.press, value: sharesWell)
+            key(trailing, edges: .trailing, sharesWell: sharesWell).frame(width: widths.1)
+                .animation(animatesTrailing ? TransportButtonMotion.press : nil, value: states)
         }
-        .animation(TransportButtonMotion.press, value: states)
         .background {
             let outline = RoundedRectangle(cornerRadius: TitlebarKeys.cornerRadius, style: .continuous)
             if isOverCover {
@@ -685,7 +690,6 @@ struct WorkspaceRegionMenu: NSViewRepresentable {
     /// From the control's left edge, where the menu lines up.
     let menuOffset: CGFloat
     let setOpen: (Bool) -> Void
-    let drawFrame: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
 
     func makeNSView(context: Context) -> TriggerView { TriggerView() }
@@ -740,15 +744,21 @@ struct WorkspaceRegionMenu: NSViewRepresentable {
                 menu.addItem(item)
             }
             configuration.setOpen(true)
-            // SwiftUI's frame clock stops while a menu is open, so the press
-            // would hang and then jump. This draws its frames.
-            let lastFrame = Date().addingTimeInterval(0.2)
-            let frames = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
-                MainActor.assumeIsolated { configuration.drawFrame() }
-                if Date() >= lastFrame { timer.invalidate() }
+            // `popUp` and the menu's delegate wait for the menu to fade out,
+            // about 0.25 s, so let the button go when the fade starts.
+            let menuSize = menu.size
+            let fadeWatch = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
+                let isFading = MainActor.assumeIsolated {
+                    let isFading = NSApp.windows.contains {
+                        $0.level == .popUpMenu && $0.isVisible && $0.frame.size == menuSize && $0.alphaValue < 1
+                    }
+                    if isFading { configuration.setOpen(false) }
+                    return isFading
+                }
+                if isFading { timer.invalidate() }
             }
-            RunLoop.main.add(frames, forMode: .eventTracking)
-            defer { frames.invalidate() }
+            RunLoop.main.add(fadeWatch, forMode: .eventTracking)
+            defer { fadeWatch.invalidate() }
             menu.popUp(positioning: nil, at: menuOrigin, in: self)
             configuration.setOpen(false)
         }
