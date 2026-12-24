@@ -2922,12 +2922,15 @@ struct SessionTests {
     }
 
     @Test
-    func controlBarSideButtonsSitMidwayToThePlaylistCentreGroup() {
+    func controlBarSideButtonsKeepNearThePlaylistCentreGroup() {
         #expect(ControlBarMetrics.playlistCenterGroupWidth == 160)
         // 360 pt window: the group spans 100…260, so the side buttons centre
         // at 50 and 310 — in compare too, whose centre group is narrower.
         #expect(ControlBarMetrics.sideButtonCenterX(barWidth: 360) == 50)
-        #expect(ControlBarMetrics.sideButtonCenterX(barWidth: 600) == 110)
+        // A wider window leaves them as far from the group as at 360 pt.
+        #expect(ControlBarMetrics.maximumSideButtonDistance == 50)
+        #expect(ControlBarMetrics.sideButtonCenterX(barWidth: 600) == 170)
+        #expect(ControlBarMetrics.sideButtonCenterX(barWidth: 1440) == 590)
         let minimum = TakesWindowPolicy.minimumWidth
         let center = ControlBarMetrics.sideButtonCenterX(barWidth: minimum)
         let halfSlot = ControlBarMetrics.sideSlotSize.width / 2
@@ -2945,6 +2948,24 @@ struct SessionTests {
         #expect(ControlBarRepeatSymbol.compare(.switchAndRepeat) == "SwitchAndRepeat")
         // A custom symbol, so the asset catalog has to carry it.
         #expect(NSImage(named: ControlBarRepeatSymbol.switchAndRepeat) != nil)
+    }
+
+    @Test
+    func controlCommandFTogglesFullScreen() throws {
+        func matches(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> Bool {
+            FullScreenHotkey.matches(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 3
+            )))
+        }
+        #expect(try matches("f", [.command, .control]))
+        // Caps Lock doesn't get in the way.
+        #expect(try matches("F", [.command, .control, .capsLock]))
+        // ⇧⌘F and the system's 🌐F are other commands.
+        #expect(try !matches("f", [.command, .shift]))
+        #expect(try !matches("f", [.command, .control, .shift]))
+        #expect(try !matches("f", .function))
+        #expect(try !matches("g", [.command, .control]))
     }
 
     @Test @MainActor

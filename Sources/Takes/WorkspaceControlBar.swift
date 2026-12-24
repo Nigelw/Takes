@@ -370,6 +370,8 @@ struct WorkspaceLayoutControl: View {
     static let height: CGFloat = 22
     /// Clear of the window buttons.
     static let leadingInset: CGFloat = 72
+    /// Full screen has no window buttons beside it.
+    static let fullScreenLeadingInset = ControlBarMetrics.edgeInset
     private static let layoutSegmentWidth: CGFloat = 28
     private static let menuSegmentWidth: CGFloat = 19
     private static let separatorWidth: CGFloat = 1

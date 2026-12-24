@@ -35,6 +35,7 @@ struct WorkspaceView: View {
     /// Vertical centre of the window buttons, measured from the window's top
     /// edge, so the layout button lines up with them.
     @State private var titlebarButtonCenterY: CGFloat = 14
+    @State private var isFullScreen = false
     @State private var artworkIsHovered = false
     @State private var mainWindowIsKey = true
     @State private var textInputIsFocused = false
@@ -65,6 +66,9 @@ struct WorkspaceView: View {
         !visibility.showsCover || artworkIsHovered || layoutMenuIsOpen
             || artworkResize?.showsArtwork == true || layoutResize != nil
     }
+    /// In full screen the system hides the window buttons with the titlebar,
+    /// and the revealed titlebar takes the pointer off the cover.
+    private var showsWindowButtons: Bool { isFullScreen || showsTitlebarControls }
     private var showsLayoutControl: Bool { showsTitlebarControls || (!visibility.showsPlayer && !visibility.showsPlaylist) }
     private var heightBelowArtwork: CGFloat { TakesWindowPolicy.heightBelowArtwork(for: visibility) }
     private var windowMinimumSize: CGSize { TakesWindowPolicy.minimumSize(for: visibility) }
@@ -210,6 +214,12 @@ struct WorkspaceView: View {
                 if visibility.showsPlaylist { storePlaylistHeight() }
                 else { applyModeHeight() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notification in
+                if notification.object as? NSWindow === mainWindow { isFullScreen = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { notification in
+                if notification.object as? NSWindow === mainWindow { isFullScreen = false }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
                 guard notification.object as? NSWindow === mainWindow else { return }
                 updateWindowMinimumSize()
@@ -267,8 +277,8 @@ struct WorkspaceView: View {
                 MainWindowConfigurationView { window in configureWindow(window) }
             }
             .background {
-                WindowButtonOpacity(window: mainWindow, opacity: showsTitlebarControls ? 1 : 0)
-                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsTitlebarControls)
+                WindowButtonOpacity(window: mainWindow, opacity: showsWindowButtons ? 1 : 0)
+                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsWindowButtons)
             }
             // Titlebar overlay: the layout button beside the window buttons,
             // centred on them, in both layouts.
@@ -285,8 +295,10 @@ struct WorkspaceView: View {
                     }
                 }
                 .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsLayoutControl)
-                .padding(.leading, WorkspaceLayoutControl.leadingInset)
+                .padding(.leading, isFullScreen ? WorkspaceLayoutControl.fullScreenLeadingInset
+                    : WorkspaceLayoutControl.leadingInset)
                 .padding(.top, max(titlebarButtonCenterY - WorkspaceLayoutControl.height / 2, 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration), value: isFullScreen)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .ignoresSafeArea(.container, edges: .top)
             }
@@ -971,6 +983,7 @@ struct WorkspaceView: View {
         mainWindowIsKey = window.isKeyWindow
         guard !didConfigure else { return }
         didConfigure = true
+        isFullScreen = window.styleMask.contains(.fullScreen)
         TakesWindowPolicy.configureMainWindow(
             window,
             visibility: visibility,
@@ -1189,6 +1202,11 @@ struct WorkspaceView: View {
         keyMonitor?.stop()
         let monitor = KeyMonitor { event in
             guard let mainWindow, event.window === mainWindow else { return false }
+            // No text field uses it, so it works while editing too.
+            if FullScreenHotkey.matches(event) {
+                if !event.isARepeat { mainWindow.toggleFullScreen(nil) }
+                return true
+            }
             // Read the focus at the key press. The notification-driven flag
             // can go stale when a field is torn down mid-edit (a lane's
             // offset field when compare closes), which used to block every

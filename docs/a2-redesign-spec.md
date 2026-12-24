@@ -352,7 +352,7 @@ None open. The version check for a missing file was decided in milestone 3
 - **Side-button placement** (milestone 4 review). Shuffle/Blind and Repeat
   are each centred midway between their window edge and the playlist's
   Previous · Play · Next group (160 pt): 50 pt from the edges in a 360 pt
-  window, further in as it widens. Compare keeps those positions rather than
+  window, and no farther than that from the group in a wider one. Compare keeps those positions rather than
   re-centring against its narrower Play · Switch Track group, so the buttons
   never move between modes. The readout keeps the 10 pt insets, so compare's
   back button no longer sits under Blind.

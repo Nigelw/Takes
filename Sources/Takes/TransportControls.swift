@@ -641,8 +641,8 @@ struct SevenSegmentDisplay: View {
 
 /// Showcase's control bar, shared by playlist and compare: the transport row
 /// over the readout, on one surface. Stretches to any window width: the
-/// centre group stays centred, the side buttons sit midway between the
-/// window edges and the playlist's centre group (`ControlBarTransportRow`),
+/// centre group stays centred, the side buttons keep near the playlist's
+/// centre group (`ControlBarMetrics.sideButtonCenterX`),
 /// and the readout takes the width inside the 10 pt edge insets.
 struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: View>: View {
     @Environment(\.controlBarTopPadding) private var topPadding
@@ -1101,10 +1101,15 @@ enum ControlBarMetrics {
     /// Each centred side slot has the standard inset on both sides at the minimum.
     static let minimumWidth = playlistCenterGroupWidth + 2 * (sideSlotSize.width + 2 * edgeInset)
 
+    /// From a side button's centre to the playlist's centre group: 50 pt.
+    static let maximumSideButtonDistance = (TakesWindowPolicy.defaultWidth - playlistCenterGroupWidth) / 4
+
     /// A side button's centre, from its window edge: midway between the edge
-    /// and the playlist's centre group (50 pt in a 360 pt window).
+    /// and the playlist's centre group up to the default window width, and
+    /// the same distance from the group in a wider one.
     static func sideButtonCenterX(barWidth: CGFloat) -> CGFloat {
-        max((barWidth - playlistCenterGroupWidth) / 4, sideSlotSize.width / 2)
+        let margin = (barWidth - playlistCenterGroupWidth) / 2
+        return max(margin - min(margin / 2, maximumSideButtonDistance), sideSlotSize.width / 2)
     }
 }
 

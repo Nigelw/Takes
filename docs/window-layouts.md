@@ -17,6 +17,9 @@ below doesn't move when switching between them.
   progress meter, or compare's minimap. Margins are 7 pt.
 - In compare the title is the audible version's, or `Track n` in Blind
   Listening Mode.
+- Shuffle or Blind, and Repeat sit midway between the window edge and the
+  playlist's Previous · Play · Next group, and never more than 50 pt from the
+  group, their distance in a 360 pt window.
 - Heights with the divider: 133 pt under the cover and 145 pt under the
   titlebar.
 
@@ -53,7 +56,8 @@ switches layout and shows the layout it switches to. The right segment opens a
 menu of what to show, with the View menu's shortcuts. Over Showcase's cover it
 fades in on hover with the window buttons (0.12 s); elsewhere it always shows.
 Over the cover it has the same glass as the playback controls there, light or
-dark with the app's appearance.
+dark with the app's appearance. In full screen it moves to the left edge, and
+the window buttons come and go with the system's titlebar instead of the hover.
 
 | Item | Shortcut | Showcase | Compact |
 | --- | --- | --- | --- |
@@ -94,6 +98,8 @@ button that goes back, and the version count at the right.
    while playing. The cover should move without flashing and the playlist or
    lanes keep their height.
 2. Switch near the bottom of the screen and in full screen.
+   Enter and leave full screen with ⌃⌘F, and move the pointer to the top of
+   the screen: the window buttons should show.
 3. Zoom compare, drag the minimap's box, and check that the lanes follow and
    the playhead keeps moving.
 4. Toggle every menu item in both layouts, at 260 pt and at a wide width.
