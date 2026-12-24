@@ -20,20 +20,12 @@ struct WindowBackground: NSViewRepresentable {
 
 /// Empty space that drags the window, like a titlebar. As a background it
 /// sits behind the bar's controls, so buttons and sliders keep their clicks;
-/// as an overlay (the cover) it takes the whole surface. A double-click
-/// performs the system's title bar action only inside the titlebar band.
+/// as an overlay (the cover) it takes the whole surface.
 struct WindowDragArea: View {
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { value in
-                    guard TitlebarDoubleClickAction.isInTitlebarBand(value.location),
-                          let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
-                    TitlebarDoubleClickAction.current.perform(in: window)
-                }
-            )
     }
 }
 
@@ -54,12 +46,6 @@ enum TitlebarDoubleClickAction: Equatable {
 
     static var current: Self {
         Self(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
-    }
-
-    /// The hidden titlebar's band at the top of the window, in window
-    /// coordinates (the content reaches the window's top edge).
-    static func isInTitlebarBand(_ point: CGPoint) -> Bool {
-        point.y >= 0 && point.y < TakesWindowPolicy.hiddenTitlebarSafeAreaInset
     }
 
     @MainActor
@@ -277,6 +263,8 @@ extension EnvironmentValues {
 /// Every transport button's timing: presses, and symbols that change or flip.
 enum TransportButtonMotion {
     static let press = Animation.easeOut(duration: 0.12)
+    /// How far a glyph sinks with its button.
+    static let pressedGlyphOffset: CGFloat = 0.75
 }
 
 /// Circular transport button styling shared by Play, Previous/Next and
@@ -295,7 +283,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
     var isOn: Bool = false
     var diameter: CGFloat
     var glyphSize: CGFloat
-    var pressedGlyphOffset: CGFloat = 0.75
+    var pressedGlyphOffset = TransportButtonMotion.pressedGlyphOffset
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
@@ -355,7 +343,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
         case .primary:
             return .white
         case .secondary:
-            return isOn ? Theme.primaryLitGlyph : Color.primary.opacity(0.75)
+            return isOn ? Theme.primaryLitGlyph : Theme.transportGlyph
         }
     }
 
@@ -661,8 +649,7 @@ struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: Vi
                     trailing
                         .frame(width: ControlBarMetrics.sideSlotSize.width, height: ControlBarMetrics.sideSlotSize.height)
                 }
-                // 12 pt under the cover; 24 pt under the titlebar overlay so
-                // the side buttons clear the window buttons and the layout button.
+                // 12 pt under the cover; without it, the toolbar's height.
                 .padding(.top, topPadding)
                 readout
                     .padding(.horizontal, ControlBarMetrics.edgeInset)
@@ -746,12 +733,13 @@ struct ControlBarDivider: View {
 
 enum TransportButtonSize {
     case regular
-    /// Compact's header and the controls over the artwork.
+    /// Compact's header, where Shuffle, Blind and Repeat are titlebar keys,
+    /// and the controls over the artwork.
     case mini
 
     /// Shuffle, Blind and Repeat.
-    var sideGlyphSize: CGFloat { self == .regular ? 20 : 16 }
-    var sideSlotSize: CGSize { self == .regular ? ControlBarMetrics.sideSlotSize : CompactHeaderMetrics.sideSlotSize }
+    var sideGlyphSize: CGFloat { self == .regular ? 20 : 14 }
+    var sideSlotSize: CGSize { self == .regular ? ControlBarMetrics.sideSlotSize : TitlebarSideButtonsMetrics.slotSize }
 
     @MainActor
     func style(for kind: CircleTransportButtonStyle.Kind) -> CircleTransportButtonStyle {
@@ -987,8 +975,9 @@ struct CompareTransportButtons {
 
 /// Shuffle, Blind and Repeat (spec §5.1; side-button lamps spec §2–3, no
 /// lamp): a plain icon, no circle, centred in its side slot: 20 pt in
-/// 30 × 40 pt, or 16 pt in 26 × 22 pt in Compact. Off, the glyph is the dimmed off colour; on, it lights
+/// 30 × 40 pt. Off, the glyph is the dimmed off colour; on, it lights
 /// (`Theme.sideButtonLitGlyph` with `SideButtonAppearance.glyphGlow`).
+/// In Compact's titlebar it is a key (`TitlebarKeys`), 14 pt in 28 × 22 pt.
 struct ControlBarSideButtonStyle: ButtonStyle {
     var isOn = false
     var size: TransportButtonSize = .regular
@@ -1000,14 +989,25 @@ struct ControlBarSideButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let appearance = transportAppearance.sideButton(for: colorScheme)
         let glow = isOn && isEnabled
+        let isTitlebarKey = size == .mini
+        let layers = isTitlebarKey && colorScheme == .light ? TitlebarKeys.lightGlow : appearance.glyphGlow
         return configuration.label
             .font(.system(size: size.sideGlyphSize, weight: .medium))
-            .foregroundStyle(glyphStyle(appearance))
-            .sideButtonGlyphGlow(glow ? appearance.glyphGlow : [])
+            .foregroundStyle(isTitlebarKey ? titlebarGlyphStyle : glyphStyle(appearance))
+            .sideButtonGlyphGlow(glow ? layers : [])
+            .offset(y: isTitlebarKey && configuration.isPressed ? TransportButtonMotion.pressedGlyphOffset : 0)
             .frame(width: size.sideSlotSize.width, height: size.sideSlotSize.height)
             .contentShape(Rectangle())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
-            .animation(TransportButtonMotion.press, value: configuration.isPressed)
+            // A titlebar key sinks, and dims only if its face is already down.
+            .opacity(isEnabled ? (configuration.isPressed && (glow || !isTitlebarKey) ? 0.55 : 1) : 0.35)
+            .animation(TransportButtonMotion.press, value: [configuration.isPressed, isTitlebarKey && glow])
+            .titlebarKey(glow ? .lit : configuration.isPressed ? .pressed : .raised)
+    }
+
+    /// Off is as bright as Previous and Next, so only a disabled button
+    /// looks disabled.
+    private var titlebarGlyphStyle: AnyShapeStyle {
+        AnyShapeStyle(isOn && isEnabled ? Theme.titlebarLitGlyph : Theme.transportGlyph)
     }
 
     private func glyphStyle(_ appearance: SideButtonAppearance) -> AnyShapeStyle {

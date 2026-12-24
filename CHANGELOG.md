@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.0.0b6 (2026-12-24)
+
+### New
+
+- Two window layouts: Showcase, with large artwork, and Compact, a short player with a small cover.
+- Added a minimap to comparison mode when you zoom in.
+
+### Improved
+
+- The installer disk image has a new look.
+- Takes keeps playing when you close its window. Press ⌘0 to reopen it.
+- New icons for Switch Track and Switch & Repeat, and animated changes for Repeat and Blind Listening.
+- Holding Shift flips the Switch Track button to show it will go to the previous track.
+- Turning on a loop switches to Repeat One instead of Switch & Repeat.
+- Rejected files that were renamed or moved can still be restored.
+- Moving a version into or out of a rejected track now moves its file too, and Undo moves it back.
+- Improved resilience of the "Move rejected files" feature.
+
+
+### Fixed
+
+- Control-Command-F toggles full screen.
+- Eliminated lag when resuming playback or moving to the next/previous tracks.
+
 ## 3.0b5 (2026-12-13)
 
 ### Improved

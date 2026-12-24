@@ -3,6 +3,36 @@
     <channel>
         <title>Takes</title>
         <item>
+            <title>3.0.0b6</title>
+            <pubDate>Thu, 24 Dec 2026 10:54:20 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>3.0.0b6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[### New
+
+- Two window layouts: Showcase, with large artwork, and Compact, a short player with a small cover.
+- Added a minimap to comparison mode when you zoom in.
+
+### Improved
+
+- The installer disk image has a new look.
+- Takes keeps playing when you close its window. Press ⌘0 to reopen it.
+- New icons for Switch Track and Switch & Repeat, and animated changes for Repeat and Blind Listening.
+- Holding Shift flips the Switch Track button to show it will go to the previous track.
+- Turning on a loop switches to Repeat One instead of Switch & Repeat.
+- Rejected files that were renamed or moved can still be restored.
+- Moving a version into or out of a rejected track now moves its file too, and Undo moves it back.
+- Improved resilience of the "Move rejected files" feature.
+
+
+### Fixed
+
+- Control-Command-F toggles full screen.
+- Eliminated lag when resuming playback or moving to the next/previous tracks.]]></description>
+            <enclosure url="https://github.com/Nigelw/Takes/releases/download/v3.0.0b6/Takes.dmg" length="21445660" type="application/octet-stream" sparkle:edSignature="xGLZ4maVMdj1u8td/bobU/RJUWsJz08W4MoVaSu05ah3v2JtEg+eiBecqqo6pxSBsrm1/nsyC/qlNp2kBtQbAw=="/>
+        </item>
+        <item>
             <title>3.0b5</title>
             <pubDate>Sun, 13 Dec 2026 10:30:14 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>

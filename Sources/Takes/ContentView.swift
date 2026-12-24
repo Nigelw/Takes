@@ -1444,12 +1444,12 @@ struct ContentView: View {
             controller: controller,
             title: ControlBarReadoutTitle.comparison(session),
             artist: ControlBarReadoutTitle.comparisonArtist(session)
-        ) { size in
-            buttons.blindListening(size: size)
+        ) {
+            buttons.blindListening()
         } center: { size, _ in
             buttons.center(size: size)
-        } trailing: { size in
-            buttons.repeatMode(size: size)
+        } trailing: {
+            buttons.repeatMode()
         } strip: { style in
             TimelineMinimap(controller: controller, style: style) { position in
                 if coordinator.mode.itemID != nil { coordinator.seek(to: position) }
