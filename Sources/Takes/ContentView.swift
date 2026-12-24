@@ -1165,7 +1165,6 @@ final class OpenFileCommandState: ObservableObject {
 struct MainWindowCommandState {
     let resetWindowSizing: @MainActor () -> Void
     let visibility: WorkspaceVisibility
-    let isComparison: Bool
     let toggleVisibility: @MainActor (WorkspaceVisibility.Region) -> Void
     let switchLayout: @MainActor () -> Void
 }

@@ -660,10 +660,11 @@ struct ArtworkCoverSurface: View {
 
 /// The surface behind the playback controls over the artwork.
 struct ArtworkControlsBackground: View {
+    var cornerRadius: CGFloat = 6
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isDark = colorScheme == .dark
         shape
             .fill(.ultraThinMaterial)

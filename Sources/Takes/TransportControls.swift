@@ -643,11 +643,9 @@ struct SevenSegmentDisplay: View {
 /// over the readout, on one surface. Stretches to any window width: the
 /// centre group stays centred, the side buttons sit midway between the
 /// window edges and the playlist's centre group (`ControlBarTransportRow`),
-/// and the readout takes the width inside the 10 pt edge insets. Without the
-/// readout the bar ends 10 pt under the transport row.
+/// and the readout takes the width inside the 10 pt edge insets.
 struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: View>: View {
     @Environment(\.controlBarTopPadding) private var topPadding
-    let showsReadout: Bool
     @ViewBuilder let leading: Leading
     @ViewBuilder let center: Center
     @ViewBuilder let trailing: Trailing
@@ -666,13 +664,10 @@ struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: Vi
                 // 12 pt under the cover; 24 pt under the titlebar overlay so
                 // the side buttons clear the window buttons and the layout button.
                 .padding(.top, topPadding)
-                .padding(.bottom, showsReadout ? 0 : ControlBarMetrics.transportRowBottomPadding)
-                if showsReadout {
-                    readout
-                        .padding(.horizontal, ControlBarMetrics.edgeInset)
-                        .padding(.top, ControlBarMetrics.readoutTopSpacing)
-                        .padding(.bottom, ControlBarMetrics.readoutBottomPadding)
-                }
+                readout
+                    .padding(.horizontal, ControlBarMetrics.edgeInset)
+                    .padding(.top, ControlBarMetrics.readoutTopSpacing)
+                    .padding(.bottom, ControlBarMetrics.readoutBottomPadding)
             }
             // Raised deck: a light wash lifts the bar off the shared window
             // material. Decorative, so it must not take clicks from the drag
@@ -1095,8 +1090,6 @@ enum ControlBarMetrics {
     /// to the divider.
     static let readoutTopSpacing: CGFloat = 10
     static let readoutBottomPadding: CGFloat = 10
-    /// Without the readout: the gap from the transport row to the divider.
-    static let transportRowBottomPadding: CGFloat = 10
     static let primaryDiameter: CGFloat = 56
     static let primaryGlyphSize: CGFloat = 22
     static let secondaryDiameter: CGFloat = 40

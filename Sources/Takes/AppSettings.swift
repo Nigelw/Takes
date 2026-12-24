@@ -88,36 +88,28 @@ struct WorkspaceVisibility: Equatable {
 
     enum Region: CaseIterable {
         /// `player` is the Controls item: the whole control bar in Showcase,
-        /// the buttons in Compact. `trackInfo` is the track name, time and
-        /// progress; `modeButtons` is Shuffle or Blind, and Repeat.
-        case artwork, player, playlist, trackInfo, modeButtons
+        /// the buttons in Compact. `playlist` is everything below the bar,
+        /// which is the waveforms in compare.
+        case artwork, player, playlist
     }
 
     private(set) var layout: Layout
     private(set) var showsArtwork: Bool
     private(set) var showsPlayer: Bool
     private(set) var showsPlaylist: Bool
-    private(set) var showsTrackInfo: Bool
-    private(set) var showsModeButtons: Bool
 
     init(showsArtwork: Bool = true, showsPlayer: Bool = true, showsPlaylist: Bool = true,
-         showsTrackInfo: Bool = true, showsModeButtons: Bool = true, layout: Layout = .showcase) {
+         layout: Layout = .showcase) {
         self.layout = layout
         self.showsArtwork = showsArtwork
         self.showsPlayer = showsPlayer
         self.showsPlaylist = showsPlaylist
-        self.showsTrackInfo = showsTrackInfo
-        self.showsModeButtons = showsModeButtons
         keepSomethingVisible()
     }
 
-    /// Showcase needs the cover or the control bar; Compact's header needs
-    /// its buttons or its track info.
+    /// Both layouts need the artwork or the controls.
     private mutating func keepSomethingVisible() {
-        switch layout {
-        case .showcase: showsPlayer = showsPlayer || !showsArtwork
-        case .compact: showsTrackInfo = showsTrackInfo || !showsPlayer
-        }
+        showsPlayer = showsPlayer || !showsArtwork
     }
 
     /// The full-width cover above the control bar.
@@ -130,17 +122,14 @@ struct WorkspaceVisibility: Equatable {
         case .artwork: showsArtwork
         case .player: showsPlayer
         case .playlist: showsPlaylist
-        case .trackInfo: showsTrackInfo
-        case .modeButtons: showsModeButtons
         }
     }
 
     func canToggle(_ region: Region) -> Bool {
         switch region {
-        case .artwork: layout == .compact || showsPlayer
-        case .player: layout == .compact ? showsTrackInfo : showsArtwork
+        case .artwork: showsPlayer
+        case .player: showsArtwork
         case .playlist: true
-        case .trackInfo, .modeButtons: showsPlayer
         }
     }
 
@@ -150,16 +139,11 @@ struct WorkspaceVisibility: Equatable {
         case .artwork: showsArtwork.toggle()
         case .player: showsPlayer.toggle()
         case .playlist: showsPlaylist.toggle()
-        case .trackInfo: showsTrackInfo.toggle()
-        case .modeButtons: showsModeButtons.toggle()
         }
     }
 
-    /// Switching keeps every choice the new layout allows.
-    mutating func setLayout(_ newLayout: Layout) {
-        layout = newLayout
-        keepSomethingVisible()
-    }
+    /// Switching keeps what is shown and hidden.
+    mutating func setLayout(_ newLayout: Layout) { layout = newLayout }
 
     func with(artwork: Bool) -> Self {
         var copy = self
@@ -204,8 +188,6 @@ final class AppSettings: ObservableObject {
     nonisolated static let showsArtworkKey = "showsArtwork"
     nonisolated static let showsPlayerKey = "showsPlayer"
     nonisolated static let showsPlaylistKey = "showsPlaylist"
-    nonisolated static let showsTrackInfoKey = "showsTrackInfo"
-    nonisolated static let showsModeButtonsKey = "showsModeButtons"
     nonisolated static let windowLayoutKey = "windowLayout"
     nonisolated static let appearanceThemeOverrideArgument = "--appearance-theme"
 
@@ -276,8 +258,6 @@ final class AppSettings: ObservableObject {
             defaults.set(windowVisibility.showsArtwork, forKey: Self.showsArtworkKey)
             defaults.set(windowVisibility.showsPlayer, forKey: Self.showsPlayerKey)
             defaults.set(windowVisibility.showsPlaylist, forKey: Self.showsPlaylistKey)
-            defaults.set(windowVisibility.showsTrackInfo, forKey: Self.showsTrackInfoKey)
-            defaults.set(windowVisibility.showsModeButtons, forKey: Self.showsModeButtonsKey)
             defaults.set(windowVisibility.layout.rawValue, forKey: Self.windowLayoutKey)
         }
     }
@@ -319,8 +299,6 @@ final class AppSettings: ObservableObject {
             showsArtwork: defaults.object(forKey: Self.showsArtworkKey) as? Bool ?? true,
             showsPlayer: defaults.object(forKey: Self.showsPlayerKey) as? Bool ?? true,
             showsPlaylist: defaults.object(forKey: Self.showsPlaylistKey) as? Bool ?? true,
-            showsTrackInfo: defaults.object(forKey: Self.showsTrackInfoKey) as? Bool ?? true,
-            showsModeButtons: defaults.object(forKey: Self.showsModeButtonsKey) as? Bool ?? true,
             layout: defaults.string(forKey: Self.windowLayoutKey).flatMap(WorkspaceVisibility.Layout.init(rawValue:))
                 ?? .showcase
         )

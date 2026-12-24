@@ -232,18 +232,15 @@ struct SessionTests {
     // MARK: Control bar heights
 
     @Test
-    func controlBarHeightsFollowTheLayoutAndItsParts() {
+    func controlBarHeightsFollowTheLayoutAndWhatItShows() {
         func height(_ visibility: WorkspaceVisibility) -> CGFloat { TakesWindowPolicy.controlBarHeight(for: visibility) }
         #expect(height(.init()) == 133)
         #expect(height(.init(showsArtwork: false)) == 145)
-        #expect(height(.init(showsTrackInfo: false)) == 79)
-        #expect(height(.init(showsArtwork: false, showsTrackInfo: false)) == 91)
-        #expect(height(.init(showsModeButtons: false)) == 133)
         #expect(height(.init(showsPlayer: false)) == ControlBarDivider.height)
 
         // Compact's header never changes height.
-        for (artwork, player, trackInfo) in [(true, true, true), (false, true, true), (true, false, true), (true, true, false)] {
-            #expect(height(.init(showsArtwork: artwork, showsPlayer: player, showsTrackInfo: trackInfo, layout: .compact)) == 97)
+        for (artwork, player) in [(true, true), (false, true), (true, false)] {
+            #expect(height(.init(showsArtwork: artwork, showsPlayer: player, layout: .compact)) == 97)
         }
         typealias M = CompactHeaderMetrics
         #expect(M.topPadding + M.nameRowHeight + M.rowSpacing + M.progressRowHeight + 5 == M.height)
@@ -277,6 +274,83 @@ struct SessionTests {
         #expect(closed.rect.maxY == 0)
         let hidden = CoverPlacement(.init(showsArtwork: false, layout: .compact), windowWidth: 360, showcaseHeight: 0, showcaseFraction: 0)
         #expect(hidden.rect.minX == 360)
+
+        // Switching layout never brings a hidden cover into the window.
+        let window = CGRect(x: 0, y: 0, width: 360, height: 760)
+        let off = WorkspaceVisibility(showsArtwork: false), offCompact = WorkspaceVisibility(showsArtwork: false, layout: .compact)
+        for progress: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
+            let shrinking = CoverPlacement(from: closed, to: hidden, morph: LayoutMorph(from: off, to: offCompact, progress: progress))
+            let growing = CoverPlacement(from: hidden, to: closed, morph: LayoutMorph(from: offCompact, to: off, progress: progress))
+            #expect(shrinking.rect.intersection(window).isEmpty && shrinking.reservedHeight == 0)
+            #expect(growing.rect.intersection(window).isEmpty && growing.reservedHeight == 0)
+        }
+    }
+
+    /// AppKit drags the window from the titlebar band on a press, before
+    /// most views see it.
+    @MainActor
+    @Test
+    func pressingTheLayoutButtonDoesNotDragTheWindow() throws {
+        final class DragRecordingWindow: NSWindow {
+            var drags = 0
+            override func performDrag(with event: NSEvent) { drags += 1 }
+        }
+        let window = DragRecordingWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 300, height: 200),
+            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        var opened = 0
+        window.contentView = NSHostingView(rootView: WindowDragArea()
+            .overlay(alignment: .topLeading) {
+                WorkspaceLayoutControl(
+                    visibility: WorkspaceVisibility(),
+                    isMenuOpen: Binding(get: { false }, set: { if $0 { opened += 1 } }),
+                    switchLayout: {}, toggle: { _ in }
+                )
+                .padding(.leading, WorkspaceLayoutControl.leadingInset)
+                .padding(.top, 3)
+            }
+            .frame(width: 300, height: 200)
+            .ignoresSafeArea())
+        // The menu tracks the mouse until it is closed.
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
+        ) { notification in
+            let menu = notification.object as? NSMenu
+            let timer = Timer(timeInterval: 0.01, repeats: false) { _ in
+                MainActor.assumeIsolated { menu?.cancelTrackingWithoutAnimation() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+        }
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+            window.orderOut(nil)
+        }
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        func press(x: CGFloat, fromTop: CGFloat) throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: x, y: window.frame.height - fromTop), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1
+                )))
+            }
+        }
+        // Empty titlebar drags, so the window is set up as the app's is.
+        try press(x: 200, fromTop: 14)
+        #expect(window.drags == 1)
+        // The layout half, then the menu half near its top, middle and bottom.
+        try press(x: WorkspaceLayoutControl.leadingInset + 14, fromTop: 14)
+        for (count, y) in [5.0, 14, 23].enumerated() {
+            try press(x: WorkspaceLayoutControl.leadingInset + 38, fromTop: y)
+            #expect(opened == count + 1)
+        }
+        #expect(window.drags == 1)
     }
 
     // MARK: Minimap
@@ -748,10 +822,10 @@ struct SessionTests {
         #expect(resize.fraction(at: 600) == 0)
     }
 
-    @Test(arguments: [false, true])
-    func playerRevealFollowsTheWindowAndReversesAtTheSameHeight(showsTrackInfo: Bool) {
-        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(for: .init(showsPlayer: false, showsTrackInfo: showsTrackInfo))
-        #expect(playerHeight == (showsTrackInfo ? 132 : 78))
+    @Test
+    func playerRevealFollowsTheWindowAndReversesAtTheSameHeight() {
+        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(for: .init(showsPlayer: false))
+        #expect(playerHeight == 132)
         let hidden = CGRect(x: 0, y: 200, width: 360, height: 570)
         let shown = hidden.insetBy(dx: 0, dy: -playerHeight / 2).offsetBy(dx: 0, dy: -playerHeight / 2)
         var resize = TakesWindowPolicy.PlayerResize(from: hidden, to: shown, playerHeight: playerHeight, showsPlayer: true)
@@ -1002,63 +1076,43 @@ struct SessionTests {
         let settings = AppSettings(defaults: defaults)
         #expect(settings.windowVisibility.layout == .showcase)
         settings.windowVisibility.setLayout(.compact)
-        settings.windowVisibility.toggle(.trackInfo)
-        settings.windowVisibility.toggle(.modeButtons)
         let restored = AppSettings(defaults: defaults).windowVisibility
         #expect(restored == settings.windowVisibility)
-        #expect(restored.layout == .compact && !restored.showsTrackInfo && !restored.showsModeButtons)
+        #expect(restored.layout == .compact)
         defaults.set("other", forKey: AppSettings.windowLayoutKey)
         #expect(AppSettings(defaults: defaults).windowVisibility.layout == .showcase)
     }
 
-    @Test
-    func windowVisibilityKeepsArtworkOrPlayerAvailable() {
-        var visibility = WorkspaceVisibility()
+    @Test(arguments: [WorkspaceVisibility.Layout.showcase, .compact])
+    func windowVisibilityKeepsArtworkOrPlayerAvailable(layout: WorkspaceVisibility.Layout) {
+        var visibility = WorkspaceVisibility(layout: layout)
         visibility.toggle(.player)
         #expect(!visibility.canToggle(.artwork))
         visibility.toggle(.artwork)
         visibility.toggle(.playlist)
-        #expect(visibility == WorkspaceVisibility(showsPlayer: false, showsPlaylist: false))
-        // The hidden bar's parts can't be toggled.
-        #expect(!visibility.canToggle(.trackInfo) && !visibility.canToggle(.modeButtons))
+        #expect(visibility == WorkspaceVisibility(showsPlayer: false, showsPlaylist: false, layout: layout))
 
         visibility.toggle(.player)
         visibility.toggle(.artwork)
         #expect(!visibility.canToggle(.player))
         visibility.toggle(.player)
-        #expect(visibility == WorkspaceVisibility(showsArtwork: false, showsPlaylist: false))
+        #expect(visibility == WorkspaceVisibility(showsArtwork: false, showsPlaylist: false, layout: layout))
+        // Stored settings with both hidden bring the controls back.
+        #expect(WorkspaceVisibility(showsArtwork: false, showsPlayer: false, layout: layout).showsPlayer)
     }
 
     @Test
-    func compactKeepsItsButtonsOrTrackInfo() {
-        var visibility = WorkspaceVisibility(layout: .compact)
-        visibility.toggle(.artwork)
-        #expect(!visibility.showsArtwork && visibility.canToggle(.artwork))
-        visibility.toggle(.player)
-        #expect(!visibility.showsPlayer && visibility.showsControlBar)
-        #expect(!visibility.canToggle(.trackInfo) && !visibility.canToggle(.modeButtons))
-        visibility.toggle(.trackInfo)
-        #expect(visibility.showsTrackInfo)
-        visibility.toggle(.player)
-        visibility.toggle(.trackInfo)
-        #expect(!visibility.showsTrackInfo && !visibility.canToggle(.player))
-    }
-
-    @Test
-    func switchingLayoutKeepsEveryChoiceTheNewOneAllows() {
-        var visibility = WorkspaceVisibility(showsPlaylist: false, showsModeButtons: false)
-        visibility.setLayout(.compact)
-        #expect(visibility == WorkspaceVisibility(showsPlaylist: false, showsModeButtons: false, layout: .compact))
-        // Showcase can't hide both the cover and its bar.
-        visibility.toggle(.artwork)
-        visibility.toggle(.player)
-        visibility.setLayout(.showcase)
-        #expect(!visibility.showsArtwork && visibility.showsPlayer)
-        // Compact can't hide both the buttons and the track info.
-        var artworkOnly = WorkspaceVisibility(showsTrackInfo: false)
-        artworkOnly.toggle(.player)
-        artworkOnly.setLayout(.compact)
-        #expect(!artworkOnly.showsPlayer && artworkOnly.showsTrackInfo)
+    func switchingLayoutKeepsWhatIsShown() {
+        for (artwork, player) in [(true, true), (false, true), (true, false)] {
+            var visibility = WorkspaceVisibility(showsArtwork: artwork, showsPlayer: player, showsPlaylist: false)
+            let showcase = visibility
+            visibility.setLayout(.compact)
+            #expect(visibility == WorkspaceVisibility(
+                showsArtwork: artwork, showsPlayer: player, showsPlaylist: false, layout: .compact
+            ))
+            visibility.setLayout(.showcase)
+            #expect(visibility == showcase)
+        }
     }
 
     @Test
@@ -1095,12 +1149,6 @@ struct SessionTests {
         let low = small.offsetBy(dx: 0, dy: -400)
         let raised = TakesWindowPolicy.frameChangingHeader(currentFrame: low, from: compact, to: showcase, visibleFrame: screen)
         #expect(raised == CGRect(x: 100, y: 0, width: 360, height: 760))
-
-        // Hiding Showcase's readout takes its 54 pt.
-        let noReadout = TakesWindowPolicy.frameChangingHeader(
-            currentFrame: frame, from: showcase, to: .init(showsTrackInfo: false), visibleFrame: screen
-        )
-        #expect(noReadout == CGRect(x: 100, y: 154, width: 360, height: 706))
 
         // Without the playlist only the header is left.
         let headerOnly = TakesWindowPolicy.frameChangingHeader(

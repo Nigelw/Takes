@@ -304,7 +304,7 @@ final class TimelineStripView: NSView {
             fill.backgroundColor = alpha(ink, 0.65)
             box.borderColor = alpha(ink, 0.42)
             box.backgroundColor = alpha(ink, 0.10)
-            head.backgroundColor = accent.cgColor
+            head.backgroundColor = ink.cgColor
         }
         loopRange.fillColor = alpha(accent, style == .led ? 0.85 : 0.75)
     }

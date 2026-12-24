@@ -3,8 +3,8 @@ import SwiftUI
 
 // MARK: - Layout change
 
-/// A change between two layouts, or of Showcase's bar height, while the
-/// window resizes. `progress` runs from 0 at `from` to 1 at `to`.
+/// A change between two layouts, while the window resizes. `progress` runs
+/// from 0 at `from` to 1 at `to`.
 struct LayoutMorph: Equatable {
     let from: WorkspaceVisibility
     let to: WorkspaceVisibility
@@ -34,6 +34,12 @@ struct CoverPlacement: Equatable {
     }
 
     init(from: CoverPlacement, to: CoverPlacement, morph: LayoutMorph) {
+        guard morph.from.showsArtwork || morph.to.showsArtwork else {
+            // The two hidden places are on different edges, and the way
+            // between them crosses the window.
+            self = from
+            return
+        }
         reservedHeight = morph.value(from.reservedHeight, to.reservedHeight)
         rect = CGRect(x: morph.value(from.rect.minX, to.rect.minX), y: morph.value(from.rect.minY, to.rect.minY),
                       width: morph.value(from.rect.width, to.rect.width), height: morph.value(from.rect.height, to.rect.height))
@@ -86,18 +92,12 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
         guard let morph else {
             return settings.windowVisibility.layout == layout ? settings.windowVisibility : nil
         }
-        if morph.from.layout == morph.to.layout {
-            // Only the readout comes or goes: it slides behind the bar's
-            // bottom edge.
-            guard morph.to.layout == layout else { return nil }
-            return morph.from.showsTrackInfo ? morph.from : morph.to
-        }
         let visibility = morph.from.layout == layout ? morph.from : morph.to
         return visibility.showsControlBar ? visibility : nil
     }
 
     private func opacity(of layout: WorkspaceVisibility.Layout) -> CGFloat {
-        guard let morph, morph.from.layout != morph.to.layout else { return 1 }
+        guard let morph else { return 1 }
         return morph.to.layout == layout ? morph.progress : 1 - morph.progress
     }
 
@@ -106,12 +106,12 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
     }
 
     private func showcaseBar(_ visibility: WorkspaceVisibility) -> some View {
-        ControlBarLayout(showsReadout: visibility.showsTrackInfo) {
-            leading(.regular).shown(visibility.showsModeButtons)
+        ControlBarLayout {
+            leading(.regular)
         } center: {
             center(.regular, true)
         } trailing: {
-            trailing(.regular).shown(visibility.showsModeButtons)
+            trailing(.regular)
         } readout: {
             ControlBarReadout(controller: controller, title: title) { strip(.led) }
                 .componentDebugLabel("Readout", enabled: settings.showsComponentDebugLabels, color: .orange)
@@ -128,13 +128,6 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
             leading: { leading(.mini) }, center: { center(.mini, $0) }, trailing: { trailing(.mini) },
             strip: { strip(.line) }
         )
-    }
-}
-
-private extension View {
-    /// Keeps a hidden control's place in the row.
-    func shown(_ isShown: Bool) -> some View {
-        opacity(isShown ? 1 : 0).disabled(!isShown).accessibilityHidden(!isShown)
     }
 }
 
@@ -178,22 +171,13 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
     @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let strip: () -> Strip
 
-    private var showsModeButtons: Bool { visibility.showsPlayer && visibility.showsModeButtons }
-
     var body: some View {
         GeometryReader { proxy in
             let width = Metrics.contentWidth(windowWidth: proxy.size.width, showsArtwork: visibility.showsArtwork)
             let showsPrevious = width >= Metrics.minimumWidthForPrevious
-            Group {
-                if visibility.showsTrackInfo {
-                    VStack(spacing: Metrics.rowSpacing) {
-                        nameRow(showsPrevious: showsPrevious).frame(height: Metrics.nameRowHeight)
-                        progressRow.frame(height: Metrics.progressRowHeight)
-                    }
-                } else {
-                    buttonsOnly(showsPrevious: showsPrevious)
-                        .frame(height: Metrics.nameRowHeight + Metrics.rowSpacing + Metrics.progressRowHeight)
-                }
+            VStack(spacing: Metrics.rowSpacing) {
+                nameRow(showsPrevious: showsPrevious).frame(height: Metrics.nameRowHeight)
+                progressRow.frame(height: Metrics.progressRowHeight)
             }
             .frame(width: width)
             .padding(.leading, ControlBarMetrics.edgeInset)
@@ -240,7 +224,7 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
                 CompactElapsedTime(controller: controller)
                 strip()
             }
-            if showsModeButtons {
+            if visibility.showsPlayer {
                 HStack(spacing: 0) {
                     leading()
                     trailing()
@@ -248,16 +232,6 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
                 .padding(.trailing, -Metrics.sideSlotOutset)
             }
         }
-    }
-
-    /// Without the track info, one centred row of every button.
-    private func buttonsOnly(showsPrevious: Bool) -> some View {
-        HStack(spacing: Metrics.buttonSpacing) {
-            if showsModeButtons { leading() }
-            center(showsPrevious)
-            if showsModeButtons { trailing() }
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -401,7 +375,6 @@ struct WorkspaceLayoutControl: View {
     private static let separatorWidth: CGFloat = 1
 
     let visibility: WorkspaceVisibility
-    let isComparison: Bool
     @Binding var isMenuOpen: Bool
     let switchLayout: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
@@ -428,7 +401,7 @@ struct WorkspaceLayoutControl: View {
                 .accessibilityHidden(true)
                 .overlay {
                     WorkspaceRegionMenu(
-                        visibility: visibility, isComparison: isComparison,
+                        visibility: visibility,
                         menuOffset: Self.layoutSegmentWidth + Self.separatorWidth,
                         setOpen: { isMenuOpen = $0 }, toggle: toggle
                     )
@@ -436,42 +409,25 @@ struct WorkspaceLayoutControl: View {
                 }
         }
         .foregroundStyle(.primary.opacity(visibility.showsCover ? 1 : 0.75))
-        .background(Surface(isOverArtwork: visibility.showsCover))
         .clipShape(Self.shape)
-        .overlay(Self.shape.strokeBorder(.primary.opacity(visibility.showsCover ? 0.34 : 0.12), lineWidth: 0.5)
-            .allowsHitTesting(false))
-        // Over the cover it is dark glass with light glyphs in either
-        // appearance, as the shade behind the window buttons is.
-        .modifier(DarkOverArtwork(isActive: visibility.showsCover))
-    }
-
-    private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 7, style: .continuous) }
-
-    private struct SegmentStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(.primary.opacity(configuration.isPressed ? 0.2 : 0))
-        }
-    }
-
-    private struct Surface: View {
-        let isOverArtwork: Bool
-
-        var body: some View {
-            if isOverArtwork {
-                Rectangle().fill(.ultraThinMaterial)
-                    .overlay(Color(srgbHex: 0x222226).opacity(0.26))
+        .background {
+            if visibility.showsCover {
+                // The same glass as the playback controls over the cover.
+                ArtworkControlsBackground(cornerRadius: Self.cornerRadius)
             } else {
-                Rectangle().fill(.primary.opacity(0.07))
+                Self.shape.fill(.primary.opacity(0.07))
+                    .overlay(Self.shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+                    .allowsHitTesting(false)
             }
         }
     }
 
-    private struct DarkOverArtwork: ViewModifier {
-        let isActive: Bool
-        @Environment(\.colorScheme) private var colorScheme
+    private static let cornerRadius: CGFloat = 7
+    private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
 
-        func body(content: Content) -> some View {
-            content.environment(\.colorScheme, isActive ? .dark : colorScheme)
+    private struct SegmentStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.background(.primary.opacity(configuration.isPressed ? 0.2 : 0))
         }
     }
 }
@@ -511,31 +467,27 @@ extension WorkspaceVisibility.Layout {
 }
 
 extension WorkspaceVisibility.Region {
-    func name(isComparison: Bool) -> String {
+    /// The same in playlist and compare.
+    var name: String {
         switch self {
         case .artwork: "Artwork"
         case .player: "Controls"
-        case .playlist: isComparison ? "Waveforms" : "Playlist"
-        case .trackInfo: "Track and Progress"
-        case .modeButtons: isComparison ? "Blind and Repeat" : "Shuffle and Repeat"
+        case .playlist: "Playlist"
         }
     }
 
-    func visibilityAction(isVisible: Bool, isComparison: Bool) -> String {
-        "\(isVisible ? "Hide" : "Show") \(name(isComparison: isComparison))"
-    }
+    func visibilityAction(isVisible: Bool) -> String { "\(isVisible ? "Hide" : "Show") \(name)" }
 
     /// The View menu's shortcut: ⌥⌘A, ⌥⌘P, ⌥⌘L.
-    var visibilityShortcut: KeyboardShortcut? {
-        shortcutKey.map { KeyboardShortcut(KeyEquivalent($0), modifiers: [.command, .option]) }
+    var visibilityShortcut: KeyboardShortcut {
+        KeyboardShortcut(KeyEquivalent(shortcutKey), modifiers: [.command, .option])
     }
 
-    fileprivate var shortcutKey: Character? {
+    fileprivate var shortcutKey: Character {
         switch self {
         case .artwork: "a"
         case .player: "p"
         case .playlist: "l"
-        case .trackInfo, .modeButtons: nil
         }
     }
 }
@@ -544,7 +496,6 @@ extension WorkspaceVisibility.Region {
 /// menu shows the View menu's shortcuts without registering them again.
 private struct WorkspaceRegionMenu: NSViewRepresentable {
     let visibility: WorkspaceVisibility
-    let isComparison: Bool
     /// From the control's left edge, where the menu lines up.
     let menuOffset: CGFloat
     let setOpen: (Bool) -> Void
@@ -552,12 +503,23 @@ private struct WorkspaceRegionMenu: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TriggerView { TriggerView() }
     func updateNSView(_ view: TriggerView, context: Context) { view.configuration = self }
+    /// The whole segment, not the button's own height.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TriggerView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
 
-    final class TriggerView: NSView {
+    /// A button, because it sits in the titlebar's band: AppKit starts
+    /// dragging the window on a press there before a plain view or a bare
+    /// `NSControl` sees it.
+    final class TriggerView: NSButton {
         var configuration: WorkspaceRegionMenu?
 
         override init(frame: NSRect) {
             super.init(frame: frame)
+            title = ""
+            isBordered = false
+            isTransparent = true
+            refusesFirstResponder = true
             setAccessibilityElement(true)
             setAccessibilityRole(.menuButton)
             setAccessibilityLabel("Show or Hide")
@@ -565,9 +527,6 @@ private struct WorkspaceRegionMenu: NSViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-        /// It sits in the titlebar's band, where a press would otherwise
-        /// drag the window.
-        override var mouseDownCanMoveWindow: Bool { false }
         override func mouseDown(with event: NSEvent) { open() }
         override func accessibilityPerformPress() -> Bool { open(); return true }
         override func accessibilityPerformShowMenu() -> Bool { open(); return true }
@@ -577,9 +536,8 @@ private struct WorkspaceRegionMenu: NSViewRepresentable {
             let menu = NSMenu()
             menu.autoenablesItems = false
             for region in WorkspaceVisibility.Region.allCases {
-                if region == .trackInfo { menu.addItem(.separator()) }
-                let item = NSMenuItem(title: region.name(isComparison: configuration.isComparison),
-                                      action: #selector(choose(_:)), keyEquivalent: region.shortcutKey.map(String.init) ?? "")
+                let item = NSMenuItem(title: region.name, action: #selector(choose(_:)),
+                                      keyEquivalent: String(region.shortcutKey))
                 item.keyEquivalentModifierMask = [.command, .option]
                 item.target = self
                 item.representedObject = region

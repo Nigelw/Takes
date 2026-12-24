@@ -519,13 +519,10 @@ enum TakesWindowPolicy {
     // MARK: Control bar heights
 
     /// Showcase's control bar with its divider, the same in playlist and
-    /// compare: 133 pt under the cover and 145 under the titlebar with the
-    /// readout, 54 pt less without it.
-    static func controlBarHeight(showsArtwork: Bool, showsTrackInfo: Bool = true) -> CGFloat {
+    /// compare: 133 pt under the cover and 145 under the titlebar.
+    static func controlBarHeight(showsArtwork: Bool) -> CGFloat {
         controlBarTopPadding(showsArtwork: showsArtwork) + ControlBarMetrics.primaryDiameter
-            + (showsTrackInfo
-                ? ControlBarMetrics.readoutTopSpacing + ControlBarReadoutMetrics.height + ControlBarMetrics.readoutBottomPadding
-                : ControlBarMetrics.transportRowBottomPadding)
+            + ControlBarMetrics.readoutTopSpacing + ControlBarReadoutMetrics.height + ControlBarMetrics.readoutBottomPadding
             + ControlBarDivider.height
     }
 
@@ -535,7 +532,7 @@ enum TakesWindowPolicy {
         guard visibility.showsControlBar else { return ControlBarDivider.height }
         return switch visibility.layout {
         case .compact: CompactHeaderMetrics.height + ControlBarDivider.height
-        case .showcase: controlBarHeight(showsArtwork: visibility.showsArtwork, showsTrackInfo: visibility.showsTrackInfo)
+        case .showcase: controlBarHeight(showsArtwork: visibility.showsArtwork)
         }
     }
 
@@ -563,8 +560,8 @@ enum TakesWindowPolicy {
                       height: (visibility.showsCover ? defaultWidth : 0) + headerHeight(for: visibility) + content)
     }
 
-    /// The window frame for another layout or bar height, keeping the space
-    /// below the divider. The top edge stays put unless the window would run
+    /// The window frame for another layout, keeping the space below the
+    /// divider. The top edge stays put unless the window would run
     /// off the bottom of the screen.
     static func frameChangingHeader(
         currentFrame: CGRect, from: WorkspaceVisibility, to: WorkspaceVisibility, visibleFrame: CGRect
@@ -1396,9 +1393,7 @@ private struct ViewCommands: Commands {
                 .disabled(state == nil)
             Divider()
             ForEach(WorkspaceVisibility.Region.allCases, id: \.self) { region in
-                Button(region.visibilityAction(
-                    isVisible: state?.visibility[region] ?? true, isComparison: state?.isComparison ?? false
-                )) {
+                Button(region.visibilityAction(isVisible: state?.visibility[region] ?? true)) {
                     state?.toggleVisibility(region)
                 }
                 .keyboardShortcut(region.visibilityShortcut)

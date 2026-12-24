@@ -18,7 +18,7 @@ below doesn't move when switching between them.
 - In compare the title is the audible version's, or `Track n` in Blind
   Listening Mode.
 - Heights with the divider: 133 pt under the cover and 145 pt under the
-  titlebar. Hiding the readout takes 54 pt.
+  titlebar.
 
 ## Compact
 
@@ -52,26 +52,28 @@ The button sits beside the window buttons in both layouts. The left segment
 switches layout and shows the layout it switches to. The right segment opens a
 menu of what to show, with the View menu's shortcuts. Over Showcase's cover it
 fades in on hover with the window buttons (0.12 s); elsewhere it always shows.
+Over the cover it has the same glass as the playback controls there, light or
+dark with the app's appearance.
 
 | Item | Shortcut | Showcase | Compact |
 | --- | --- | --- | --- |
-| Artwork | ⌥⌘A | Needs Controls | Any time |
-| Controls | ⌥⌘P | The whole bar; needs Artwork | The buttons; needs Track and Progress |
-| Playlist (Waveforms in compare) | ⌥⌘L | Any time | Any time |
-| Track and Progress | | Needs Controls | Needs Controls |
-| Shuffle and Repeat (Blind and Repeat) | | Needs Controls | Needs Controls |
+| Artwork | ⌥⌘A | Needs Controls | Needs Controls |
+| Controls | ⌥⌘P | The whole bar; needs Artwork | The buttons; needs Artwork |
+| Playlist | ⌥⌘L | Any time | Any time |
 
 "Needs" means the item can't be toggled while the other one is hidden, so
-something always stays on screen. `WorkspaceVisibility` holds these rules.
-Switching layout keeps every choice the new layout allows.
+the artwork or the controls always stay on screen. `WorkspaceVisibility` holds
+these rules. Playlist keeps its name in compare, where it is the waveforms.
+Switching layout keeps what is shown and hidden.
 
 ## Window size
 
-- Switching layout, or hiding Showcase's readout, changes the window by what
-  the cover and bar gain or lose. The space below the divider and the top edge
-  stay the same, unless the window would run off the bottom of the screen.
+- Switching layout changes the window by what the cover and bar gain or lose.
+  The space below the divider and the top edge stay the same, unless the
+  window would run off the bottom of the screen.
 - The cover, the bar and the crossfade follow the window's height
-  (`LayoutMorph`). In full screen they animate in place.
+  (`LayoutMorph`). In full screen they animate in place. A hidden cover stays
+  outside the window throughout.
 - Compact's header never changes height, so hiding its parts doesn't resize
   the window.
 - The least room below the divider is 176 pt: compare's info bar (28), the
@@ -96,3 +98,5 @@ button that goes back, and the version count at the right.
    the playhead keeps moving.
 4. Toggle every menu item in both layouts, at 260 pt and at a wide width.
 5. Check light and dark appearance, over a light and a dark cover.
+6. Press and drag on both halves of the layout button. The window should stay
+   put.

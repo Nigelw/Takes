@@ -278,7 +278,7 @@ struct WorkspaceView: View {
                 ZStack {
                     if showsLayoutControl {
                         WorkspaceLayoutControl(
-                            visibility: visibility, isComparison: isComparison, isMenuOpen: $layoutMenuIsOpen,
+                            visibility: visibility, isMenuOpen: $layoutMenuIsOpen,
                             switchLayout: switchLayout, toggle: toggleVisibility
                         )
                         .transition(.opacity)
@@ -394,7 +394,6 @@ struct WorkspaceView: View {
             .focusedSceneValue(\.mainWindowCommandState, MainWindowCommandState(
                 resetWindowSizing: { resetWindowSize() },
                 visibility: visibility,
-                isComparison: isComparison,
                 toggleVisibility: { toggleVisibility($0) },
                 switchLayout: { switchLayout() }
             ))
@@ -727,10 +726,7 @@ struct WorkspaceView: View {
             finishRegionResize()
             setArtworkVisibility(updated)
             return
-        case (.showcase, .trackInfo):
-            changeHeader(to: updated)
-            return
-        case (.compact, .artwork), (.compact, .player), (.compact, .trackInfo), (_, .modeButtons):
+        case (.compact, .artwork), (.compact, .player):
             // The bar keeps its height, so the window does too.
             withAnimation(reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration)) {
                 settings.windowVisibility = updated
@@ -789,20 +785,15 @@ struct WorkspaceView: View {
         )
     }
 
+    /// The window changes height by what the cover and the bar gain or lose,
+    /// and both follow it (`LayoutMorph`).
     private func switchLayout() {
-        var updated = visibility
-        updated.setLayout(visibility.layout.other)
-        changeHeader(to: updated)
-    }
-
-    /// Switches layout, or shows or hides Showcase's readout. The window
-    /// changes height by what the cover and the bar gain or lose, and both
-    /// follow it (`LayoutMorph`).
-    private func changeHeader(to updated: WorkspaceVisibility) {
         finishArtworkResize()
         finishRegionResize()
         finishLayoutResize()
         let previous = visibility
+        var updated = previous
+        updated.setLayout(previous.layout.other)
         settings.windowVisibility = updated
         guard let mainWindow else { return }
         let frame = mainWindow.frame
