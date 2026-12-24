@@ -4,7 +4,8 @@ The main window has two layouts, Showcase and Compact, shared by playlist and
 compare. The design is the *Modular Rendered* page of the canvas
 <https://claude.ai/artifact/ACWY27QaC8aWg8JT47VSDH>. The boards are dark-only
 HTML approximations; where they disagree with this document, this document
-wins.
+wins. Moving Compact's buttons to the titlebar comes from its *Compact, F1
+on one line* boards; the rest of that header doesn't.
 
 ## Showcase
 
@@ -28,15 +29,21 @@ below doesn't move when switching between them.
 One 96 pt header with the cover flush in its top-right corner, 96 pt square,
 then the divider.
 
+- **Titlebar:** Shuffle or Blind, and Repeat are a pair of titlebar keys (below)
+  at the right end, 10 pt from the cover, with 14 pt glyphs in 28 × 22 pt keys.
+  They belong to the titlebar, so hiding Controls leaves them.
 - **First row:** the title (13 pt bold) over the artist (12 pt), then the mini
   buttons. A title that doesn't fit scrolls, with a fade at its right edge.
-- **Second row:** the elapsed time (11 pt), a 3 pt progress line or the
-  minimap, then Shuffle or Blind, and Repeat (16 pt glyphs).
+- **Second row:** the elapsed time (11 pt), then a 3 pt progress line or the
+  minimap across the rest of the width.
 - Below 200 pt of width beside the cover, Previous is dropped so the title
   keeps some room.
+- Below 175 pt (a 291 pt window with the cover) the titlebar has no room beside
+  the layout button, so Shuffle or Blind, and Repeat are hidden. The menus still
+  have them.
 - Blind Listening Mode shows `Track n`. It shows the artist only when every
   version has the same one, so a differing tag can't reveal the version.
-- With the buttons hidden, hovering the cover shows Play.
+- With Controls hidden, hovering the cover shows Play.
 
 ## Minimap
 
@@ -49,20 +56,43 @@ around the range the lanes show. Zoomed to fit there is no box.
 - The playhead runs on Core Animation between transport anchor events.
   Scrolling and zooming update only the strip.
 
+## Titlebar keys
+
+The layout button and Compact's Shuffle or Blind, and Repeat are pairs of
+low-relief keys (`TitlebarKeys`). The design is the canvas's *S5b, tuned* board,
+with its paler light mode.
+
+- **Raised:** at rest, or a mode that is off. The glyph is the colour of
+  Previous and Next's (`Theme.transportGlyph`), so only a disabled one (35%)
+  looks disabled.
+- **Pressed:** a well, while the key is held or its menu is open. It doesn't
+  glow: a glow always means a mode is on.
+- **Lit:** a mode that is on. In dark, a dark well with the side buttons'
+  near-white glyph and purple glow. In light, a pale lavender well,
+  brightest at the centre, with a purple glyph and glow.
+- Two lit keys share one well with a faint line between the glyphs. Two wells
+  side by side would each draw an edge there.
+- Keys ease between states as the playback buttons do
+  (`TransportButtonMotion.press`), and the glyph sinks 0.75 pt while pressed.
+  Every face stays in the view tree and fades; swapping them would jump.
+  SwiftUI's frame clock stops while a menu is open, so the menu key draws its
+  own frames for the press.
+- Over Showcase's cover the keys are frosted, on the playback controls' glass.
+
 ## Layout button and visibility
 
 The button sits beside the window buttons in both layouts. The left segment
 switches layout and shows the layout it switches to. The right segment opens a
 menu of what to show, with the View menu's shortcuts. Over Showcase's cover it
 fades in on hover with the window buttons (0.12 s); elsewhere it always shows.
-Over the cover it has the same glass as the playback controls there, light or
-dark with the app's appearance. In full screen it moves to the left edge, and
-the window buttons come and go with the system's titlebar instead of the hover.
+Over the cover its glass is light or dark with the app's appearance. In full
+screen it moves to the left edge, and the window buttons come and go with the
+system's titlebar instead of the hover.
 
 | Item | Shortcut | Showcase | Compact |
 | --- | --- | --- | --- |
 | Artwork | ⌥⌘A | Needs Controls | Needs Controls |
-| Controls | ⌥⌘P | The whole bar; needs Artwork | The buttons; needs Artwork |
+| Controls | ⌥⌘P | The whole bar; needs Artwork | The playback buttons; needs Artwork |
 | Playlist | ⌥⌘L | Any time | Any time |
 
 "Needs" means the item can't be toggled while the other one is hidden, so
@@ -103,6 +133,14 @@ button that goes back, and the version count at the right.
 3. Zoom compare, drag the minimap's box, and check that the lanes follow and
    the playhead keeps moving.
 4. Toggle every menu item in both layouts, at 260 pt and at a wide width.
-5. Check light and dark appearance, over a light and a dark cover.
-6. Press and drag on both halves of the layout button. The window should stay
-   put.
+5. Check light and dark appearance, over a light and a dark cover, with
+   Shuffle and Repeat off, one on, and both on.
+6. Press and drag on both halves of the layout button, and on Compact's
+   Shuffle, Blind and Repeat. The window should stay put.
+7. In Compact with the cover, narrow the window to 260 pt and widen it again:
+   Shuffle or Blind, and Repeat hide and come back.
+8. Click the menu half without moving the pointer: the menu opens below the
+   button and nothing is chosen.
+9. Press and hold each titlebar button, then let go: it eases down and back up.
+   Turning on the second of Shuffle and Repeat joins the wells without a flash.
+10. Click another app's window: the layout button dims with the other controls.

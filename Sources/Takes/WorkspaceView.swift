@@ -263,6 +263,7 @@ struct WorkspaceView: View {
             let cover = coverPlacement(in: proxy.size, coverHeight: coverHeight, artworkFraction: fraction, morph: morph)
             workspaceContent(artworkFraction: fraction, cover: cover)
                 .environment(\.layoutMorph, morph)
+                .environment(\.titlebarButtonCenterY, titlebarButtonCenterY)
                 .environment(\.playerReveal, regionResize?.player.flatMap { player in
                     playerFraction.map { PlayerReveal(height: player.playerHeight, visibleHeight: player.playerHeight * $0) }
                 })
@@ -291,13 +292,14 @@ struct WorkspaceView: View {
                             visibility: visibility, isMenuOpen: $layoutMenuIsOpen,
                             switchLayout: switchLayout, toggle: toggleVisibility
                         )
+                        .windowActivityAppearance(isActive: mainWindowIsKey)
                         .transition(.opacity)
                     }
                 }
                 .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsLayoutControl)
                 .padding(.leading, isFullScreen ? WorkspaceLayoutControl.fullScreenLeadingInset
                     : WorkspaceLayoutControl.leadingInset)
-                .padding(.top, max(titlebarButtonCenterY - WorkspaceLayoutControl.height / 2, 0))
+                .padding(.top, WorkspaceLayoutControl.topPadding(centerY: titlebarButtonCenterY))
                 .animation(reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration), value: isFullScreen)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .ignoresSafeArea(.container, edges: .top)

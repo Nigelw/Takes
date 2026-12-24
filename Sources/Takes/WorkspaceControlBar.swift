@@ -48,6 +48,8 @@ struct CoverPlacement: Equatable {
 
 extension EnvironmentValues {
     @Entry var layoutMorph: LayoutMorph?
+    /// The window buttons' centre, from the window's top edge.
+    @Entry var titlebarButtonCenterY: CGFloat = 14
 }
 
 // MARK: - Control bar
@@ -136,29 +138,32 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
 enum CompactHeaderMetrics {
     /// The header and the square cover at its right end.
     static let height: CGFloat = 96
-    /// Under the titlebar: the name and buttons, then the time, progress
-    /// and side buttons (32 + 32 + 5 + 22 + 5).
+    /// Under the titlebar: the name and buttons, then the time and progress
+    /// (32 + 32 + 5 + 22 + 5).
     static let topPadding: CGFloat = 32
     static let nameRowHeight: CGFloat = 32
     static let rowSpacing: CGFloat = 5
     static let progressRowHeight: CGFloat = 22
     static let columnSpacing: CGFloat = 12
     static let buttonSpacing: CGFloat = 10
-    /// Side buttons: a 16 pt glyph with 5 pt of extra hit area each side.
-    static let sideSlotSize = CGSize(width: 26, height: 22)
-    static let sideSlotOutset: CGFloat = 5
     /// Narrower than this beside the cover, the playlist's Previous button
     /// makes way for the track name.
     static let minimumWidthForPrevious: CGFloat = 200
+    /// Narrower than this beside the cover, the titlebar has no room for the
+    /// side buttons next to the layout button, with 8 pt between them, and
+    /// they are hidden. The menus still have them.
+    static let minimumWidthForTitlebarSideButtons = WorkspaceLayoutControl.leadingInset + WorkspaceLayoutControl.width
+        + 8 + TitlebarSideButtonsMetrics.width - ControlBarMetrics.edgeInset
 
     static func contentWidth(windowWidth: CGFloat, showsArtwork: Bool) -> CGFloat {
         max(windowWidth - (showsArtwork ? height : 0) - 2 * ControlBarMetrics.edgeInset, 0)
     }
 }
 
-/// Compact's header: the track's name and artist beside the buttons, and a
-/// line with the time, progress, Shuffle or Blind, and Repeat. The window
-/// draws the cover over its right end (`CoverPlacement`).
+/// Compact's header: Shuffle or Blind, and Repeat in the titlebar, the
+/// track's name and artist beside the playback buttons, and a line with the
+/// time and progress. Hiding Controls hides only the playback buttons. The
+/// window draws the cover over its right end (`CoverPlacement`).
 private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip: View>: View {
     private typealias Metrics = CompactHeaderMetrics
 
@@ -170,6 +175,7 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
     @ViewBuilder let center: (Bool) -> Center
     @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let strip: () -> Strip
+    @Environment(\.titlebarButtonCenterY) private var titlebarButtonCenterY
 
     var body: some View {
         GeometryReader { proxy in
@@ -182,6 +188,12 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
             .frame(width: width)
             .padding(.leading, ControlBarMetrics.edgeInset)
             .padding(.top, Metrics.topPadding)
+            .overlay(alignment: .topTrailing) {
+                if width >= Metrics.minimumWidthForTitlebarSideButtons {
+                    TitlebarSideButtons(leading: leading, trailing: trailing)
+                        .padding(.top, WorkspaceLayoutControl.topPadding(centerY: titlebarButtonCenterY))
+                }
+            }
         }
         .frame(height: Metrics.height)
         .background(Theme.controlBarLift.allowsHitTesting(false))
@@ -219,18 +231,9 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
     }
 
     private var progressRow: some View {
-        HStack(spacing: Metrics.columnSpacing - Metrics.sideSlotOutset) {
-            HStack(spacing: 8) {
-                CompactElapsedTime(controller: controller)
-                strip()
-            }
-            if visibility.showsPlayer {
-                HStack(spacing: 0) {
-                    leading()
-                    trailing()
-                }
-                .padding(.trailing, -Metrics.sideSlotOutset)
-            }
+        HStack(spacing: 8) {
+            CompactElapsedTime(controller: controller)
+            strip()
         }
     }
 }
@@ -367,70 +370,251 @@ final class TextMarqueeView: MarqueeView {
 /// switches layout, the right half opens the show/hide menu. It keeps the
 /// same place in both layouts.
 struct WorkspaceLayoutControl: View {
-    static let height: CGFloat = 22
+    nonisolated static let height: CGFloat = 22
     /// Clear of the window buttons.
-    static let leadingInset: CGFloat = 72
+    nonisolated static let leadingInset: CGFloat = 72
     /// Full screen has no window buttons beside it.
     static let fullScreenLeadingInset = ControlBarMetrics.edgeInset
-    private static let layoutSegmentWidth: CGFloat = 28
-    private static let menuSegmentWidth: CGFloat = 19
-    private static let separatorWidth: CGFloat = 1
+    private nonisolated static let layoutSegmentWidth: CGFloat = 28
+    private nonisolated static let menuSegmentWidth: CGFloat = 19
+    nonisolated static let width = layoutSegmentWidth + TitlebarKeys.separatorWidth + menuSegmentWidth
+
+    /// Centres the control on the window buttons.
+    static func topPadding(centerY: CGFloat) -> CGFloat { max(centerY - height / 2, 0) }
 
     let visibility: WorkspaceVisibility
     @Binding var isMenuOpen: Bool
     let switchLayout: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
+    /// Changes to draw another frame while the menu is open.
+    @State private var menuFrame = 0
 
     var body: some View {
+        let _ = menuFrame
         let title = visibility.layout.switchTitle
         HStack(spacing: 0) {
             Button(action: switchLayout) {
                 WorkspaceLayoutGlyph(layout: visibility.layout.other)
                     .frame(width: 16, height: 16)
                     .frame(width: Self.layoutSegmentWidth, height: Self.height)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(SegmentStyle())
+            .buttonStyle(KeyStyle())
             .help(title)
             .accessibilityLabel(title)
-            Rectangle()
-                .fill(.primary.opacity(0.22))
-                .frame(width: Self.separatorWidth, height: 12)
+            Color.clear.frame(width: TitlebarKeys.separatorWidth, height: 1).allowsHitTesting(false)
             Image(systemName: "chevron.down")
                 .font(.system(size: 8, weight: .bold))
+                .offset(y: isMenuOpen ? TransportButtonMotion.pressedGlyphOffset : 0)
+                .animation(TransportButtonMotion.press, value: isMenuOpen)
                 .frame(width: Self.menuSegmentWidth, height: Self.height)
-                .background(.primary.opacity(isMenuOpen ? 0.2 : 0))
+                .titlebarKey(isMenuOpen ? .pressed : .raised)
                 .accessibilityHidden(true)
                 .overlay {
                     WorkspaceRegionMenu(
                         visibility: visibility,
-                        menuOffset: Self.layoutSegmentWidth + Self.separatorWidth,
-                        setOpen: { isMenuOpen = $0 }, toggle: toggle
+                        menuOffset: Self.layoutSegmentWidth + TitlebarKeys.separatorWidth,
+                        setOpen: { isMenuOpen = $0 }, drawFrame: { menuFrame += 1 }, toggle: toggle
                     )
                     .help("Show or Hide")
                 }
         }
-        .foregroundStyle(.primary.opacity(visibility.showsCover ? 1 : 0.75))
-        .clipShape(Self.shape)
-        .background {
-            if visibility.showsCover {
-                // The same glass as the playback controls over the cover.
-                ArtworkControlsBackground(cornerRadius: Self.cornerRadius)
-            } else {
-                Self.shape.fill(.primary.opacity(0.07))
-                    .overlay(Self.shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
-                    .allowsHitTesting(false)
+        .foregroundStyle(Theme.transportGlyph)
+        .titlebarKeys(widths: (Self.layoutSegmentWidth, Self.menuSegmentWidth), isOverCover: visibility.showsCover)
+    }
+
+    private struct KeyStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .offset(y: configuration.isPressed ? TransportButtonMotion.pressedGlyphOffset : 0)
+                .animation(TransportButtonMotion.press, value: configuration.isPressed)
+                .contentShape(Rectangle())
+                .titlebarKey(configuration.isPressed ? .pressed : .raised)
+        }
+    }
+}
+
+enum TitlebarSideButtonsMetrics {
+    static let slotSize = CGSize(width: 28, height: WorkspaceLayoutControl.height)
+    static let width = 2 * slotSize.width + TitlebarKeys.separatorWidth
+}
+
+/// Compact's Shuffle or Blind, and Repeat, as a pair of titlebar keys
+/// matching the layout button. A mode that is on is a lit well.
+struct TitlebarSideButtons<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 0) {
+            leading
+            Color.clear.frame(width: TitlebarKeys.separatorWidth, height: 1).allowsHitTesting(false)
+            trailing
+        }
+        .titlebarKeys(widths: (TitlebarSideButtonsMetrics.slotSize.width, TitlebarSideButtonsMetrics.slotSize.width))
+    }
+}
+
+// MARK: - Titlebar keys
+
+/// How one of the titlebar's keys looks: standing up, held down, or down and
+/// lit because its mode is on.
+enum TitlebarKeyState: Equatable {
+    case raised
+    case pressed
+    case lit
+}
+
+/// The titlebar's buttons come in pairs of low-relief keys. Each key reports
+/// its state (`titlebarKey`), and the pair draws both faces behind them
+/// (`titlebarKeys`), because two lit keys share one well.
+enum TitlebarKeys {
+    nonisolated static let separatorWidth: CGFloat = 1
+    fileprivate static let cornerRadius: CGFloat = 7
+
+    /// Two wells side by side would each draw an edge along the separator.
+    static func sharesWell(_ states: [TitlebarKeyState]) -> Bool { states == [.lit, .lit] }
+
+    /// Dark uses the side buttons' own glow.
+    static let lightGlow = [
+        GlowLayer(color: Color(srgbHex: 0x786CFF), opacity: 0.55, radius: 1),
+        GlowLayer(color: Theme.primary, opacity: 0.55, radius: 4),
+    ]
+}
+
+private struct TitlebarKeyStates: PreferenceKey {
+    static let defaultValue: [TitlebarKeyState] = []
+    static func reduce(value: inout [TitlebarKeyState], nextValue: () -> [TitlebarKeyState]) { value += nextValue() }
+}
+
+extension View {
+    /// Reports a key's state to the pair it belongs to.
+    func titlebarKey(_ state: TitlebarKeyState) -> some View {
+        preference(key: TitlebarKeyStates.self, value: [state])
+    }
+
+    fileprivate func titlebarKeys(widths: (CGFloat, CGFloat), isOverCover: Bool = false) -> some View {
+        backgroundPreferenceValue(TitlebarKeyStates.self) { states in
+            TitlebarKeyFaces(states: states, widths: widths, isOverCover: isOverCover)
+        }
+    }
+}
+
+/// Both faces of a pair, and the groove around them.
+private struct TitlebarKeyFaces: View {
+    let states: [TitlebarKeyState]
+    let widths: (CGFloat, CGFloat)
+    let isOverCover: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        let sharesWell = TitlebarKeys.sharesWell(states)
+        HStack(spacing: 0) {
+            key(states.first ?? .raised, edges: .leading, sharesWell: sharesWell).frame(width: widths.0)
+            ZStack {
+                Rectangle()
+                    .fill(.black.opacity(isDark ? 0.3 : 0.12))
+                    .opacity(sharesWell ? 0 : 1)
+                well(.lit, edges: [], isJoined: true, fill: litEdge)
+                    .overlay {
+                        Rectangle()
+                            .fill(isDark ? Color.white.opacity(0.09) : Theme.primary.opacity(0.28))
+                            .frame(height: 12)
+                    }
+                    .opacity(sharesWell ? 1 : 0)
             }
+            .frame(width: TitlebarKeys.separatorWidth)
+            key(states.count > 1 ? states[1] : .raised, edges: .trailing, sharesWell: sharesWell).frame(width: widths.1)
+        }
+        .animation(TransportButtonMotion.press, value: states)
+        .background {
+            let outline = RoundedRectangle(cornerRadius: TitlebarKeys.cornerRadius, style: .continuous)
+            if isOverCover {
+                // The same glass as the playback controls over the cover.
+                ArtworkControlsBackground(cornerRadius: TitlebarKeys.cornerRadius)
+            } else {
+                outline.inset(by: -0.25).stroke(.black.opacity(isDark ? 0.35 : 0.2), lineWidth: 0.5)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Every face stays in place and fades, so a press eases in and out as the
+    /// playback buttons' does.
+    private func key(_ state: TitlebarKeyState, edges: Edge.Set, sharesWell: Bool) -> some View {
+        ZStack {
+            raised(edges).opacity(state == .raised ? 1 : 0)
+            well(.pressed, edges: edges, fill: wellFill(.pressed)).opacity(state == .pressed ? 1 : 0)
+            well(.lit, edges: edges, isJoined: sharesWell, fill: wellFill(.lit)).opacity(state == .lit ? 1 : 0)
         }
     }
 
-    private static let cornerRadius: CGFloat = 7
-    private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+    private func shape(_ edges: Edge.Set) -> UnevenRoundedRectangle {
+        let leading = edges.contains(.leading) ? TitlebarKeys.cornerRadius : 0
+        let trailing = edges.contains(.trailing) ? TitlebarKeys.cornerRadius : 0
+        return UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
+                                      bottomTrailingRadius: trailing, topTrailingRadius: trailing, style: .continuous)
+    }
 
-    private struct SegmentStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(.primary.opacity(configuration.isPressed ? 0.2 : 0))
+    /// A face lighter at the top, with a highlight along its top edge, or in
+    /// light, a shade along the bottom one.
+    private func raised(_ edges: Edge.Set) -> some View {
+        let isDark = colorScheme == .dark
+        let colors: [Color] = switch (isOverCover, isDark) {
+        case (true, _): [.white.opacity(isDark ? 0.17 : 0.45), .white.opacity(isDark ? 0.08 : 0.15)]
+        case (false, true): [.white.opacity(0.14), .white.opacity(0.07)]
+        case (false, false): [.white, Color(srgbHex: 0xF6F6F8)]
         }
+        let edge: [Color] = isDark
+            ? [.white.opacity(isOverCover ? 0.3 : 0.18), .clear, .clear]
+            : [.clear, .clear, .black.opacity(0.1)]
+        return shape(edges)
+            .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+            .overlay(shape(edges).strokeBorder(LinearGradient(colors: edge, startPoint: .top, endPoint: .bottom), lineWidth: 0.5))
+    }
+
+    /// `edges` are the pair's outer ones. A joined well runs on past the
+    /// others, which moves its shadow there out of sight.
+    private func well(_ state: TitlebarKeyState, edges: Edge.Set, isJoined: Bool = false, fill: some View) -> some View {
+        let joinedEdges = Edge.Set.horizontal.subtracting(edges)
+        let overrun: CGFloat = isJoined ? -4 : 0
+        let isDark = colorScheme == .dark
+        let isLitInLight = state == .lit && !isDark
+        let shadow = isLitInLight ? Color(srgbHex: 0x4A3EC8).opacity(0.55) : .black.opacity(isDark ? 0.6 : 0.25)
+        let shape = shape(edges)
+        return fill
+            .overlay {
+                shape.stroke(shadow, lineWidth: 2)
+                    .blur(radius: 1)
+                    .offset(y: 0.5)
+                    .padding(joinedEdges, overrun)
+            }
+            .overlay {
+                if isLitInLight {
+                    shape.strokeBorder(Theme.primary.opacity(0.45), lineWidth: 0.5)
+                        .padding(joinedEdges, overrun)
+                }
+            }
+            .clipShape(shape)
+    }
+
+    @ViewBuilder private func wellFill(_ state: TitlebarKeyState) -> some View {
+        if state == .lit, colorScheme == .light {
+            // Lit from behind: white at the glyph, lavender at the edges.
+            EllipticalGradient(stops: [
+                .init(color: .white, location: 0),
+                .init(color: Color(srgbHex: 0xE4DFFF), location: 0.6),
+                .init(color: Color(srgbHex: 0xD3CCFF), location: 1),
+            ], center: UnitPoint(x: 0.5, y: 0.55), startRadiusFraction: 0, endRadiusFraction: 0.8)
+        } else {
+            Color.black.opacity(colorScheme == .dark ? 0.34 : 0.13)
+        }
+    }
+
+    /// The well's colour away from a lit glyph.
+    private var litEdge: Color {
+        colorScheme == .dark ? .black.opacity(0.34) : Color(srgbHex: 0xD3CCFF)
     }
 }
 
@@ -496,11 +680,12 @@ extension WorkspaceVisibility.Region {
 
 /// The show/hide menu, opened on mouse-down like any pull-down. AppKit's
 /// menu shows the View menu's shortcuts without registering them again.
-private struct WorkspaceRegionMenu: NSViewRepresentable {
+struct WorkspaceRegionMenu: NSViewRepresentable {
     let visibility: WorkspaceVisibility
     /// From the control's left edge, where the menu lines up.
     let menuOffset: CGFloat
     let setOpen: (Bool) -> Void
+    let drawFrame: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
 
     func makeNSView(context: Context) -> TriggerView { TriggerView() }
@@ -533,6 +718,13 @@ private struct WorkspaceRegionMenu: NSViewRepresentable {
         override func accessibilityPerformPress() -> Bool { open(); return true }
         override func accessibilityPerformShowMenu() -> Bool { open(); return true }
 
+        /// The menu's top left corner: 5 pt below the control, at its left
+        /// edge. Any higher and it opens under the pointer, where letting go
+        /// of the button picks an item.
+        var menuOrigin: CGPoint {
+            CGPoint(x: -(configuration?.menuOffset ?? 0), y: isFlipped ? bounds.maxY + 5 : bounds.minY - 5)
+        }
+
         private func open() {
             guard let configuration else { return }
             let menu = NSMenu()
@@ -548,7 +740,16 @@ private struct WorkspaceRegionMenu: NSViewRepresentable {
                 menu.addItem(item)
             }
             configuration.setOpen(true)
-            menu.popUp(positioning: nil, at: CGPoint(x: -configuration.menuOffset, y: -5), in: self)
+            // SwiftUI's frame clock stops while a menu is open, so the press
+            // would hang and then jump. This draws its frames.
+            let lastFrame = Date().addingTimeInterval(0.2)
+            let frames = Timer(timeInterval: 1.0 / 60, repeats: true) { timer in
+                MainActor.assumeIsolated { configuration.drawFrame() }
+                if Date() >= lastFrame { timer.invalidate() }
+            }
+            RunLoop.main.add(frames, forMode: .eventTracking)
+            defer { frames.invalidate() }
+            menu.popUp(positioning: nil, at: menuOrigin, in: self)
             configuration.setOpen(false)
         }
 

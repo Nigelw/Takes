@@ -256,6 +256,22 @@ struct SessionTests {
     }
 
     @Test
+    func compactSideButtonsStayClearOfTheLayoutButton() {
+        typealias M = CompactHeaderMetrics
+        func fits(_ windowWidth: CGFloat, showsArtwork: Bool) -> Bool {
+            M.contentWidth(windowWidth: windowWidth, showsArtwork: showsArtwork) >= M.minimumWidthForTitlebarSideButtons
+        }
+        #expect(fits(360, showsArtwork: true))
+        #expect(fits(260, showsArtwork: false))
+        // Narrower than 291 pt with the cover, they are hidden.
+        #expect(fits(291, showsArtwork: true))
+        #expect(!fits(290, showsArtwork: true))
+        let right = ControlBarMetrics.edgeInset + M.minimumWidthForTitlebarSideButtons
+        let layoutButtonRight = WorkspaceLayoutControl.leadingInset + WorkspaceLayoutControl.width
+        #expect(right - TitlebarSideButtonsMetrics.width - layoutButtonRight == 8)
+    }
+
+    @Test
     func coverMovesFromTheWholeTopToTheHeadersCorner() {
         let showcase = WorkspaceVisibility(), compact = WorkspaceVisibility(layout: .compact)
         let from = CoverPlacement(showcase, windowWidth: 360, showcaseHeight: 360, showcaseFraction: 1)
@@ -286,11 +302,19 @@ struct SessionTests {
         }
     }
 
+    @Test
+    func onlyTwoLitTitlebarKeysShareAWell() {
+        #expect(TitlebarKeys.sharesWell([.lit, .lit]))
+        for states: [TitlebarKeyState] in [[], [.lit], [.lit, .raised], [.raised, .lit], [.lit, .pressed], [.pressed, .pressed]] {
+            #expect(!TitlebarKeys.sharesWell(states))
+        }
+    }
+
     /// AppKit drags the window from the titlebar band on a press, before
     /// most views see it.
     @MainActor
     @Test
-    func pressingTheLayoutButtonDoesNotDragTheWindow() throws {
+    func pressingTheTitlebarButtonsDoesNotDragTheWindow() throws {
         final class DragRecordingWindow: NSWindow {
             var drags = 0
             override func performDrag(with event: NSEvent) { drags += 1 }
@@ -301,7 +325,7 @@ struct SessionTests {
         )
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
-        var opened = 0
+        var opened = 0, shuffled = 0, repeated = 0
         window.contentView = NSHostingView(rootView: WindowDragArea()
             .overlay(alignment: .topLeading) {
                 WorkspaceLayoutControl(
@@ -310,6 +334,16 @@ struct SessionTests {
                     switchLayout: {}, toggle: { _ in }
                 )
                 .padding(.leading, WorkspaceLayoutControl.leadingInset)
+                .padding(.top, 3)
+            }
+            .overlay(alignment: .topTrailing) {
+                TitlebarSideButtons {
+                    Button { shuffled += 1 } label: { Image(systemName: "shuffle") }
+                        .buttonStyle(ControlBarSideButtonStyle(size: .mini))
+                } trailing: {
+                    Button { repeated += 1 } label: { Image(systemName: "repeat") }
+                        .buttonStyle(ControlBarSideButtonStyle(isOn: true, size: .mini))
+                }
                 .padding(.top, 3)
             }
             .frame(width: 300, height: 200)
@@ -341,6 +375,16 @@ struct SessionTests {
                 )))
             }
         }
+        // The menu opens below the button, clear of the pointer.
+        func trigger(in view: NSView) -> WorkspaceRegionMenu.TriggerView? {
+            view as? WorkspaceRegionMenu.TriggerView ?? view.subviews.lazy.compactMap(trigger).first
+        }
+        let menuButton = try #require(window.contentView.flatMap(trigger))
+        let buttonFrame = menuButton.convert(menuButton.bounds, to: nil)
+        #expect(buttonFrame.height == WorkspaceLayoutControl.height)
+        #expect(menuButton.convert(menuButton.menuOrigin, to: nil)
+            == CGPoint(x: WorkspaceLayoutControl.leadingInset, y: buttonFrame.minY - 5))
+
         // Empty titlebar drags, so the window is set up as the app's is.
         try press(x: 200, fromTop: 14)
         #expect(window.drags == 1)
@@ -350,6 +394,9 @@ struct SessionTests {
             try press(x: WorkspaceLayoutControl.leadingInset + 38, fromTop: y)
             #expect(opened == count + 1)
         }
+        try press(x: 300 - TitlebarSideButtonsMetrics.width + 14, fromTop: 14)
+        try press(x: 300 - 14, fromTop: 14)
+        #expect(shuffled == 1 && repeated == 1)
         #expect(window.drags == 1)
     }
 
