@@ -274,6 +274,11 @@ extension EnvironmentValues {
     }
 }
 
+/// Every transport button's timing: presses, and symbols that change or flip.
+enum TransportButtonMotion {
+    static let press = Animation.easeOut(duration: 0.12)
+}
+
 /// Circular transport button styling shared by Play, Previous/Next and
 /// Switch Track (v2.9.0's style, unchanged).
 ///
@@ -341,7 +346,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
             // The primary's saturated fill swallows a light dim, so it darkens
             // harder than the near-background secondaries.
             .brightness(pressed ? (kind == .primary ? -0.10 : -0.06) : 0)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(TransportButtonMotion.press, value: pressed)
             .contentShape(shape)
     }
 
@@ -773,6 +778,30 @@ enum TransportButtonSize {
     }
 }
 
+/// Animates a button's symbol when it changes: the old one shrinks away as
+/// the new one grows in, on the button's press timing. The system's symbol
+/// replace effect is slower and limits how far it can be sped up.
+private struct SymbolSwapTransition<Value: Hashable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ZStack {
+            content
+                .id(value)
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
+        }
+        .animation(reduceMotion ? nil : TransportButtonMotion.press, value: value)
+    }
+}
+
+extension View {
+    /// `value` identifies the symbol, so change it only when the symbol does.
+    func symbolSwapTransition(_ value: some Hashable) -> some View {
+        modifier(SymbolSwapTransition(value: value))
+    }
+}
+
 struct TransportPlayButton: View {
     let coordinator: PlaylistCoordinator
     let size: TransportButtonSize
@@ -856,7 +885,7 @@ struct SwitchTrackButton: View {
             Image(Self.symbol)
                 .offset(y: style.glyphSize / 20)
                 .scaleEffect(x: 1, y: selectsPrevious ? -1 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selectsPrevious)
+                .animation(reduceMotion ? nil : TransportButtonMotion.press, value: selectsPrevious)
         }
         .buttonStyle(style)
         .disabled(!coordinator.controller.session.canSwitchPlayback)
@@ -919,6 +948,7 @@ struct CompareTransportButtons {
             // ink, so an offset inside the SVG has no effect.
             ControlBarRepeatSymbol.image(for: mode)
                 .offset(y: mode == .switchAndRepeat ? size.sideGlyphSize / 20 : 0)
+                .symbolSwapTransition(mode)
         }
         .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off, size: size))
         .disabled(!controller.session.isPlayable)
@@ -933,14 +963,11 @@ struct CompareTransportButtons {
         return Button {
             if coordinator.mode.itemID != nil { controller.toggleBlindListeningMode() }
         } label: {
-            if isOn {
-                // The custom symbol sits high in its box; nudged down by the
-                // same proportion as at v2.9.0's 15 pt.
-                Image("BlindListening")
-                    .offset(y: 2.5 * size.sideGlyphSize / 15)
-            } else {
-                Image(systemName: "eye")
-            }
+            // The custom symbol sits high in its box; nudged down by the
+            // same proportion as at v2.9.0's 15 pt.
+            (isOn ? Image("BlindListening") : Image(systemName: "eye"))
+                .offset(y: isOn ? 2.5 * size.sideGlyphSize / 15 : 0)
+                .symbolSwapTransition(isOn)
         }
         .buttonStyle(ControlBarSideButtonStyle(isOn: isOn, size: size))
         .disabled(!controller.session.canToggleBlindListeningMode)
@@ -985,7 +1012,7 @@ struct ControlBarSideButtonStyle: ButtonStyle {
             .frame(width: size.sideSlotSize.width, height: size.sideSlotSize.height)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(TransportButtonMotion.press, value: configuration.isPressed)
     }
 
     private func glyphStyle(_ appearance: SideButtonAppearance) -> AnyShapeStyle {

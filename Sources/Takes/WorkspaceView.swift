@@ -1311,6 +1311,7 @@ private struct PlaylistTransportView: View {
                 if coordinator.mode == .playlist { coordinator.cyclePlaylistRepeatMode() }
             } label: {
                 Image(systemName: coordinator.workspace.playlistRepeatMode == .one ? "repeat.1" : "repeat")
+                    .symbolSwapTransition(coordinator.workspace.playlistRepeatMode == .one)
             }
             .buttonStyle(ControlBarSideButtonStyle(isOn: coordinator.workspace.playlistRepeatMode != .off, size: size))
             .help("Repeat")
