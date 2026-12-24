@@ -1,11 +1,12 @@
 # Window layouts
 
 The main window has two layouts, Showcase and Compact, shared by playlist and
-compare. The design is the *Modular Rendered* page of the canvas
-<https://claude.ai/artifact/ACWY27QaC8aWg8JT47VSDH>. The boards are dark-only
-HTML approximations; where they disagree with this document, this document
-wins. Moving Compact's buttons to the titlebar comes from its *Compact, F1
-on one line* boards; the rest of that header doesn't.
+compare. The *Modular Rendered* page of the canvas
+<https://claude.ai/artifact/ACWY27QaC8aWg8JT47VSDH> shows both as built. The
+boards are dark-only HTML approximations; where they disagree with this
+document, this document wins. The earlier explorations are on its *Archive*
+page, including *Compact, F1 on one line*, where the idea of moving Compact's
+buttons to the titlebar comes from.
 
 ## Showcase
 
