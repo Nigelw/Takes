@@ -42,7 +42,7 @@ xcodebuild \
 - `PlaylistOutlineView.swift` owns the AppKit playlist table.
   `ContentView.swift` owns the Compare timeline and lanes.
 - `WorkspaceControlBar.swift` owns the control bar both modes share, the
-  Compact header, and the layout button. `TimelineStrip.swift` owns Compact's
+  Compact header, and the toolbar with the layout button. `TimelineStrip.swift` owns Compact's
   progress line and Compare's minimap. `WorkspaceVisibility` in
   `AppSettings.swift` holds the layout and what it shows, and
   `TakesWindowPolicy` derives every bar and window height from it.

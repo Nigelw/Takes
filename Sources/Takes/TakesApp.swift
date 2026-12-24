@@ -403,9 +403,9 @@ enum TakesWindowPolicy {
     static let titlebarControlsFadeDuration: TimeInterval = 0.12
     /// Control-bar top padding under the cover.
     static let controlBarTopPaddingBelowArtwork: CGFloat = 12
-    /// Control-bar top padding when the titlebar overlays the bar, so the
-    /// transport buttons clear the window buttons and the layout button.
-    static let controlBarTopPaddingUnderTitlebar: CGFloat = 24
+    /// Control-bar top padding when the toolbar overlays the bar, which starts
+    /// the transport buttons right below it.
+    static let controlBarTopPaddingUnderTitlebar = toolbarHeight
     /// The cover is square when there is room. At wide, short frames it fits
     /// above the same controls and minimum content area.
     static func artworkHeight(in size: CGSize, reserving heightBelowArtwork: CGFloat = minimumHeightBelowArtwork) -> CGFloat {
@@ -479,7 +479,7 @@ enum TakesWindowPolicy {
     /// ruler, one whole lane and the bottom bar (28 + 22 + 96 + 30 = 176 pt).
     static let minimumContentHeight: CGFloat = CompareInfoBarMetrics.height + CompareLaneLayout.seatBottom
         + CompareLaneLayout.laneStep + BottomBarMetrics.height
-    /// Showcase's minimum height below the titlebar, and below the cover.
+    /// Showcase's minimum height without the cover, and below the cover.
     static let minimumHeightWithoutArtwork: CGFloat = controlBarHeight(showsArtwork: false) + minimumContentHeight
     static let minimumHeightBelowArtwork = minimumHeightWithoutArtwork
         - (controlBarTopPaddingUnderTitlebar - controlBarTopPaddingBelowArtwork)
@@ -508,18 +508,18 @@ enum TakesWindowPolicy {
         CGSize(width: minimumWidth, height: minimumHeight(showsArtwork: showsArtwork))
     }
 
-    // The hidden titlebar still reports a top safe-area inset, and
-    // NSHostingView adds that inset to the root view's declared minimum height
-    // when it enforces the window's minimum size — even though the root view
-    // ignores the inset and lays out under the titlebar. Declare the SwiftUI
-    // minimum short by the inset so the enforced window minimum lands exactly
-    // on the window policy's minimum.
-    static let hiddenTitlebarSafeAreaInset: CGFloat = 28
+    /// The toolbar's strip, which the content also draws under. It reports a
+    /// top safe-area inset, and NSHostingView adds that inset to the root
+    /// view's declared minimum height when it enforces the window's minimum
+    /// size, even though the root view ignores the inset. Declare the SwiftUI
+    /// minimum short by the inset so the enforced window minimum lands exactly
+    /// on the window policy's minimum.
+    static let toolbarHeight: CGFloat = 38
 
     // MARK: Control bar heights
 
     /// Showcase's control bar with its divider, the same in playlist and
-    /// compare: 133 pt under the cover and 145 under the titlebar.
+    /// compare: 133 pt under the cover and 159 under the toolbar.
     static func controlBarHeight(showsArtwork: Bool) -> CGFloat {
         controlBarTopPadding(showsArtwork: showsArtwork) + ControlBarMetrics.primaryDiameter
             + ControlBarMetrics.readoutTopSpacing + ControlBarReadoutMetrics.height + ControlBarMetrics.readoutBottomPadding
@@ -854,6 +854,9 @@ struct TakesApp: App {
         // SwiftUI sizes the hosting view full-height from creation, letting
         // the window background genuinely draw under the titlebar.
         .windowStyle(.hiddenTitleBar)
+        // The window buttons and the toolbar's items are centred on one line.
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowToolbarLabelStyle(fixed: .iconOnly)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appInfo) {

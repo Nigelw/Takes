@@ -48,8 +48,6 @@ struct CoverPlacement: Equatable {
 
 extension EnvironmentValues {
     @Entry var layoutMorph: LayoutMorph?
-    /// The window buttons' centre, from the window's top edge.
-    @Entry var titlebarButtonCenterY: CGFloat = 14
 }
 
 // MARK: - Control bar
@@ -64,12 +62,13 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
     let controller: PlaybackController
     let title: String
     let artist: String
-    /// Shuffle or Blind.
-    @ViewBuilder let leading: (TransportButtonSize) -> Leading
+    /// Shuffle or Blind. Compact has it in the toolbar (`WorkspaceToolbar`),
+    /// with Repeat.
+    @ViewBuilder let leading: Leading
     /// Play and its neighbours. `false` leaves out Previous, which Compact
     /// drops in a narrow window.
     @ViewBuilder let center: (TransportButtonSize, Bool) -> Center
-    @ViewBuilder let trailing: (TransportButtonSize) -> Trailing
+    @ViewBuilder let trailing: Trailing
     /// The playlist's progress or compare's minimap.
     @ViewBuilder let strip: (TimelineStripStyle) -> Strip
 
@@ -109,11 +108,11 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
 
     private func showcaseBar(_ visibility: WorkspaceVisibility) -> some View {
         ControlBarLayout {
-            leading(.regular)
+            leading
         } center: {
             center(.regular, true)
         } trailing: {
-            trailing(.regular)
+            trailing
         } readout: {
             ControlBarReadout(controller: controller, title: title) { strip(.led) }
                 .componentDebugLabel("Readout", enabled: settings.showsComponentDebugLabels, color: .orange)
@@ -127,8 +126,7 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
     private func compactHeader(_ visibility: WorkspaceVisibility) -> some View {
         CompactHeader(
             controller: controller, visibility: visibility, title: title, artist: artist,
-            leading: { leading(.mini) }, center: { center(.mini, $0) }, trailing: { trailing(.mini) },
-            strip: { strip(.line) }
+            center: { center(.mini, $0) }, strip: { strip(.line) }
         )
     }
 }
@@ -137,10 +135,12 @@ struct WorkspaceControlBar<Leading: View, Center: View, Trailing: View, Strip: V
 
 enum CompactHeaderMetrics {
     /// The header and the square cover at its right end.
-    static let height: CGFloat = 96
-    /// Under the titlebar: the name and buttons, then the time and progress
-    /// (32 + 32 + 5 + 22 + 5).
-    static let topPadding: CGFloat = 32
+    static let height = topPadding + nameRowHeight + rowSpacing + progressRowHeight + 5
+    /// Below the toolbar: the name and buttons, then the time and progress
+    /// (38 + 32 + 5 + 22 + 5 = 102).
+    static let topPadding = TakesWindowPolicy.toolbarHeight
+    /// In line with the close button's left edge.
+    static let leadingInset: CGFloat = 13
     static let nameRowHeight: CGFloat = 32
     static let rowSpacing: CGFloat = 5
     static let progressRowHeight: CGFloat = 22
@@ -149,33 +149,29 @@ enum CompactHeaderMetrics {
     /// Narrower than this beside the cover, the playlist's Previous button
     /// makes way for the track name.
     static let minimumWidthForPrevious: CGFloat = 200
-    /// Narrower than this beside the cover, the titlebar has no room for the
-    /// side buttons next to the layout button, with 8 pt between them, and
-    /// they are hidden. The menus still have them.
-    static let minimumWidthForTitlebarSideButtons = WorkspaceLayoutControl.leadingInset + WorkspaceLayoutControl.width
-        + 8 + TitlebarSideButtonsMetrics.width - ControlBarMetrics.edgeInset
+    /// The side buttons need this much toolbar beside the cover. The toolbar
+    /// itself runs out of room 6 pt later and would move them to an overflow
+    /// menu, so they are hidden first. The menus still have them.
+    static let minimumToolbarWidthForSideButtons: CGFloat = 218
 
     static func contentWidth(windowWidth: CGFloat, showsArtwork: Bool) -> CGFloat {
-        max(windowWidth - (showsArtwork ? height : 0) - 2 * ControlBarMetrics.edgeInset, 0)
+        max(windowWidth - (showsArtwork ? height : 0) - leadingInset - ControlBarMetrics.edgeInset, 0)
     }
 }
 
-/// Compact's header: Shuffle or Blind, and Repeat in the titlebar, the
-/// track's name and artist beside the playback buttons, and a line with the
-/// time and progress. Hiding Controls hides only the playback buttons. The
-/// window draws the cover over its right end (`CoverPlacement`).
-private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip: View>: View {
+/// Compact's header: the track's name and artist beside the playback buttons,
+/// and a line with the time and progress, below the toolbar. Hiding Controls
+/// hides only the playback buttons. The window draws the cover over its right
+/// end (`CoverPlacement`).
+private struct CompactHeader<Center: View, Strip: View>: View {
     private typealias Metrics = CompactHeaderMetrics
 
     let controller: PlaybackController
     let visibility: WorkspaceVisibility
     let title: String
     let artist: String
-    @ViewBuilder let leading: () -> Leading
     @ViewBuilder let center: (Bool) -> Center
-    @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let strip: () -> Strip
-    @Environment(\.titlebarButtonCenterY) private var titlebarButtonCenterY
 
     var body: some View {
         GeometryReader { proxy in
@@ -186,18 +182,11 @@ private struct CompactHeader<Leading: View, Center: View, Trailing: View, Strip:
                 progressRow.frame(height: Metrics.progressRowHeight)
             }
             .frame(width: width)
-            .padding(.leading, ControlBarMetrics.edgeInset)
+            .padding(.leading, Metrics.leadingInset)
             .padding(.top, Metrics.topPadding)
-            .overlay(alignment: .topTrailing) {
-                if width >= Metrics.minimumWidthForTitlebarSideButtons {
-                    TitlebarSideButtons(leading: leading, trailing: trailing)
-                        .padding(.top, WorkspaceLayoutControl.topPadding(centerY: titlebarButtonCenterY))
-                }
-            }
         }
         .frame(height: Metrics.height)
         .background(Theme.controlBarLift.allowsHitTesting(false))
-        // The header doubles as the titlebar.
         .background(WindowDragArea())
         .overlay(FileDropShade(color: Theme.controlBarFileDropShade))
     }
@@ -364,23 +353,131 @@ final class TextMarqueeView: MarqueeView {
     }
 }
 
+// MARK: - Toolbar
+
+/// The main window's toolbar: the layout button beside the window buttons,
+/// and Compact's Shuffle or Blind, and Repeat at the other end. The toolbar
+/// takes every click in its strip, so nothing drawn below it there can be a
+/// control.
+struct WorkspaceToolbar: ToolbarContent {
+    let coordinator: PlaylistCoordinator
+    let visibility: WorkspaceVisibility
+    let showsLayoutControl: Bool
+    let hasRoomForSideButtons: Bool
+    let windowIsActive: Bool
+    let isEnabled: Bool
+    @Binding var isMenuOpen: Bool
+    let switchLayout: () -> Void
+    let toggle: (WorkspaceVisibility.Region) -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            ZStack {
+                if showsLayoutControl {
+                    WorkspaceLayoutControl(visibility: visibility, isMenuOpen: $isMenuOpen,
+                                           switchLayout: switchLayout, toggle: toggle)
+                        .windowActivityAppearance(isActive: windowIsActive)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsLayoutControl)
+            .frame(width: WorkspaceLayoutControl.width, height: WorkspaceLayoutControl.height)
+        }
+        .withoutSharedBackground()
+        // Pushes the next item to the right end.
+        ToolbarItem(placement: .primaryAction) { Spacer() }
+            .withoutSharedBackground()
+        ToolbarItem(placement: .primaryAction) {
+            ToolbarSideButtons(
+                coordinator: coordinator, isShown: visibility.layout == .compact && hasRoomForSideButtons,
+                coverWidth: visibility.layout == .compact && visibility.showsArtwork ? CompactHeaderMetrics.height : 0,
+                windowIsActive: windowIsActive, isEnabled: isEnabled
+            )
+        }
+        .withoutSharedBackground()
+    }
+}
+
+private extension ToolbarContent {
+    /// The keys draw their own faces; macOS 26 would put glass behind them.
+    @ToolbarContentBuilder func withoutSharedBackground() -> some ToolbarContent {
+        if #available(macOS 26.0, *) { sharedBackgroundVisibility(.hidden) } else { self }
+    }
+}
+
+/// Compact's Shuffle or Blind, and Repeat, 10 pt from the cover. The cover
+/// reaches into the toolbar, so the item covers it too.
+private struct ToolbarSideButtons: View {
+    /// AppKit's own space after a toolbar's last item.
+    private static let toolbarMargin: CGFloat = 8
+
+    let coordinator: PlaylistCoordinator
+    let isShown: Bool
+    let coverWidth: CGFloat
+    let windowIsActive: Bool
+    let isEnabled: Bool
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let edgeInset = ControlBarMetrics.edgeInset - Self.toolbarMargin
+        let inset = coverWidth + edgeInset
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration)
+        ZStack {
+            if isShown {
+                buttons
+                    .windowActivityAppearance(isActive: windowIsActive)
+                    .disabled(!isEnabled)
+                    .offset(x: -inset)
+                    .animation(animation, value: inset)
+                    .transition(.opacity)
+            }
+        }
+        .animation(animation, value: isShown)
+        .frame(width: TitlebarSideButtonsMetrics.width, height: WorkspaceLayoutControl.height)
+        .geometryGroup()
+        // The toolbar gives the item its new width at once, and keeps its
+        // right end in place, so only the buttons' offset animates. Hidden,
+        // it stays narrow enough to fit any window.
+        .frame(width: TitlebarSideButtonsMetrics.width + (isShown ? inset : edgeInset), alignment: .trailing)
+        .background(TitlebarGap())
+        .transaction { $0.animation = nil }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        let showsLabels = settings.showsComponentDebugLabels
+        if coordinator.mode == .playlist {
+            let buttons = PlaylistSideButtons(coordinator: coordinator, showsDebugLabels: showsLabels)
+            TitlebarSideButtons { buttons.shuffle(size: .mini) } trailing: { buttons.repeatMode(size: .mini) }
+        } else {
+            let buttons = CompareTransportButtons(coordinator: coordinator, showsDebugLabels: showsLabels)
+            TitlebarSideButtons { buttons.blindListening(size: .mini) } trailing: { buttons.repeatMode(size: .mini) }
+        }
+    }
+}
+
+/// The empty part of a toolbar item. AppKit handles the rest of the toolbar,
+/// but not a double-click inside an item.
+private struct TitlebarGap: View {
+    var body: some View {
+        WindowDragArea()
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                guard let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
+                TitlebarDoubleClickAction.current.perform(in: window)
+            })
+    }
+}
+
 // MARK: - Layout button
 
-/// The titlebar's segmented button beside the window buttons: the left half
+/// The toolbar's segmented button beside the window buttons: the left half
 /// switches layout, the right half opens the show/hide menu. It keeps the
 /// same place in both layouts.
 struct WorkspaceLayoutControl: View {
     nonisolated static let height: CGFloat = 22
-    /// Clear of the window buttons.
-    nonisolated static let leadingInset: CGFloat = 72
-    /// Full screen has no window buttons beside it.
-    static let fullScreenLeadingInset = ControlBarMetrics.edgeInset
     private nonisolated static let layoutSegmentWidth: CGFloat = 28
     private nonisolated static let menuSegmentWidth: CGFloat = 19
     nonisolated static let width = layoutSegmentWidth + TitlebarKeys.separatorWidth + menuSegmentWidth
-
-    /// Centres the control on the window buttons.
-    static func topPadding(centerY: CGFloat) -> CGFloat { max(centerY - height / 2, 0) }
 
     let visibility: WorkspaceVisibility
     @Binding var isMenuOpen: Bool
@@ -699,7 +796,7 @@ struct WorkspaceRegionMenu: NSViewRepresentable {
         proposal.replacingUnspecifiedDimensions(by: .zero)
     }
 
-    /// A button, because it sits in the titlebar's band: AppKit starts
+    /// A button, because it sits in the toolbar: AppKit starts
     /// dragging the window on a press there before a plain view or a bare
     /// `NSControl` sees it.
     final class TriggerView: NSButton {

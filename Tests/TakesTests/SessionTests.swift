@@ -235,40 +235,24 @@ struct SessionTests {
     func controlBarHeightsFollowTheLayoutAndWhatItShows() {
         func height(_ visibility: WorkspaceVisibility) -> CGFloat { TakesWindowPolicy.controlBarHeight(for: visibility) }
         #expect(height(.init()) == 133)
-        #expect(height(.init(showsArtwork: false)) == 145)
+        #expect(height(.init(showsArtwork: false)) == 159)
         #expect(height(.init(showsPlayer: false)) == ControlBarDivider.height)
 
         // Compact's header never changes height.
         for (artwork, player) in [(true, true), (false, true), (true, false)] {
-            #expect(height(.init(showsArtwork: artwork, showsPlayer: player, layout: .compact)) == 97)
+            #expect(height(.init(showsArtwork: artwork, showsPlayer: player, layout: .compact)) == 103)
         }
         typealias M = CompactHeaderMetrics
-        #expect(M.topPadding + M.nameRowHeight + M.rowSpacing + M.progressRowHeight + 5 == M.height)
+        #expect(M.height == 102)
     }
 
     @Test
     func compactHeaderDropsPreviousOnlyInANarrowWindowWithTheCover() {
         typealias M = CompactHeaderMetrics
-        #expect(M.contentWidth(windowWidth: 360, showsArtwork: true) == 244)
+        #expect(M.contentWidth(windowWidth: 360, showsArtwork: true) == 235)
         #expect(M.contentWidth(windowWidth: 360, showsArtwork: true) >= M.minimumWidthForPrevious)
         #expect(M.contentWidth(windowWidth: 260, showsArtwork: true) < M.minimumWidthForPrevious)
         #expect(M.contentWidth(windowWidth: 260, showsArtwork: false) >= M.minimumWidthForPrevious)
-    }
-
-    @Test
-    func compactSideButtonsStayClearOfTheLayoutButton() {
-        typealias M = CompactHeaderMetrics
-        func fits(_ windowWidth: CGFloat, showsArtwork: Bool) -> Bool {
-            M.contentWidth(windowWidth: windowWidth, showsArtwork: showsArtwork) >= M.minimumWidthForTitlebarSideButtons
-        }
-        #expect(fits(360, showsArtwork: true))
-        #expect(fits(260, showsArtwork: false))
-        // Narrower than 291 pt with the cover, they are hidden.
-        #expect(fits(291, showsArtwork: true))
-        #expect(!fits(290, showsArtwork: true))
-        let right = ControlBarMetrics.edgeInset + M.minimumWidthForTitlebarSideButtons
-        let layoutButtonRight = WorkspaceLayoutControl.leadingInset + WorkspaceLayoutControl.width
-        #expect(right - TitlebarSideButtonsMetrics.width - layoutButtonRight == 8)
     }
 
     @Test
@@ -278,11 +262,11 @@ struct SessionTests {
         let to = CoverPlacement(compact, windowWidth: 360, showcaseHeight: 360, showcaseFraction: 1)
         #expect(from.rect == CGRect(x: 0, y: 0, width: 360, height: 360))
         #expect(from.reservedHeight == 360)
-        #expect(to.rect == CGRect(x: 264, y: 0, width: 96, height: 96))
+        #expect(to.rect == CGRect(x: 258, y: 0, width: 102, height: 102))
         #expect(to.reservedHeight == 0)
 
         let halfway = CoverPlacement(from: from, to: to, morph: LayoutMorph(from: showcase, to: compact, progress: 0.5))
-        #expect(halfway.rect == CGRect(x: 132, y: 0, width: 228, height: 228))
+        #expect(halfway.rect == CGRect(x: 129, y: 0, width: 231, height: 231))
         #expect(halfway.reservedHeight == 180)
 
         // Hidden covers wait just outside the window.
@@ -310,44 +294,34 @@ struct SessionTests {
         }
     }
 
-    /// AppKit drags the window from the titlebar band on a press, before
-    /// most views see it.
+    /// The toolbar takes every click in its strip, places its items, and moves
+    /// the ones that don't fit to an overflow menu.
     @MainActor
     @Test
-    func pressingTheTitlebarButtonsDoesNotDragTheWindow() throws {
-        final class DragRecordingWindow: NSWindow {
-            var drags = 0
-            override func performDrag(with event: NSEvent) { drags += 1 }
+    func toolbarPlacesItsButtonsAndTheyTakeClicks() async throws {
+        let coordinator = PlaylistCoordinator()
+        var opened = 0, switched = 0
+        func content(showsArtwork: Bool, layout: WorkspaceVisibility.Layout, hasRoom: Bool = true) -> some View {
+            Color.clear
+                .toolbar {
+                    WorkspaceToolbar(
+                        coordinator: coordinator, visibility: .init(showsArtwork: showsArtwork, layout: layout),
+                        showsLayoutControl: true, hasRoomForSideButtons: hasRoom, windowIsActive: true, isEnabled: true,
+                        isMenuOpen: Binding(get: { false }, set: { if $0 { opened += 1 } }),
+                        switchLayout: { switched += 1 }, toggle: { _ in }
+                    )
+                }
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .environmentObject(AppSettings.shared)
         }
-        let window = DragRecordingWindow(
-            contentRect: CGRect(x: -3000, y: -3000, width: 300, height: 200),
-            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 360, height: 200),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
-        var opened = 0, shuffled = 0, repeated = 0
-        window.contentView = NSHostingView(rootView: WindowDragArea()
-            .overlay(alignment: .topLeading) {
-                WorkspaceLayoutControl(
-                    visibility: WorkspaceVisibility(),
-                    isMenuOpen: Binding(get: { false }, set: { if $0 { opened += 1 } }),
-                    switchLayout: {}, toggle: { _ in }
-                )
-                .padding(.leading, WorkspaceLayoutControl.leadingInset)
-                .padding(.top, 3)
-            }
-            .overlay(alignment: .topTrailing) {
-                TitlebarSideButtons {
-                    Button { shuffled += 1 } label: { Image(systemName: "shuffle") }
-                        .buttonStyle(ControlBarSideButtonStyle(size: .mini))
-                } trailing: {
-                    Button { repeated += 1 } label: { Image(systemName: "repeat") }
-                        .buttonStyle(ControlBarSideButtonStyle(isOn: true, size: .mini))
-                }
-                .padding(.top, 3)
-            }
-            .frame(width: 300, height: 200)
-            .ignoresSafeArea())
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unifiedCompact
         // The menu tracks the mouse until it is closed.
         let observer = NotificationCenter.default.addObserver(
             forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
@@ -363,9 +337,14 @@ struct SessionTests {
             NotificationCenter.default.removeObserver(observer)
             window.orderOut(nil)
         }
-        window.orderFront(nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-
+        func show(_ view: some View, width: CGFloat) async throws {
+            let host = NSHostingView(rootView: view)
+            host.sceneBridgingOptions = [.toolbars]
+            window.contentView = host
+            window.setContentSize(CGSize(width: width, height: 200))
+            window.orderFront(nil)
+            try await Task.sleep(for: .milliseconds(200))
+        }
         func press(x: CGFloat, fromTop: CGFloat) throws {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 window.sendEvent(try #require(NSEvent.mouseEvent(
@@ -375,29 +354,49 @@ struct SessionTests {
                 )))
             }
         }
-        // The menu opens below the button, clear of the pointer.
         func trigger(in view: NSView) -> WorkspaceRegionMenu.TriggerView? {
             view as? WorkspaceRegionMenu.TriggerView ?? view.subviews.lazy.compactMap(trigger).first
         }
-        let menuButton = try #require(window.contentView.flatMap(trigger))
+        let cover = CompactHeaderMetrics.height
+
+        try await show(content(showsArtwork: true, layout: .compact), width: 360)
+        #expect(window.toolbar?.visibleItems?.count == 3)
+        #expect(window.frame.height - window.contentLayoutRect.maxY == TakesWindowPolicy.toolbarHeight)
+        let menuButton = try #require(window.contentView?.superview.flatMap(trigger))
         let buttonFrame = menuButton.convert(menuButton.bounds, to: nil)
         #expect(buttonFrame.height == WorkspaceLayoutControl.height)
-        #expect(menuButton.convert(menuButton.menuOrigin, to: nil)
-            == CGPoint(x: WorkspaceLayoutControl.leadingInset, y: buttonFrame.minY - 5))
+        let close = try #require(window.standardWindowButton(.closeButton))
+        #expect(abs(buttonFrame.midY - close.convert(close.bounds, to: nil).midY) <= 0.5)
+        // The menu opens below the button, clear of the pointer.
+        let control = CGPoint(x: buttonFrame.maxX - WorkspaceLayoutControl.width, y: buttonFrame.minY - 5)
+        #expect(menuButton.convert(menuButton.menuOrigin, to: nil) == control)
 
-        // Empty titlebar drags, so the window is set up as the app's is.
-        try press(x: 200, fromTop: 14)
-        #expect(window.drags == 1)
         // The layout half, then the menu half near its top, middle and bottom.
-        try press(x: WorkspaceLayoutControl.leadingInset + 14, fromTop: 14)
-        for (count, y) in [5.0, 14, 23].enumerated() {
-            try press(x: WorkspaceLayoutControl.leadingInset + 38, fromTop: y)
+        try press(x: control.x + 14, fromTop: 19)
+        #expect(switched == 1)
+        for (count, y) in [10.0, 19, 28].enumerated() {
+            try press(x: buttonFrame.midX, fromTop: y)
             #expect(opened == count + 1)
         }
-        try press(x: 300 - TitlebarSideButtonsMetrics.width + 14, fromTop: 14)
-        try press(x: 300 - 14, fromTop: 14)
-        #expect(shuffled == 1 && repeated == 1)
-        #expect(window.drags == 1)
+        // Shuffle, 10 pt from the cover with Repeat after it.
+        let sideButtons = 360 - cover - ControlBarMetrics.edgeInset - TitlebarSideButtonsMetrics.width
+        try press(x: sideButtons + 2, fromTop: 19)
+        #expect(coordinator.workspace.isShuffleEnabled)
+        try press(x: sideButtons + TitlebarSideButtonsMetrics.width - 2, fromTop: 19)
+        #expect(coordinator.workspace.playlistRepeatMode != .off)
+
+        // Everything fits down to the width that hides the side buttons, and
+        // at the minimum width without them, or without the cover.
+        let narrowest = cover + CompactHeaderMetrics.minimumToolbarWidthForSideButtons
+        try await show(content(showsArtwork: true, layout: .compact), width: narrowest)
+        #expect(window.toolbar?.visibleItems?.count == 3)
+        for (showsArtwork, layout, hasRoom) in [
+            (true, WorkspaceVisibility.Layout.compact, false), (false, .compact, true), (true, .showcase, true),
+        ] {
+            try await show(content(showsArtwork: showsArtwork, layout: layout, hasRoom: hasRoom),
+                           width: TakesWindowPolicy.minimumWidth)
+            #expect(window.toolbar?.visibleItems?.count == 3)
+        }
     }
 
     // MARK: Minimap
@@ -788,10 +787,10 @@ struct SessionTests {
     @Test
     func windowPolicyUsesTheA2SizesInBothArtworkStates() {
         #expect(TakesWindowPolicy.defaultSize(showsArtwork: true) == CGSize(width: 360, height: 760))
-        #expect(TakesWindowPolicy.defaultSize(showsArtwork: false) == CGSize(width: 360, height: 412))
-        #expect(TakesWindowPolicy.artworkCollapseHeight(coverHeight: 360) == 348)
+        #expect(TakesWindowPolicy.defaultSize(showsArtwork: false) == CGSize(width: 360, height: 426))
+        #expect(TakesWindowPolicy.artworkCollapseHeight(coverHeight: 360) == 334)
         #expect(TakesWindowPolicy.controlBarTopPadding(showsArtwork: true) == 12)
-        #expect(TakesWindowPolicy.controlBarTopPadding(showsArtwork: false) == 24)
+        #expect(TakesWindowPolicy.controlBarTopPadding(showsArtwork: false) == TakesWindowPolicy.toolbarHeight)
     }
 
     @Test
@@ -842,17 +841,17 @@ struct SessionTests {
     @Test
     func artworkRevealKeepsTransportAtTheSameDistanceFromTheWindowBottom() {
         let screen = CGRect(x: 0, y: 0, width: 1200, height: 900)
-        let hidden = CGRect(x: 0, y: 488, width: 420, height: 412)
+        let hidden = CGRect(x: 0, y: 474, width: 420, height: 426)
         var resize = TakesWindowPolicy.ArtworkResize(from: hidden, showsArtwork: true, visibleFrame: screen)
         #expect(resize.followsWindow)
         #expect(resize.coverHeight == 420)
-        for height: CGFloat in [412, 500, 616, 690, 820] {
+        for height: CGFloat in [426, 500, 623, 690, 820] {
             let fraction = resize.fraction(at: height)
             let transportTop = resize.coverHeight * fraction + TakesWindowPolicy.controlBarTopPadding(artworkFraction: fraction)
             #expect(abs(height - transportTop - 388) < 0.001)
         }
         resize.showsArtwork = false
-        #expect(resize.fraction(at: 616) == 0.5)
+        #expect(resize.fraction(at: 623) == 0.5)
         #expect(resize.targetFrame == hidden)
     }
 
@@ -935,7 +934,7 @@ struct SessionTests {
         let hidden = TakesWindowPolicy.frameTogglingArtwork(
             currentFrame: shown, showsArtwork: false, visibleFrame: visibleFrame
         )
-        #expect(hidden == CGRect(x: 50, y: 379, width: 900, height: 321))
+        #expect(hidden == CGRect(x: 50, y: 365, width: 900, height: 335))
     }
 
     @Test
@@ -1169,8 +1168,8 @@ struct SessionTests {
         #expect(TakesWindowPolicy.minimumSize(for: artworkOnly) == CGSize(width: 260, height: 260))
 
         let playerOnly = WorkspaceVisibility(showsArtwork: false, showsPlaylist: false)
-        #expect(TakesWindowPolicy.defaultSize(for: playerOnly).height == 144)
-        #expect(TakesWindowPolicy.minimumSize(for: playerOnly).height == 144)
+        #expect(TakesWindowPolicy.defaultSize(for: playerOnly).height == 158)
+        #expect(TakesWindowPolicy.minimumSize(for: playerOnly).height == 158)
 
         let artworkAndPlaylist = WorkspaceVisibility(showsPlayer: false)
         #expect(TakesWindowPolicy.minimumSize(for: artworkAndPlaylist).height == 437)
@@ -1178,9 +1177,9 @@ struct SessionTests {
         #expect(TakesWindowPolicy.defaultSize(for: .init()) == CGSize(width: 360, height: 760))
         // Compact: the header alone, and over the same content as Showcase.
         let headerOnly = WorkspaceVisibility(showsPlaylist: false, layout: .compact)
-        #expect(TakesWindowPolicy.minimumSize(for: headerOnly) == CGSize(width: 260, height: 96))
-        #expect(TakesWindowPolicy.minimumSize(for: .init(layout: .compact)).height == 273)
-        #expect(TakesWindowPolicy.defaultSize(for: .init(layout: .compact)).height == 364)
+        #expect(TakesWindowPolicy.minimumSize(for: headerOnly) == CGSize(width: 260, height: 102))
+        #expect(TakesWindowPolicy.minimumSize(for: .init(layout: .compact)).height == 279)
+        #expect(TakesWindowPolicy.defaultSize(for: .init(layout: .compact)).height == 370)
     }
 
     @Test
@@ -1189,7 +1188,7 @@ struct SessionTests {
         let showcase = WorkspaceVisibility(), compact = WorkspaceVisibility(layout: .compact)
         let frame = CGRect(x: 100, y: 100, width: 360, height: 760)
         let small = TakesWindowPolicy.frameChangingHeader(currentFrame: frame, from: showcase, to: compact, visibleFrame: screen)
-        #expect(small == CGRect(x: 100, y: 496, width: 360, height: 364))
+        #expect(small == CGRect(x: 100, y: 490, width: 360, height: 370))
         #expect(TakesWindowPolicy.frameChangingHeader(currentFrame: small, from: compact, to: showcase, visibleFrame: screen) == frame)
 
         // Near the bottom of the screen the window moves up as it grows.
@@ -1202,7 +1201,7 @@ struct SessionTests {
             currentFrame: CGRect(x: 100, y: 200, width: 360, height: 492), from: .init(showsPlaylist: false),
             to: .init(showsPlaylist: false, layout: .compact), visibleFrame: screen
         )
-        #expect(headerOnly == CGRect(x: 100, y: 596, width: 360, height: 96))
+        #expect(headerOnly == CGRect(x: 100, y: 590, width: 360, height: 102))
     }
 
     @Test
@@ -2844,11 +2843,6 @@ struct SessionTests {
         #expect(TitlebarDoubleClickAction(preference: "Maximize") == .zoom)
         #expect(TitlebarDoubleClickAction(preference: "Fill") == .zoom)
         #expect(TitlebarDoubleClickAction(preference: nil) == .zoom)
-
-        #expect(TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 0)))
-        #expect(TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 27.9)))
-        #expect(!TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 28)))
-        #expect(!TitlebarDoubleClickAction.isInTitlebarBand(CGPoint(x: 180, y: 400)))
     }
 
     @Test
@@ -3031,6 +3025,21 @@ struct SessionTests {
             #expect(!button.isHidden)
             #expect(button.alphaValue == 1)
         }
+    }
+
+    @Test @MainActor
+    func fullScreenToolbarHidesItsBackground() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 300),
+                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.toolbar = NSToolbar(identifier: "test")
+        window.toolbarStyle = .unifiedCompact
+        let titlebar = try #require(window.standardWindowButton(.closeButton)?.superview)
+        let backgrounds = titlebar.subviews.filter { $0 is NSVisualEffectView }
+        #expect(!backgrounds.isEmpty)
+        FullScreenToolbar.hideBackground(of: window)
+        #expect(backgrounds.filter { !$0.isHidden }.isEmpty)
+        #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
     }
 
     @Test
@@ -3413,8 +3422,8 @@ struct SessionTests {
         // bar.
         #expect(BottomBarMetrics.height == 30)
         #expect(TakesWindowPolicy.minimumContentHeight == 176)
-        #expect(TakesWindowPolicy.minimumHeightWithoutArtwork == 321)
-        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: false) == 321)
+        #expect(TakesWindowPolicy.minimumHeightWithoutArtwork == 335)
+        #expect(TakesWindowPolicy.minimumHeight(showsArtwork: false) == 335)
         #expect(TakesWindowPolicy.minimumHeight(showsArtwork: true) == 569)
 
         for showsArtwork in [true, false] {
@@ -3441,14 +3450,14 @@ struct SessionTests {
         let compact = WorkspaceVisibility(layout: .compact)
         // 360 + 133 + 5 + 4 × 46 + 2 × 30 + 5 + 30.
         #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: shown, width: 360) == 777)
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: hidden, width: 360) == 429)
-        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: compact, width: 360) == 381)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: hidden, width: 360) == 443)
+        #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 4, versionRows: 2, for: compact, width: 360) == 387)
         // Few or no rows never go below the minimum.
         #expect(TakesWindowPolicy.playlistFittingHeight(itemRows: 0, versionRows: 0, for: shown, width: 260) == 569)
         #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 0, for: shown, width: 360) == 669)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 1, for: hidden, width: 360) == 321)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: hidden, width: 360) == 513)
-        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: compact, width: 360) == 465)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 1, for: hidden, width: 360) == 335)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: hidden, width: 360) == 527)
+        #expect(TakesWindowPolicy.compareFittingHeight(laneCount: 3, for: compact, width: 360) == 471)
     }
 
     @Test
@@ -3501,16 +3510,16 @@ struct SessionTests {
         let defaults = try #require(UserDefaults(suiteName: "SessionTests.playlistHeight.\(UUID())"))
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == nil)
         TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 840), for: .init(), defaults: defaults)
-        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 452)
+        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 466)
         TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 500), for: .init(showsArtwork: false), defaults: defaults)
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 500)
-        // The same list in Compact: 97 pt of header instead of 145.
-        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 452), for: .init(layout: .compact), defaults: defaults)
+        // The same list in Compact: 103 pt of header instead of 159.
+        TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 444), for: .init(layout: .compact), defaults: defaults)
         #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 500)
-        #expect(TakesWindowPolicy.playlistHeight(restoring: 500, for: .init(layout: .compact), width: 400) == 452)
+        #expect(TakesWindowPolicy.playlistHeight(restoring: 500, for: .init(layout: .compact), width: 400) == 444)
         // Never stored below the minimum.
         TakesWindowPolicy.storePlaylistHeight(CGSize(width: 400, height: 100), for: .init(showsArtwork: false), defaults: defaults)
-        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 321)
+        #expect(TakesWindowPolicy.storedPlaylistHeight(defaults: defaults) == 335)
         // Compare's height, from an earlier build, is retired.
         #expect(TakesWindowPolicy.retiredLayoutDefaultsKeys.contains("main.a2.height.compare"))
     }

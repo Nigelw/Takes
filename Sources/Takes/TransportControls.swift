@@ -20,20 +20,12 @@ struct WindowBackground: NSViewRepresentable {
 
 /// Empty space that drags the window, like a titlebar. As a background it
 /// sits behind the bar's controls, so buttons and sliders keep their clicks;
-/// as an overlay (the cover) it takes the whole surface. A double-click
-/// performs the system's title bar action only inside the titlebar band.
+/// as an overlay (the cover) it takes the whole surface.
 struct WindowDragArea: View {
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { value in
-                    guard TitlebarDoubleClickAction.isInTitlebarBand(value.location),
-                          let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
-                    TitlebarDoubleClickAction.current.perform(in: window)
-                }
-            )
     }
 }
 
@@ -54,12 +46,6 @@ enum TitlebarDoubleClickAction: Equatable {
 
     static var current: Self {
         Self(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
-    }
-
-    /// The hidden titlebar's band at the top of the window, in window
-    /// coordinates (the content reaches the window's top edge).
-    static func isInTitlebarBand(_ point: CGPoint) -> Bool {
-        point.y >= 0 && point.y < TakesWindowPolicy.hiddenTitlebarSafeAreaInset
     }
 
     @MainActor
@@ -663,8 +649,7 @@ struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: Vi
                     trailing
                         .frame(width: ControlBarMetrics.sideSlotSize.width, height: ControlBarMetrics.sideSlotSize.height)
                 }
-                // 12 pt under the cover; 24 pt under the titlebar overlay so
-                // the side buttons clear the window buttons and the layout button.
+                // 12 pt under the cover; without it, the toolbar's height.
                 .padding(.top, topPadding)
                 readout
                     .padding(.horizontal, ControlBarMetrics.edgeInset)

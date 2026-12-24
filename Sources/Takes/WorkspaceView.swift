@@ -32,11 +32,11 @@ struct WorkspaceView: View {
     /// Process-lifetime artwork cache for the cover; loads only the version
     /// on display.
     @State private var artworkStore = PlaylistArtworkStore()
-    /// Vertical centre of the window buttons, measured from the window's top
-    /// edge, so the layout button lines up with them.
-    @State private var titlebarButtonCenterY: CGFloat = 14
+    @State private var hasToolbarRoomBesideCover = true
     @State private var isFullScreen = false
     @State private var artworkIsHovered = false
+    @State private var fullScreenToolbar = FullScreenToolbar()
+    @State private var fullScreenToolbarIsHovered = false
     @State private var mainWindowIsKey = true
     @State private var textInputIsFocused = false
     /// What the cover shows: `coverVersion` once its artwork has loaded or
@@ -63,12 +63,9 @@ struct WorkspaceView: View {
     /// can't see the pointer until the cover reaches it, and while the
     /// show/hide menu is open.
     private var showsTitlebarControls: Bool {
-        !visibility.showsCover || artworkIsHovered || layoutMenuIsOpen
+        !visibility.showsCover || artworkIsHovered || fullScreenToolbarIsHovered || layoutMenuIsOpen
             || artworkResize?.showsArtwork == true || layoutResize != nil
     }
-    /// In full screen the system hides the window buttons with the titlebar,
-    /// and the revealed titlebar takes the pointer off the cover.
-    private var showsWindowButtons: Bool { isFullScreen || showsTitlebarControls }
     private var showsLayoutControl: Bool { showsTitlebarControls || (!visibility.showsPlayer && !visibility.showsPlaylist) }
     private var heightBelowArtwork: CGFloat { TakesWindowPolicy.heightBelowArtwork(for: visibility) }
     private var windowMinimumSize: CGSize { TakesWindowPolicy.minimumSize(for: visibility) }
@@ -215,13 +212,22 @@ struct WorkspaceView: View {
                 else { applyModeHeight() }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notification in
-                if notification.object as? NSWindow === mainWindow { isFullScreen = true }
+                guard let mainWindow, notification.object as? NSWindow === mainWindow else { return }
+                isFullScreen = true
+                // macOS fades them from here on.
+                WindowButtonOpacity.apply(1, to: mainWindow)
+                FullScreenToolbar.hideBackground(of: mainWindow)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
+                guard let mainWindow, notification.object as? NSWindow === mainWindow else { return }
+                configureFullScreenToolbar(of: mainWindow)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { notification in
-                if notification.object as? NSWindow === mainWindow { isFullScreen = false }
+                if notification.object as? NSWindow === mainWindow { fullScreenToolbar.stopTracking() }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
                 guard notification.object as? NSWindow === mainWindow else { return }
+                isFullScreen = false
                 updateWindowMinimumSize()
                 if !visibility.showsPlaylist { applyModeHeight() }
             }
@@ -263,7 +269,6 @@ struct WorkspaceView: View {
             let cover = coverPlacement(in: proxy.size, coverHeight: coverHeight, artworkFraction: fraction, morph: morph)
             workspaceContent(artworkFraction: fraction, cover: cover)
                 .environment(\.layoutMorph, morph)
-                .environment(\.titlebarButtonCenterY, titlebarButtonCenterY)
                 .environment(\.playerReveal, regionResize?.player.flatMap { player in
                     playerFraction.map { PlayerReveal(height: player.playerHeight, visibleHeight: player.playerHeight * $0) }
                 })
@@ -271,39 +276,28 @@ struct WorkspaceView: View {
             .frame(minWidth: TakesWindowPolicy.minimumWidth,
                    minHeight: (artworkResize != nil ? minimumHeightWithoutArtwork
                        : regionResize?.minimumHeight ?? layoutResize?.minimumHeight ?? windowMinimumSize.height)
-                       - TakesWindowPolicy.hiddenTitlebarSafeAreaInset)
+                       - TakesWindowPolicy.toolbarHeight)
             .ignoresSafeArea(.container, edges: .top)
             .background(WindowBackground().ignoresSafeArea())
             .background {
                 MainWindowConfigurationView { window in configureWindow(window) }
             }
             .background {
-                WindowButtonOpacity(window: mainWindow, opacity: showsWindowButtons ? 1 : 0)
-                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsWindowButtons)
+                WindowButtonOpacity(window: isFullScreen ? nil : mainWindow, opacity: showsTitlebarControls ? 1 : 0)
+                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsTitlebarControls)
             }
-            // Titlebar overlay: the layout button beside the window buttons,
-            // centred on them, in both layouts.
-            // The overlay has its own safe area, so it must ignore the
-            // titlebar inset too, or the button lands below the titlebar.
-            .overlay {
-                ZStack {
-                    if showsLayoutControl {
-                        WorkspaceLayoutControl(
-                            visibility: visibility, isMenuOpen: $layoutMenuIsOpen,
-                            switchLayout: switchLayout, toggle: toggleVisibility
-                        )
-                        .windowActivityAppearance(isActive: mainWindowIsKey)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsLayoutControl)
-                .padding(.leading, isFullScreen ? WorkspaceLayoutControl.fullScreenLeadingInset
-                    : WorkspaceLayoutControl.leadingInset)
-                .padding(.top, WorkspaceLayoutControl.topPadding(centerY: titlebarButtonCenterY))
-                .animation(reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration), value: isFullScreen)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .ignoresSafeArea(.container, edges: .top)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width - CompactHeaderMetrics.height >= CompactHeaderMetrics.minimumToolbarWidthForSideButtons
+            } action: { hasToolbarRoomBesideCover = $0 }
+            .toolbar {
+                WorkspaceToolbar(
+                    coordinator: coordinator, visibility: visibility, showsLayoutControl: showsLayoutControl,
+                    hasRoomForSideButtons: !visibility.showsArtwork || hasToolbarRoomBesideCover,
+                    windowIsActive: mainWindowIsKey, isEnabled: persistence.restorationComplete,
+                    isMenuOpen: $layoutMenuIsOpen, switchLayout: switchLayout, toggle: toggleVisibility
+                )
             }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .environment(\.transportAppearance, settings.transportAppearance)
             .overlay {
                 if !mainWindowIsKey { InactiveWindowInteractionShield(window: mainWindow).ignoresSafeArea() }
@@ -312,6 +306,8 @@ struct WorkspaceView: View {
             .onDrop(of: WorkspaceDrop.registeredTypes, delegate: WorkspaceFileDropDelegate(
                 isTargeted: $isDropTargeted, perform: importProviders
             ))
+            // Drops on the toolbar go to the content behind it.
+            .ignoresSafeArea(.container, edges: .top)
     }
 
     private var presentedContent: some View {
@@ -524,7 +520,7 @@ struct WorkspaceView: View {
                 if !visibility.showsPlayer && artworkIsHovered {
                     HStack(spacing: 7) {
                         if visibility.layout == .compact {
-                            // The 96 pt cover has room for Play alone.
+                            // The small cover has room for Play alone.
                             TransportPlayButton(coordinator: coordinator, size: .mini)
                         } else if isComparison {
                             let buttons = CompareTransportButtons(
@@ -991,21 +987,12 @@ struct WorkspaceView: View {
             visibility: visibility,
             resetsLayoutForLaunch: usesTemporaryDefaultWindowLayout
         )
-        measureTitlebarButtons(in: window)
-        // The titlebar may not be laid out at its final size yet.
-        DispatchQueue.main.async { measureTitlebarButtons(in: window) }
+        if isFullScreen { configureFullScreenToolbar(of: window) }
     }
 
-    /// Centre of the close button measured inside its titlebar container,
-    /// which is pinned to the window's top edge, so the value doesn't depend
-    /// on the window's current height.
-    private func measureTitlebarButtons(in window: NSWindow) {
-        guard let button = window.standardWindowButton(.closeButton), let container = button.superview else { return }
-        let midY = button.frame.midY
-        let centerFromTop = container.isFlipped ? midY : container.bounds.height - midY
-        if (4...44).contains(centerFromTop), abs(centerFromTop - titlebarButtonCenterY) > 0.25 {
-            titlebarButtonCenterY = centerFromTop
-        }
+    private func configureFullScreenToolbar(of window: NSWindow) {
+        FullScreenToolbar.hideBackground(of: window)
+        fullScreenToolbar.trackHover(over: window) { fullScreenToolbarIsHovered = $0 }
     }
 
     /// The version whose cover the window shows: in playlist mode the playing
@@ -1301,31 +1288,17 @@ private struct PlaylistTransportView: View {
 
     var body: some View {
         let version = currentVersion
+        let buttons = PlaylistSideButtons(coordinator: coordinator, showsDebugLabels: showsLabels)
         WorkspaceControlBar(
             controller: controller,
             title: ControlBarReadoutTitle.playlist(version),
             artist: version?.metadata.artist ?? ""
-        ) { size in
-            Button {
-                if coordinator.mode == .playlist { coordinator.toggleShuffle() }
-            } label: { Image(systemName: "shuffle") }
-                .buttonStyle(ControlBarSideButtonStyle(isOn: coordinator.workspace.isShuffleEnabled, size: size))
-                .help("Shuffle")
-                .accessibilityLabel("Shuffle").accessibilityValue(coordinator.workspace.isShuffleEnabled ? "On" : "Off")
-                .componentDebugLabel("Shuffle", enabled: showsLabels)
+        ) {
+            buttons.shuffle()
         } center: { size, showsPrevious in
             BasicTransportButtons(coordinator: coordinator, size: size, showsPrevious: showsPrevious)
-        } trailing: { size in
-            Button {
-                if coordinator.mode == .playlist { coordinator.cyclePlaylistRepeatMode() }
-            } label: {
-                Image(systemName: coordinator.workspace.playlistRepeatMode == .one ? "repeat.1" : "repeat")
-                    .symbolSwapTransition(coordinator.workspace.playlistRepeatMode == .one)
-            }
-            .buttonStyle(ControlBarSideButtonStyle(isOn: coordinator.workspace.playlistRepeatMode != .off, size: size))
-            .help("Repeat")
-            .accessibilityLabel("Repeat").accessibilityValue(coordinator.workspace.playlistRepeatMode.rawValue.capitalized)
-            .componentDebugLabel("Repeat", enabled: showsLabels)
+        } trailing: {
+            buttons.repeatMode()
         } strip: { style in
             switch style {
             case .led:
@@ -1349,6 +1322,38 @@ private struct PlaylistTransportView: View {
     private var currentVersion: PlaylistVersion? {
         guard let item = coordinator.workspace.items.first(where: { $0.id == coordinator.currentItemID }) else { return nil }
         return item.versions.first { $0.id == coordinator.currentVersionID } ?? item.keyVersion
+    }
+}
+
+/// The playlist's Shuffle and Repeat, as `CompareTransportButtons` is
+/// compare's.
+@MainActor
+struct PlaylistSideButtons {
+    let coordinator: PlaylistCoordinator
+    let showsDebugLabels: Bool
+
+    func shuffle(size: TransportButtonSize = .regular) -> some View {
+        let isOn = coordinator.workspace.isShuffleEnabled
+        return Button {
+            if coordinator.mode == .playlist { coordinator.toggleShuffle() }
+        } label: { Image(systemName: "shuffle") }
+            .buttonStyle(ControlBarSideButtonStyle(isOn: isOn, size: size))
+            .help("Shuffle")
+            .accessibilityLabel("Shuffle").accessibilityValue(isOn ? "On" : "Off")
+            .componentDebugLabel("Shuffle", enabled: showsDebugLabels)
+    }
+
+    func repeatMode(size: TransportButtonSize = .regular) -> some View {
+        let mode = coordinator.workspace.playlistRepeatMode
+        return Button {
+            if coordinator.mode == .playlist { coordinator.cyclePlaylistRepeatMode() }
+        } label: {
+            Image(systemName: mode == .one ? "repeat.1" : "repeat").symbolSwapTransition(mode == .one)
+        }
+        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off, size: size))
+        .help("Repeat")
+        .accessibilityLabel("Repeat").accessibilityValue(mode.rawValue.capitalized)
+        .componentDebugLabel("Repeat", enabled: showsDebugLabels)
     }
 }
 
@@ -1411,10 +1416,79 @@ private struct WorkspaceFileDropDelegate: DropDelegate {
     }
 }
 
+/// In full screen macOS moves the toolbar to a window of its own, over the
+/// top of the content.
+@MainActor
+final class FullScreenToolbar {
+    private var hoverSensor: HoverSensor.HoverSensorView?
+    private var windowButtonsObservation: NSKeyValueObservation?
+    private var isPointerOver = false
+    private var showsWindowButtons = false
+    private var hoverEnd: Task<Void, Never>?
+    /// Longer than macOS takes to show the window buttons once the pointer
+    /// has left the toolbar for the menu bar.
+    private static let hoverEndDelay = Duration.milliseconds(400)
+
+    /// That window ignores `titlebarAppearsTransparent` and SwiftUI's hidden
+    /// toolbar background, and would cover the top of the artwork.
+    static func hideBackground(of window: NSWindow) {
+        titlebar(of: window)?.subviews.forEach { if $0 is NSVisualEffectView { $0.isHidden = true } }
+    }
+
+    /// Reports whether the pointer is over the toolbar's window, where the
+    /// cover can't see it, or in the menu bar above. There it is over no
+    /// window of ours, but macOS shows the window buttons.
+    func trackHover(over window: NSWindow, onHover: @escaping @MainActor (Bool) -> Void) {
+        stopTracking()
+        guard let content = Self.titlebar(of: window)?.window?.contentView,
+              let closeButton = window.standardWindowButton(.closeButton) else { return }
+        let update = { [weak self] in
+            guard let self else { return }
+            hoverEnd?.cancel()
+            if isPointerOver || showsWindowButtons {
+                onHover(true)
+            } else {
+                hoverEnd = Task {
+                    try? await Task.sleep(for: Self.hoverEndDelay)
+                    if !Task.isCancelled { onHover(false) }
+                }
+            }
+        }
+        let sensor = HoverSensor.HoverSensorView(trackingActivity: .activeAlways)
+        sensor.onHover = { [weak self] in
+            self?.isPointerOver = $0
+            update()
+        }
+        sensor.frame = content.bounds
+        sensor.autoresizingMask = [.width, .height]
+        content.addSubview(sensor)
+        hoverSensor = sensor
+        windowButtonsObservation = closeButton.observe(\.alphaValue, options: [.initial]) { [weak self] button, _ in
+            MainActor.assumeIsolated {
+                self?.showsWindowButtons = button.alphaValue > 0
+                update()
+            }
+        }
+    }
+
+    func stopTracking() {
+        windowButtonsObservation = nil
+        showsWindowButtons = false
+        // Reports the pointer gone, if it was there.
+        hoverSensor?.removeFromSuperview()
+        hoverSensor = nil
+    }
+
+    private static func titlebar(of window: NSWindow) -> NSView? {
+        window.standardWindowButton(.closeButton)?.superview
+    }
+}
+
 /// Fades the window's close, minimise and zoom buttons. SwiftUI sets the
 /// opacity on every frame of the fade, so they stay in step with the layout
 /// button; an AppKit animation would start about a frame ahead. Hidden at
-/// zero, so faded buttons take no clicks.
+/// zero, so faded buttons take no clicks. In full screen macOS fades them, and
+/// setting them here would leave them under the layout button.
 struct WindowButtonOpacity: View, Animatable {
     let window: NSWindow?
     var opacity: Double

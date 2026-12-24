@@ -572,8 +572,8 @@ struct ArtworkCoverSelection: Equatable {
 }
 
 /// The width-scaled cover at the top of the main window (A2 spec §4).
-/// A faint top shade appears with the window buttons to keep them legible
-/// over bright art. When height limits the square, it is centred over a
+/// A faint top shade, a little taller than the toolbar, appears with the
+/// window buttons to keep them legible over bright art. When height limits the square, it is centred over a
 /// blurred fill of the same image. Non-square art
 /// (`CoverArtworkLayout`) is cropped when nearly square, and otherwise shown
 /// whole, fitted in the square, over that same blurred fill. Pressing on the
@@ -585,7 +585,7 @@ struct ArtworkCoverView: View {
     var transitionStyle: ArtworkTransitionStyle = .off
     var navigation: ArtworkNavigation?
 
-    private static let topShadeHeight: CGFloat = 40
+    private static let topShadeHeight: CGFloat = 54
 
     var body: some View {
         GeometryReader { proxy in
