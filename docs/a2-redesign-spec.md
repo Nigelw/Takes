@@ -11,6 +11,11 @@ appearance is also required (§13). Where this spec and an artboard
 disagree, this spec wins. Values marked **v2.9.0** were
 taken from that tag's source and must match it; everything else is new.
 
+[window-layouts.md](window-layouts.md) supersedes parts of this spec: the
+readouts (§5.2), the artwork toggle (§4), compare's info bar, and the
+control-bar and minimum heights in §13. A2's arrangement is now the Showcase
+layout.
+
 Before starting, read `AGENTS.md`. The invariants there (one
 `PlaybackController`, `NSOutlineView` playlist table, Core Animation for
 continuous motion, track-row / lane-leaf isolation, gapless loop wraps) all
@@ -347,7 +352,7 @@ None open. The version check for a missing file was decided in milestone 3
 - **Side-button placement** (milestone 4 review). Shuffle/Blind and Repeat
   are each centred midway between their window edge and the playlist's
   Previous · Play · Next group (160 pt): 50 pt from the edges in a 360 pt
-  window, further in as it widens. Compare keeps those positions rather than
+  window, and no farther than that from the group in a wider one. Compare keeps those positions rather than
   re-centring against its narrower Play · Switch Track group, so the buttons
   never move between modes. The readout keeps the 10 pt insets, so compare's
   back button no longer sits under Blind.

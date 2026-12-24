@@ -1,5 +1,10 @@
 # A2 compare: info bar instead of the readout
 
+> Partly superseded by [window-layouts.md](window-layouts.md): compare has the
+> playlist's readout again, with a minimap, so the info bar is 28 pt and holds
+> a Playlist button on the left and the version count on the right. The
+> elapsed time and Done (§2.2, §2.3) are gone from it.
+
 A variant of A2's compare mode ([a2-redesign-spec.md](a2-redesign-spec.md),
 §5.2 and §8). The compare control bar loses its readout and back button. A
 32 pt info bar takes their place directly above the ruler: the version count on

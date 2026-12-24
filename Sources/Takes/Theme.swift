@@ -36,6 +36,9 @@ enum Theme {
         dark: (0.561, 0.529, 0.961)   // #8F87F5
     )
 
+    /// The glyph of Previous, Next, Switch Track and the titlebar's keys.
+    static let transportGlyph = Color.primary.opacity(0.75)
+
     /// Lit glyph of an engaged secondary transport button. In dark mode the
     /// glyph is pushed well past `primary` toward white so it reads as the hot
     /// core of an LED inside its indigo glow; in light mode the surrounding
@@ -52,6 +55,13 @@ enum Theme {
     /// light is `primary`, as before.
     static let sideButtonLitGlyph = dynamic(
         light: (0.424, 0.388, 0.914), // #6C63E9
+        dark: (0.957, 0.949, 1.0)     // #F4F2FF
+    )
+
+    /// The same on a titlebar key. Light is deeper than `primary`, to stand
+    /// out on the lit key's lavender.
+    static let titlebarLitGlyph = dynamic(
+        light: (0.353, 0.310, 0.949), // #5A4FF2
         dark: (0.957, 0.949, 1.0)     // #F4F2FF
     )
 

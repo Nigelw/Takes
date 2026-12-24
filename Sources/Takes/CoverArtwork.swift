@@ -572,8 +572,8 @@ struct ArtworkCoverSelection: Equatable {
 }
 
 /// The width-scaled cover at the top of the main window (A2 spec §4).
-/// A faint top shade appears with the window buttons to keep them legible
-/// over bright art. When height limits the square, it is centred over a
+/// A faint top shade, a little taller than the toolbar, appears with the
+/// window buttons to keep them legible over bright art. When height limits the square, it is centred over a
 /// blurred fill of the same image. Non-square art
 /// (`CoverArtworkLayout`) is cropped when nearly square, and otherwise shown
 /// whole, fitted in the square, over that same blurred fill. Pressing on the
@@ -585,18 +585,14 @@ struct ArtworkCoverView: View {
     var transitionStyle: ArtworkTransitionStyle = .off
     var navigation: ArtworkNavigation?
 
-    private static let topShadeHeight: CGFloat = 40
+    private static let topShadeHeight: CGFloat = 54
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 ArtworkTransitionPreview(cover: cover, placeholder: placeholder, style: transitionStyle,
                                          navigation: navigation, size: proxy.size)
-                if showsTitlebarControls, cover.content != nil {
-                    LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.topShadeHeight)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
+                topShade
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -605,6 +601,15 @@ struct ArtworkCoverView: View {
         .accessibilityElement()
         .accessibilityLabel(cover.content == nil ? placeholder.accessibilityLabel : "Artwork")
         .accessibilityAddTraits(.isImage)
+    }
+
+    private var topShade: some View {
+        let isShown = showsTitlebarControls && cover.content != nil
+        return LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: Self.topShadeHeight)
+            .opacity(isShown ? 1 : 0)
+            .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: isShown)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -653,85 +658,13 @@ struct ArtworkCoverSurface: View {
     }
 }
 
-// MARK: - Titlebar toggles
-
-struct WorkspaceVisibilityButton: View {
-    let region: WorkspaceVisibility.Region
-    let visibility: WorkspaceVisibility
-    let toggle: () -> Void
-
-    static let size = CGSize(width: 26, height: 22)
-    private static let glyphSize: CGFloat = 16
-
-    private var isOn: Bool { visibility[region] }
-
-    var body: some View {
-        Button(action: toggle) {
-            Group {
-                switch region {
-                case .artwork: ArtworkToggleGlyph()
-                case .player: Image(systemName: "play.rectangle")
-                case .playlist: Image(systemName: "list.bullet")
-                }
-            }
-            .font(.system(size: Self.glyphSize, weight: .medium))
-            .frame(width: Self.glyphSize, height: Self.glyphSize)
-        }
-        .buttonStyle(WorkspaceVisibilityButtonStyle(isOn: isOn))
-        .disabled(!visibility.canToggle(region))
-        .help(region.visibilityAction(isVisible: isOn))
-        .accessibilityLabel(region.visibilityAction(isVisible: isOn))
-        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
-    }
-}
-
-extension WorkspaceVisibility.Region {
-    func visibilityAction(isVisible: Bool) -> String {
-        let name = switch self {
-        case .artwork: "Artwork"
-        case .player: "Player"
-        case .playlist: "Playlist"
-        }
-        return "\(isVisible ? "Hide" : "Show") \(name)"
-    }
-
-    /// The View menu's shortcut: ⌥⌘A, ⌥⌘P, ⌥⌘L.
-    var visibilityShortcut: KeyboardShortcut {
-        let key: KeyEquivalent = switch self {
-        case .artwork: "a"
-        case .player: "p"
-        case .playlist: "l"
-        }
-        return KeyboardShortcut(key, modifiers: [.command, .option])
-    }
-}
-
-private struct WorkspaceVisibilityButtonStyle: ButtonStyle {
-    let isOn: Bool
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.transportAppearance) private var transportAppearance
-
-    func makeBody(configuration: Configuration) -> some View {
-        // The lit side buttons' glyph and glow (side-button lamps spec §7:
-        // the toggle matches them).
-        let glow = transportAppearance.sideButton(for: colorScheme).glyphGlow
-        return configuration.label
-            .foregroundStyle(isOn ? Theme.sideButtonLitGlyph : Color(nsColor: .secondaryLabelColor))
-            .sideButtonGlyphGlow(isOn ? glow : [])
-            .frame(width: WorkspaceVisibilityButton.size.width, height: WorkspaceVisibilityButton.size.height)
-            .contentShape(Rectangle())
-            .opacity(isEnabled && !configuration.isPressed ? 1 : 0.7)
-    }
-}
-
-/// Shared surface for the titlebar toggles and playback controls over artwork.
+/// The surface behind the playback controls over the artwork.
 struct ArtworkControlsBackground: View {
+    var cornerRadius: CGFloat = 6
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isDark = colorScheme == .dark
         shape
             .fill(.ultraThinMaterial)
@@ -739,46 +672,5 @@ struct ArtworkControlsBackground: View {
             .overlay(shape.strokeBorder(isDark ? Color.white.opacity(0.22) : Color.white.opacity(0.7), lineWidth: 0.5))
             .shadow(color: .black.opacity(isDark ? 0.35 : 0.2), radius: 1.5, y: 1)
             .allowsHitTesting(false)
-    }
-}
-
-/// An album sleeve with a record sliding out of its right edge. No SF Symbol
-/// matches, so it is drawn here on a 24-unit grid and scaled to its frame.
-struct ArtworkToggleGlyph: View {
-    var body: some View {
-        GeometryReader { proxy in
-            let scale = min(proxy.size.width, proxy.size.height) / 24
-            ZStack {
-                ArtworkToggleGlyphOutline()
-                    .stroke(style: StrokeStyle(lineWidth: 2 * scale, lineCap: .round, lineJoin: .round))
-                Circle()
-                    .frame(width: 2.2 * scale, height: 2.2 * scale)
-                    .position(x: 18.2 * scale, y: 12 * scale)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct ArtworkToggleGlyphOutline: Shape {
-    func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 24
-        var path = Path()
-        // Sleeve.
-        path.addRoundedRect(
-            in: CGRect(x: 2, y: 4.5, width: 12.5, height: 15),
-            cornerSize: CGSize(width: 2, height: 2),
-            style: .continuous
-        )
-        // Record: an r = 6.5 arc leaving the sleeve's right edge at
-        // y = 5.81 and returning at y = 18.19, bulging to the right.
-        let radius: CGFloat = 6.5
-        let halfChord: CGFloat = 6.19
-        let center = CGPoint(x: 14.5 + (radius * radius - halfChord * halfChord).squareRoot(), y: 12)
-        let start = Angle(radians: atan2(-halfChord, 14.5 - center.x))
-        let end = Angle(radians: atan2(halfChord, 14.5 - center.x))
-        path.move(to: CGPoint(x: 14.5, y: 12 - halfChord))
-        path.addRelativeArc(center: center, radius: radius, startAngle: start, delta: end - start)
-        return path.applying(CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: rect.minX / scale, y: rect.minY / scale))
     }
 }

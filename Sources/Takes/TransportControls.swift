@@ -20,20 +20,12 @@ struct WindowBackground: NSViewRepresentable {
 
 /// Empty space that drags the window, like a titlebar. As a background it
 /// sits behind the bar's controls, so buttons and sliders keep their clicks;
-/// as an overlay (the cover) it takes the whole surface. A double-click
-/// performs the system's title bar action only inside the titlebar band.
+/// as an overlay (the cover) it takes the whole surface.
 struct WindowDragArea: View {
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { value in
-                    guard TitlebarDoubleClickAction.isInTitlebarBand(value.location),
-                          let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return }
-                    TitlebarDoubleClickAction.current.perform(in: window)
-                }
-            )
     }
 }
 
@@ -54,12 +46,6 @@ enum TitlebarDoubleClickAction: Equatable {
 
     static var current: Self {
         Self(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
-    }
-
-    /// The hidden titlebar's band at the top of the window, in window
-    /// coordinates (the content reaches the window's top edge).
-    static func isInTitlebarBand(_ point: CGPoint) -> Bool {
-        point.y >= 0 && point.y < TakesWindowPolicy.hiddenTitlebarSafeAreaInset
     }
 
     @MainActor
@@ -274,6 +260,13 @@ extension EnvironmentValues {
     }
 }
 
+/// Every transport button's timing: presses, and symbols that change or flip.
+enum TransportButtonMotion {
+    static let press = Animation.easeOut(duration: 0.12)
+    /// How far a glyph sinks with its button.
+    static let pressedGlyphOffset: CGFloat = 0.75
+}
+
 /// Circular transport button styling shared by Play, Previous/Next and
 /// Switch Track (v2.9.0's style, unchanged).
 ///
@@ -290,7 +283,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
     var isOn: Bool = false
     var diameter: CGFloat
     var glyphSize: CGFloat
-    var pressedGlyphOffset: CGFloat = 0.75
+    var pressedGlyphOffset = TransportButtonMotion.pressedGlyphOffset
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
@@ -341,7 +334,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
             // The primary's saturated fill swallows a light dim, so it darkens
             // harder than the near-background secondaries.
             .brightness(pressed ? (kind == .primary ? -0.10 : -0.06) : 0)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(TransportButtonMotion.press, value: pressed)
             .contentShape(shape)
     }
 
@@ -350,7 +343,7 @@ struct CircleTransportButtonStyle: ButtonStyle {
         case .primary:
             return .white
         case .secondary:
-            return isOn ? Theme.primaryLitGlyph : Color.primary.opacity(0.75)
+            return isOn ? Theme.primaryLitGlyph : Theme.transportGlyph
         }
     }
 
@@ -634,22 +627,17 @@ struct SevenSegmentDisplay: View {
 
 // MARK: - A2 control bar
 
-/// The A2 control bar shared by playlist and compare (spec §3, §5): the
-/// transport row, over the readout in playlist mode, on one surface.
-/// Stretches to any window width: the
-/// centre group stays centred, the side buttons sit midway between the
-/// window edges and the playlist's centre group (`ControlBarTransportRow`),
-/// and the readout takes the width inside the 10 pt edge insets. Compare has
-/// no readout (its info bar sits below the divider), so its bar ends 10 pt
-/// under the transport row.
+/// Showcase's control bar, shared by playlist and compare: the transport row
+/// over the readout, on one surface. Stretches to any window width: the
+/// centre group stays centred, the side buttons keep near the playlist's
+/// centre group (`ControlBarMetrics.sideButtonCenterX`),
+/// and the readout takes the width inside the 10 pt edge insets.
 struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: View>: View {
     @Environment(\.controlBarTopPadding) private var topPadding
     @ViewBuilder let leading: Leading
     @ViewBuilder let center: Center
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let readout: Readout
-
-    private var hasReadout: Bool { Readout.self != EmptyView.self }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -661,16 +649,12 @@ struct ControlBarLayout<Leading: View, Center: View, Trailing: View, Readout: Vi
                     trailing
                         .frame(width: ControlBarMetrics.sideSlotSize.width, height: ControlBarMetrics.sideSlotSize.height)
                 }
-                // 12 pt under the cover; 24 pt under the titlebar overlay so
-                // the side buttons clear the window buttons and the toggle.
+                // 12 pt under the cover; without it, the toolbar's height.
                 .padding(.top, topPadding)
-                .padding(.bottom, hasReadout ? 0 : ControlBarMetrics.transportRowBottomPadding)
-                if hasReadout {
-                    readout
-                        .padding(.horizontal, ControlBarMetrics.edgeInset)
-                        .padding(.top, ControlBarMetrics.readoutTopSpacing)
-                        .padding(.bottom, ControlBarMetrics.readoutBottomPadding)
-                }
+                readout
+                    .padding(.horizontal, ControlBarMetrics.edgeInset)
+                    .padding(.top, ControlBarMetrics.readoutTopSpacing)
+                    .padding(.bottom, ControlBarMetrics.readoutBottomPadding)
             }
             // Raised deck: a light wash lifts the bar off the shared window
             // material. Decorative, so it must not take clicks from the drag
@@ -702,10 +686,13 @@ struct PlayerReveal {
 /// The divider belongs to the region below and follows the exposed edge.
 struct WorkspacePlayer<Bar: View>: View {
     @Environment(\.playerReveal) private var reveal
+    @Environment(\.layoutMorph) private var layoutMorph
     let isShown: Bool
     @ViewBuilder let bar: Bar
 
     var body: some View {
+        // A layout change may end with the bar hidden; it stays for the way.
+        let isShown = isShown || layoutMorph != nil
         Group {
             if isShown || reveal != nil { bar }
         }
@@ -724,20 +711,6 @@ extension View {
             .offset(y: (visibleHeight ?? height ?? 0) - (height ?? 0))
             .frame(height: visibleHeight, alignment: .top)
             .clipped()
-    }
-}
-
-extension ControlBarLayout where Readout == EmptyView {
-    /// A control bar with no readout: compare's (A2 compare info-bar
-    /// variant), whose elapsed time is in the info bar below the divider.
-    init(
-        @ViewBuilder leading: () -> Leading,
-        @ViewBuilder center: () -> Center,
-        @ViewBuilder trailing: () -> Trailing
-    ) {
-        self.init(leading: leading, center: center, trailing: trailing) {
-            EmptyView()
-        }
     }
 }
 
@@ -760,7 +733,13 @@ struct ControlBarDivider: View {
 
 enum TransportButtonSize {
     case regular
+    /// Compact's header, where Shuffle, Blind and Repeat are titlebar keys,
+    /// and the controls over the artwork.
     case mini
+
+    /// Shuffle, Blind and Repeat.
+    var sideGlyphSize: CGFloat { self == .regular ? 20 : 14 }
+    var sideSlotSize: CGSize { self == .regular ? ControlBarMetrics.sideSlotSize : TitlebarSideButtonsMetrics.slotSize }
 
     @MainActor
     func style(for kind: CircleTransportButtonStyle.Kind) -> CircleTransportButtonStyle {
@@ -779,6 +758,30 @@ enum TransportButtonSize {
         case (.mini, .secondary):
             CircleTransportButtonStyle(kind: kind, diameter: 26, glyphSize: 10)
         }
+    }
+}
+
+/// Animates a button's symbol when it changes: the old one shrinks away as
+/// the new one grows in, on the button's press timing. The system's symbol
+/// replace effect is slower and limits how far it can be sped up.
+private struct SymbolSwapTransition<Value: Hashable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ZStack {
+            content
+                .id(value)
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
+        }
+        .animation(reduceMotion ? nil : TransportButtonMotion.press, value: value)
+    }
+}
+
+extension View {
+    /// `value` identifies the symbol, so change it only when the symbol does.
+    func symbolSwapTransition(_ value: some Hashable) -> some View {
+        modifier(SymbolSwapTransition(value: value))
     }
 }
 
@@ -808,10 +811,11 @@ struct TransportPlayButton: View {
 struct BasicTransportButtons: View {
     let coordinator: PlaylistCoordinator
     var size: TransportButtonSize = .regular
+    var showsPrevious = true
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        stepButton(isNext: false)
+        if showsPrevious { stepButton(isNext: false) }
         TransportPlayButton(coordinator: coordinator, size: size)
         stepButton(isNext: true)
     }
@@ -833,6 +837,76 @@ struct BasicTransportButtons: View {
     }
 }
 
+/// Switches to the next version, or to the previous one with Shift. The glyph
+/// flips while Shift is held.
+struct SwitchTrackButton: View {
+    /// A custom symbol in the asset catalog: playback runs along one lane,
+    /// drops, and carries on in the lane below.
+    nonisolated static let symbol = "SwitchTrack"
+
+    let coordinator: PlaylistCoordinator
+    let size: TransportButtonSize
+    let showsDebugLabel: Bool
+    @State private var selectsPrevious = false
+    @State private var monitor: Any?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let style = size.style(for: .secondary)
+        let title = selectsPrevious ? "Switch to Previous Track" : "Switch Track"
+        Button {
+            guard coordinator.mode.itemID != nil else { return }
+            if SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: NSApp.currentEvent?.modifierFlags) {
+                coordinator.previous()
+            } else {
+                coordinator.next()
+            }
+        } label: {
+            // Lowered by the same proportion as Switch & Repeat: its only
+            // arrowhead is at the bottom, so centred by its outline it
+            // looks high. The flip mirrors the offset too.
+            Image(Self.symbol)
+                .offset(y: style.glyphSize / 20)
+                .scaleEffect(x: 1, y: selectsPrevious ? -1 : 1)
+                .animation(reduceMotion ? nil : TransportButtonMotion.press, value: selectsPrevious)
+        }
+        .buttonStyle(style)
+        .disabled(!coordinator.controller.session.canSwitchPlayback)
+        .help(title)
+        .accessibilityLabel(title)
+        .componentDebugLabel("Switch Track", enabled: showsDebugLabel)
+        .onAppear(perform: startMonitoring)
+        .onDisappear(perform: stopMonitoring)
+        // Keys pressed or released in another app send no event here.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            selectsPrevious = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            update(NSEvent.modifierFlags)
+        }
+    }
+
+    /// An event monitor, because `onModifierKeysChanged` depends on focus.
+    private func startMonitoring() {
+        guard monitor == nil else { return }
+        if NSApp.isActive { update(NSEvent.modifierFlags) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            update(event.modifierFlags)
+            return event
+        }
+    }
+
+    private func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        selectsPrevious = false
+    }
+
+    private func update(_ flags: NSEvent.ModifierFlags) {
+        selectsPrevious = SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: flags, fallbackFlags: [])
+    }
+}
+
 /// Compare's controls are shared by the player and the artwork overlay.
 @MainActor
 struct CompareTransportButtons {
@@ -843,35 +917,23 @@ struct CompareTransportButtons {
 
     @ViewBuilder func center(size: TransportButtonSize = .regular) -> some View {
         TransportPlayButton(coordinator: coordinator, size: size)
-        switchTrackButton(size: size)
+        SwitchTrackButton(coordinator: coordinator, size: size, showsDebugLabel: showsDebugLabels)
     }
 
-    private func switchTrackButton(size: TransportButtonSize) -> some View {
-        Button {
-            guard coordinator.mode.itemID != nil else { return }
-            if SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: NSApp.currentEvent?.modifierFlags) {
-                coordinator.previous()
-            } else {
-                coordinator.next()
-            }
-        } label: {
-            Image(systemName: "arrow.trianglehead.swap")
-        }
-        .buttonStyle(size.style(for: .secondary))
-        .disabled(!controller.session.canSwitchPlayback)
-        .help("Switch Track")
-        .accessibilityLabel("Switch Track")
-        .componentDebugLabel("Switch Track", enabled: showsDebugLabels)
-    }
-
-    var repeatMode: some View {
+    func repeatMode(size: TransportButtonSize = .regular) -> some View {
         let mode = controller.session.repeatMode
         return Button {
             if coordinator.mode.itemID != nil { coordinator.cycleRepeatMode() }
         } label: {
-            Image(systemName: ControlBarRepeatSymbol.compare(mode))
+            // Centred by its outline, Switch & Repeat looks high beside
+            // Repeat: its only arrowhead is at the bottom. This lowers it
+            // by 1 pt at 20 pt. SwiftUI centres the symbol by its
+            // ink, so an offset inside the SVG has no effect.
+            ControlBarRepeatSymbol.image(for: mode)
+                .offset(y: mode == .switchAndRepeat ? size.sideGlyphSize / 20 : 0)
+                .symbolSwapTransition(mode)
         }
-        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off))
+        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off, size: size))
         .disabled(!controller.session.isPlayable)
         .help(Self.repeatHelp(for: mode))
         .accessibilityLabel("Repeat")
@@ -879,21 +941,18 @@ struct CompareTransportButtons {
         .componentDebugLabel("Repeat", enabled: showsDebugLabels)
     }
 
-    var blindListening: some View {
+    func blindListening(size: TransportButtonSize = .regular) -> some View {
         let isOn = controller.session.isBlindListeningModeEnabled
         return Button {
             if coordinator.mode.itemID != nil { controller.toggleBlindListeningMode() }
         } label: {
-            if isOn {
-                // The custom symbol sits high in its box; nudged down by the
-                // same proportion as at v2.9.0's 15 pt.
-                Image("BlindListening")
-                    .offset(y: 2.5 * ControlBarSideButtonStyle.glyphSize / 15)
-            } else {
-                Image(systemName: "eye")
-            }
+            // The custom symbol sits high in its box; nudged down by the
+            // same proportion as at v2.9.0's 15 pt.
+            (isOn ? Image("BlindListening") : Image(systemName: "eye"))
+                .offset(y: isOn ? 2.5 * size.sideGlyphSize / 15 : 0)
+                .symbolSwapTransition(isOn)
         }
-        .buttonStyle(ControlBarSideButtonStyle(isOn: isOn))
+        .buttonStyle(ControlBarSideButtonStyle(isOn: isOn, size: size))
         .disabled(!controller.session.canToggleBlindListeningMode)
         .help("Blind Listening Mode")
         .accessibilityLabel("Blind Listening Mode")
@@ -915,13 +974,13 @@ struct CompareTransportButtons {
 }
 
 /// Shuffle, Blind and Repeat (spec §5.1; side-button lamps spec §2–3, no
-/// lamp): a plain 20 pt icon, no circle, centred in the 30 × 40 pt side
-/// slot. Off, the glyph is the dimmed off colour; on, it lights
+/// lamp): a plain icon, no circle, centred in its side slot: 20 pt in
+/// 30 × 40 pt. Off, the glyph is the dimmed off colour; on, it lights
 /// (`Theme.sideButtonLitGlyph` with `SideButtonAppearance.glyphGlow`).
+/// In Compact's titlebar it is a key (`TitlebarKeys`), 14 pt in 28 × 22 pt.
 struct ControlBarSideButtonStyle: ButtonStyle {
-    static let glyphSize: CGFloat = 20
-
     var isOn = false
+    var size: TransportButtonSize = .regular
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
@@ -930,15 +989,25 @@ struct ControlBarSideButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let appearance = transportAppearance.sideButton(for: colorScheme)
         let glow = isOn && isEnabled
+        let isTitlebarKey = size == .mini
+        let layers = isTitlebarKey && colorScheme == .light ? TitlebarKeys.lightGlow : appearance.glyphGlow
         return configuration.label
-            .font(.system(size: Self.glyphSize, weight: .medium))
-            .foregroundStyle(glyphStyle(appearance))
-            .sideButtonGlyphGlow(glow ? appearance.glyphGlow : [])
-            .frame(width: ControlBarMetrics.sideSlotSize.width,
-                   height: ControlBarMetrics.sideSlotSize.height)
+            .font(.system(size: size.sideGlyphSize, weight: .medium))
+            .foregroundStyle(isTitlebarKey ? titlebarGlyphStyle : glyphStyle(appearance))
+            .sideButtonGlyphGlow(glow ? layers : [])
+            .offset(y: isTitlebarKey && configuration.isPressed ? TransportButtonMotion.pressedGlyphOffset : 0)
+            .frame(width: size.sideSlotSize.width, height: size.sideSlotSize.height)
             .contentShape(Rectangle())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.35)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            // A titlebar key sinks, and dims only if its face is already down.
+            .opacity(isEnabled ? (configuration.isPressed && (glow || !isTitlebarKey) ? 0.55 : 1) : 0.35)
+            .animation(TransportButtonMotion.press, value: [configuration.isPressed, isTitlebarKey && glow])
+            .titlebarKey(glow ? .lit : configuration.isPressed ? .pressed : .raised)
+    }
+
+    /// Off is as bright as Previous and Next, so only a disabled button
+    /// looks disabled.
+    private var titlebarGlyphStyle: AnyShapeStyle {
+        AnyShapeStyle(isOn && isEnabled ? Theme.titlebarLitGlyph : Theme.transportGlyph)
     }
 
     private func glyphStyle(_ appearance: SideButtonAppearance) -> AnyShapeStyle {
@@ -949,7 +1018,7 @@ struct ControlBarSideButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// The lit side-button glyph's glow layers (also the artwork toggle's).
+    /// The lit side-button glyph's glow layers.
     /// Pass an empty array for none.
     func sideButtonGlyphGlow(_ layers: [GlowLayer]) -> some View {
         // A fixed number of shadow modifiers keeps the view's identity stable
@@ -967,7 +1036,9 @@ extension View {
 /// The side buttons' glyphs that change with the repeat mode (side-button
 /// lamps spec §4): every lit Repeat names its mode.
 enum ControlBarRepeatSymbol {
-    nonisolated static let switchAndRepeat = "point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath.fill"
+    /// A custom symbol in the asset catalog: a path that turns back, then
+    /// plays on. One merged outline, so translucent tints stay even.
+    nonisolated static let switchAndRepeat = "SwitchAndRepeat"
 
     nonisolated static func compare(_ mode: RepeatMode) -> String {
         switch mode {
@@ -975,6 +1046,11 @@ enum ControlBarRepeatSymbol {
         case .one: return "repeat.1"
         case .switchAndRepeat: return switchAndRepeat
         }
+    }
+
+    static func image(for mode: RepeatMode) -> Image {
+        let name = compare(mode)
+        return mode == .switchAndRepeat ? Image(name) : Image(systemName: name)
     }
 }
 
@@ -1010,12 +1086,10 @@ enum ControlBarMetrics {
     /// Shuffle/Blind and Repeat: a 20 pt glyph's hit area.
     static let sideSlotSize = CGSize(width: 30, height: 40)
     static let centerSpacing: CGFloat = 12
-    /// Playlist only: the gap from the transport row to the readout, and
-    /// from the readout to the divider.
+    /// The gap from the transport row to the readout, and from the readout
+    /// to the divider.
     static let readoutTopSpacing: CGFloat = 10
     static let readoutBottomPadding: CGFloat = 10
-    /// Compare only: the gap from the transport row to the divider.
-    static let transportRowBottomPadding: CGFloat = 10
     static let primaryDiameter: CGFloat = 56
     static let primaryGlyphSize: CGFloat = 22
     static let secondaryDiameter: CGFloat = 40
@@ -1027,10 +1101,15 @@ enum ControlBarMetrics {
     /// Each centred side slot has the standard inset on both sides at the minimum.
     static let minimumWidth = playlistCenterGroupWidth + 2 * (sideSlotSize.width + 2 * edgeInset)
 
+    /// From a side button's centre to the playlist's centre group: 50 pt.
+    static let maximumSideButtonDistance = (TakesWindowPolicy.defaultWidth - playlistCenterGroupWidth) / 4
+
     /// A side button's centre, from its window edge: midway between the edge
-    /// and the playlist's centre group (50 pt in a 360 pt window).
+    /// and the playlist's centre group up to the default window width, and
+    /// the same distance from the group in a wider one.
     static func sideButtonCenterX(barWidth: CGFloat) -> CGFloat {
-        max((barWidth - playlistCenterGroupWidth) / 4, sideSlotSize.width / 2)
+        let margin = (barWidth - playlistCenterGroupWidth) / 2
+        return max(margin - min(margin / 2, maximumSideButtonDistance), sideSlotSize.width / 2)
     }
 }
 

@@ -399,11 +399,13 @@ enum TakesWindowPolicy {
     static let defaultWidth: CGFloat = 360
     static let minimumWidth = ControlBarMetrics.minimumWidth
     static let visibilityResizeDuration: TimeInterval = 0.24
+    /// The window buttons, layout button and their shade, over Showcase's cover.
+    static let titlebarControlsFadeDuration: TimeInterval = 0.12
     /// Control-bar top padding under the cover.
     static let controlBarTopPaddingBelowArtwork: CGFloat = 12
-    /// Control-bar top padding when the titlebar overlays the bar, so the
-    /// transport buttons clear the window buttons and the artwork toggle.
-    static let controlBarTopPaddingUnderTitlebar: CGFloat = 24
+    /// Control-bar top padding when the toolbar overlays the bar, which starts
+    /// the transport buttons right below it.
+    static let controlBarTopPaddingUnderTitlebar = toolbarHeight
     /// The cover is square when there is room. At wide, short frames it fits
     /// above the same controls and minimum content area.
     static func artworkHeight(in size: CGSize, reserving heightBelowArtwork: CGFloat = minimumHeightBelowArtwork) -> CGFloat {
@@ -473,14 +475,12 @@ enum TakesWindowPolicy {
         }
     }
     static let defaultHeightWithArtwork: CGFloat = 760
-    /// Room below the cover at the minimum height (A2 milestone 5, §13, and
-    /// the compare info-bar variant): the compare control bar, its title
-    /// bar, the ruler, one whole lane and the bottom bar (91 + 32 + 22 + 96
-    /// + 30 = 271 pt). The playlist's control bar is 51 pt taller, which
-    /// leaves its list two rows and part of a third.
-    static let minimumHeightWithoutArtwork: CGFloat = compareControlBarHeight(showsArtwork: false)
-        + CompareInfoBarMetrics.height + CompareLaneLayout.seatBottom + CompareLaneLayout.laneStep
-        + BottomBarMetrics.height
+    /// The least room below the control bar's divider: compare's info bar, the
+    /// ruler, one whole lane and the bottom bar (28 + 22 + 96 + 30 = 176 pt).
+    static let minimumContentHeight: CGFloat = CompareInfoBarMetrics.height + CompareLaneLayout.seatBottom
+        + CompareLaneLayout.laneStep + BottomBarMetrics.height
+    /// Showcase's minimum height without the cover, and below the cover.
+    static let minimumHeightWithoutArtwork: CGFloat = controlBarHeight(showsArtwork: false) + minimumContentHeight
     static let minimumHeightBelowArtwork = minimumHeightWithoutArtwork
         - (controlBarTopPaddingUnderTitlebar - controlBarTopPaddingBelowArtwork)
 
@@ -508,88 +508,92 @@ enum TakesWindowPolicy {
         CGSize(width: minimumWidth, height: minimumHeight(showsArtwork: showsArtwork))
     }
 
-    // The hidden titlebar still reports a top safe-area inset, and
-    // NSHostingView adds that inset to the root view's declared minimum height
-    // when it enforces the window's minimum size — even though the root view
-    // ignores the inset and lays out under the titlebar. Declare the SwiftUI
-    // minimum short by the inset so the enforced window minimum lands exactly
-    // on the window policy's minimum.
-    static let hiddenTitlebarSafeAreaInset: CGFloat = 28
+    /// The toolbar's strip, which the content also draws under. It reports a
+    /// top safe-area inset, and NSHostingView adds that inset to the root
+    /// view's declared minimum height when it enforces the window's minimum
+    /// size, even though the root view ignores the inset. Declare the SwiftUI
+    /// minimum short by the inset so the enforced window minimum lands exactly
+    /// on the window policy's minimum.
+    static let toolbarHeight: CGFloat = 38
 
-    @MainActor
-    static func heightBelowArtwork(for visibility: WorkspaceVisibility, isComparison: Bool) -> CGFloat {
-        if visibility.showsPlaylist {
-            return minimumHeight(showsArtwork: visibility.showsArtwork, width: 0)
-                - (visibility.showsPlayer ? 0 : playerHeightWithoutDivider(showsArtwork: visibility.showsArtwork, isComparison: true))
+    // MARK: Control bar heights
+
+    /// Showcase's control bar with its divider, the same in playlist and
+    /// compare: 133 pt under the cover and 159 under the toolbar.
+    static func controlBarHeight(showsArtwork: Bool) -> CGFloat {
+        controlBarTopPadding(showsArtwork: showsArtwork) + ControlBarMetrics.primaryDiameter
+            + ControlBarMetrics.readoutTopSpacing + ControlBarReadoutMetrics.height + ControlBarMetrics.readoutBottomPadding
+            + ControlBarDivider.height
+    }
+
+    /// Whatever sits between the cover and the content, with its divider:
+    /// only the divider when Showcase hides the control bar.
+    static func controlBarHeight(for visibility: WorkspaceVisibility) -> CGFloat {
+        guard visibility.showsControlBar else { return ControlBarDivider.height }
+        return switch visibility.layout {
+        case .compact: CompactHeaderMetrics.height + ControlBarDivider.height
+        case .showcase: controlBarHeight(showsArtwork: visibility.showsArtwork)
         }
-        guard visibility.showsPlayer else { return 0 }
-        return playerHeightWithoutDivider(showsArtwork: visibility.showsArtwork, isComparison: isComparison)
     }
 
-    /// The divider belongs to the lower content when the player is hidden.
-    @MainActor
-    static func playerHeightWithoutDivider(showsArtwork: Bool, isComparison: Bool) -> CGFloat {
-        let barHeight = isComparison ? compareControlBarHeight(showsArtwork: showsArtwork)
-            : playlistControlBarHeight(showsArtwork: showsArtwork)
-        return barHeight - ControlBarDivider.height
+    /// The divider belongs to the content below, so it goes with the playlist.
+    static func headerHeight(for visibility: WorkspaceVisibility) -> CGFloat {
+        controlBarHeight(for: visibility) - (visibility.showsPlaylist ? 0 : ControlBarDivider.height)
     }
 
-    @MainActor
-    static func minimumSize(for visibility: WorkspaceVisibility, isComparison: Bool) -> CGSize {
-        let cover = visibility.showsArtwork ? minimumWidth : 0
-        return CGSize(width: minimumWidth, height: cover + heightBelowArtwork(for: visibility, isComparison: isComparison))
+    static func heightBelowArtwork(for visibility: WorkspaceVisibility) -> CGFloat {
+        headerHeight(for: visibility) + (visibility.showsPlaylist ? minimumContentHeight : 0)
     }
 
-    @MainActor
+    static func playerHeightWithoutDivider(for visibility: WorkspaceVisibility) -> CGFloat {
+        controlBarHeight(for: visibility.with(player: true)) - ControlBarDivider.height
+    }
+
+    static func minimumSize(for visibility: WorkspaceVisibility) -> CGSize {
+        CGSize(width: minimumWidth, height: (visibility.showsCover ? minimumWidth : 0) + heightBelowArtwork(for: visibility))
+    }
+
     static func defaultSize(for visibility: WorkspaceVisibility) -> CGSize {
-        let height = visibility.showsPlaylist
-            ? defaultHeight(showsArtwork: visibility.showsArtwork)
-                - (visibility.showsPlayer ? 0 : playerHeightWithoutDivider(showsArtwork: visibility.showsArtwork, isComparison: false))
-            : (visibility.showsArtwork ? defaultWidth : 0) + heightBelowArtwork(for: visibility, isComparison: false)
-        return CGSize(width: defaultWidth, height: height)
+        let content = visibility.showsPlaylist
+            ? defaultHeight(showsArtwork: false) - controlBarHeight(showsArtwork: false) : 0
+        return CGSize(width: defaultWidth,
+                      height: (visibility.showsCover ? defaultWidth : 0) + headerHeight(for: visibility) + content)
     }
 
-    // MARK: Comparison
-
-    /// The compare control bar's height with the artwork shown (12 + 56 +
-    /// 10 + 1 divider; no readout): the import highlight's starting inset
-    /// until the bar's measured height arrives. The info bar, ruler and
-    /// lanes below it are sized by `CompareInfoBarMetrics` and `CompareLaneLayout`.
-    static let controlBarReservedHeight = controlBarTopPaddingBelowArtwork
-        + ControlBarMetrics.primaryDiameter + ControlBarMetrics.transportRowBottomPadding + ControlBarDivider.height
-
-    /// The compare control bar's height: 79 pt under the cover, 91 under
-    /// the titlebar, whose overlay adds 12 pt of top padding.
-    static func compareControlBarHeight(showsArtwork: Bool) -> CGFloat {
-        controlBarReservedHeight - controlBarTopPaddingBelowArtwork + controlBarTopPadding(showsArtwork: showsArtwork)
+    /// The window frame for another layout, keeping the space below the
+    /// divider. The top edge stays put unless the window would run
+    /// off the bottom of the screen.
+    static func frameChangingHeader(
+        currentFrame: CGRect, from: WorkspaceVisibility, to: WorkspaceVisibility, visibleFrame: CGRect
+    ) -> CGRect {
+        let cover = from.showsCover ? artworkHeight(in: currentFrame.size, reserving: heightBelowArtwork(for: from)) : 0
+        let content = currentFrame.height - cover - headerHeight(for: from)
+        let height = max((to.showsCover ? currentFrame.width : 0) + headerHeight(for: to) + content,
+                         minimumSize(for: to).height)
+        return clampedFrame(
+            CGRect(x: currentFrame.minX, y: currentFrame.maxY - height, width: currentFrame.width, height: height),
+            visibleFrame: visibleFrame
+        )
     }
 
     // MARK: Fitting content
 
-    /// The playlist control bar's height: compare's plus the readout row
-    /// (51 pt): 130 pt under the cover, 142 under the titlebar.
-    @MainActor
-    static func playlistControlBarHeight(showsArtwork: Bool) -> CGFloat {
-        compareControlBarHeight(showsArtwork: showsArtwork) - ControlBarMetrics.transportRowBottomPadding
-            + ControlBarMetrics.readoutTopSpacing + PlaylistControlBarReadout.height + ControlBarMetrics.readoutBottomPadding
-    }
-
     /// The window height that fits the playlist rows and their end padding,
     /// never below the minimum.
     @MainActor
-    static func playlistFittingHeight(itemRows: Int, versionRows: Int, showsArtwork: Bool, width: CGFloat) -> CGFloat {
+    static func playlistFittingHeight(itemRows: Int, versionRows: Int, for visibility: WorkspaceVisibility, width: CGFloat) -> CGFloat {
         let list = PlaylistRowMetrics.itemHeight * CGFloat(itemRows)
             + PlaylistRowMetrics.versionHeight * CGFloat(versionRows)
             + (itemRows > 0 ? 2 * PlaylistRowMetrics.verticalPadding : 0)
-        let height = (showsArtwork ? width : 0) + playlistControlBarHeight(showsArtwork: showsArtwork)
-            + list + BottomBarMetrics.height
-        return max(height, minimumHeight(showsArtwork: showsArtwork, width: width))
+        return (visibility.showsCover ? width : 0) + controlBarHeight(for: visibility)
+            + max(list + BottomBarMetrics.height, minimumContentHeight)
     }
 
     /// The window height that shows every compare lane without scrolling:
     /// the minimum holds one lane, and each further lane adds a lane step.
-    static func compareFittingHeight(laneCount: Int, showsArtwork: Bool, width: CGFloat) -> CGFloat {
-        minimumHeight(showsArtwork: showsArtwork, width: width) + CGFloat(max(laneCount, 1) - 1) * CompareLaneLayout.laneStep
+    static func compareFittingHeight(laneCount: Int, for visibility: WorkspaceVisibility, width: CGFloat) -> CGFloat {
+        (visibility.showsCover ? width : 0) + controlBarHeight(for: visibility)
+            + minimumContentHeight + CGFloat(max(laneCount, 1) - 1) * CompareLaneLayout.laneStep
     }
 
     /// v2.9.0's resize on adding and removing tracks, for either mode.
@@ -617,8 +621,9 @@ enum TakesWindowPolicy {
 
     /// The playlist remembers its window height; compare doesn't, and sizes
     /// to its lanes instead (`compareFittingHeight`). The height is stored
-    /// without the cover and normalized to include the player, so one stored
-    /// height works with either visibility setting and at a different width.
+    /// as Showcase's without the cover (`minimumHeightWithoutArtwork`'s
+    /// arrangement), so one stored height works in either layout, with any
+    /// part hidden, and at a different width.
     static let playlistHeightDefaultsKey = "main.a2.height.playlist"
     /// Written by an earlier build, when compare remembered its height too.
     static let retiredCompareHeightDefaultsKey = "main.a2.height.compare"
@@ -628,36 +633,23 @@ enum TakesWindowPolicy {
         return CGFloat(value)
     }
 
-    static func storePlaylistHeight(_ size: CGSize, showsArtwork: Bool,
-                                    heightBelowArtwork: CGFloat = minimumHeightBelowArtwork,
-                                    playerHeightReduction: CGFloat = 0, defaults: UserDefaults = .standard) {
-        let coverHeight = showsArtwork ? artworkHeight(in: size, reserving: heightBelowArtwork) : 0
-        let height = size.height - artworkCollapseHeight(coverHeight: coverHeight) + playerHeightReduction
+    static func storePlaylistHeight(_ size: CGSize, for visibility: WorkspaceVisibility, defaults: UserDefaults = .standard) {
+        let cover = visibility.showsCover ? artworkHeight(in: size, reserving: heightBelowArtwork(for: visibility)) : 0
+        let height = size.height - cover - controlBarHeight(for: visibility) + controlBarHeight(showsArtwork: false)
         defaults.set(Double(max(height, minimumHeightWithoutArtwork)), forKey: playlistHeightDefaultsKey)
     }
 
-    /// The frame for the stored playlist height: the cover added back when
-    /// shown. `nil` when the height is unchanged.
-    static func frameRestoringPlaylistHeight(_ storedHeight: CGFloat, showsArtwork: Bool,
-                                             currentFrame: CGRect, visibleFrame: CGRect) -> CGRect? {
-        let height = playlistHeight(restoring: storedHeight, coverWidth: showsArtwork ? currentFrame.width : 0)
-        return frameSettingHeight(height, showsArtwork: showsArtwork, currentFrame: currentFrame, visibleFrame: visibleFrame)
-    }
-
-    static func playlistHeight(restoring storedHeight: CGFloat, coverWidth: CGFloat) -> CGFloat {
-        max(storedHeight, minimumHeightWithoutArtwork) + artworkCollapseHeight(coverHeight: coverWidth)
+    /// The window height for a stored playlist height, with the cover and the
+    /// control bar added back as they are shown.
+    static func playlistHeight(restoring storedHeight: CGFloat, for visibility: WorkspaceVisibility, width: CGFloat) -> CGFloat {
+        max(storedHeight, minimumHeightWithoutArtwork) - controlBarHeight(showsArtwork: false)
+            + controlBarHeight(for: visibility) + (visibility.showsCover ? width : 0)
     }
 
     /// A frame of the given window height: never below the minimum, top edge
     /// fixed, and no lower than the bottom of the screen. Entering compare
     /// uses it with `compareFittingHeight`, growing or shrinking to the
     /// lanes. `nil` when the height is unchanged.
-    static func frameSettingHeight(_ windowHeight: CGFloat, showsArtwork: Bool,
-                                   currentFrame: CGRect, visibleFrame: CGRect) -> CGRect? {
-        frameSettingHeight(windowHeight, minimum: minimumHeight(showsArtwork: showsArtwork),
-                           currentFrame: currentFrame, visibleFrame: visibleFrame)
-    }
-
     static func frameSettingHeight(_ windowHeight: CGFloat, minimum: CGFloat,
                                    currentFrame: CGRect, visibleFrame: CGRect) -> CGRect? {
         let height = max(min(max(windowHeight, minimum), currentFrame.maxY - visibleFrame.minY), minimum)
@@ -745,14 +737,14 @@ enum TakesWindowPolicy {
         defaults: UserDefaults = .standard,
         resetsLayoutForLaunch: Bool = false
     ) {
-        let minimum = minimumSize(for: visibility, isComparison: false)
+        let minimum = minimumSize(for: visibility)
         let size = defaultSize(for: visibility)
         let visibleFrame = visibleFrame(for: window)
         window.minSize = minimum
 
         // Content draws up behind a transparent titlebar so the cover (or,
         // with the artwork hidden, the control bar) reaches the window's top
-        // edge, with only the window buttons and visibility toggles over it.
+        // edge, with only the window buttons and layout button over it.
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -862,6 +854,9 @@ struct TakesApp: App {
         // SwiftUI sizes the hosting view full-height from creation, letting
         // the window background genuinely draw under the titlebar.
         .windowStyle(.hiddenTitleBar)
+        // The window buttons and the toolbar's items are centred on one line.
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowToolbarLabelStyle(fixed: .iconOnly)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -1396,12 +1391,16 @@ private struct ViewCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
+            let state = mainWindowCommandState
+            Button((state?.visibility.layout ?? .showcase).switchTitle) { state?.switchLayout() }
+                .disabled(state == nil)
+            Divider()
             ForEach(WorkspaceVisibility.Region.allCases, id: \.self) { region in
-                Button(region.visibilityAction(isVisible: mainWindowCommandState?.visibility[region] ?? true)) {
-                    mainWindowCommandState?.toggleVisibility(region)
+                Button(region.visibilityAction(isVisible: state?.visibility[region] ?? true)) {
+                    state?.toggleVisibility(region)
                 }
                 .keyboardShortcut(region.visibilityShortcut)
-                .disabled(mainWindowCommandState?.visibility.canToggle(region) != true)
+                .disabled(state?.visibility.canToggle(region) != true)
             }
             Divider()
             Button("Zoom In") {

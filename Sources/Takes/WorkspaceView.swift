@@ -17,10 +17,13 @@ struct WorkspaceView: View {
     @State private var mainWindow: NSWindow?
     @State private var didConfigure = false
     @State private var artworkResize: TakesWindowPolicy.ArtworkResize?
-    /// Player and Playlist toggles change the room reserved below the cover
+    /// Controls and Playlist toggles change the room reserved below the cover
     /// before the window reaches its new height; the cover holds its final
     /// height for the duration of that resize instead of following it.
     @State private var regionResize: RegionResize?
+    /// A layout switch, or Showcase's readout coming or going.
+    @State private var layoutResize: LayoutResize?
+    @State private var layoutMenuIsOpen = false
     @State private var didStart = false
     @State private var keyMonitor: KeyMonitor?
     @State private var externalOpenTask: Task<Void, Never>?
@@ -29,10 +32,11 @@ struct WorkspaceView: View {
     /// Process-lifetime artwork cache for the cover; loads only the version
     /// on display.
     @State private var artworkStore = PlaylistArtworkStore()
-    /// Vertical centre of the window buttons, measured from the window's top
-    /// edge, so the visibility toggles line up with them.
-    @State private var titlebarButtonCenterY: CGFloat = 14
+    @State private var hasToolbarRoomBesideCover = true
+    @State private var isFullScreen = false
     @State private var artworkIsHovered = false
+    @State private var fullScreenToolbar = FullScreenToolbar()
+    @State private var fullScreenToolbarIsHovered = false
     @State private var mainWindowIsKey = true
     @State private var textInputIsFocused = false
     /// What the cover shows: `coverVersion` once its artwork has loaded or
@@ -53,23 +57,20 @@ struct WorkspaceView: View {
     private var controller: PlaybackController { coordinator.controller }
     private var isComparison: Bool { coordinator.mode.itemID != nil }
     private var visibility: WorkspaceVisibility { settings.windowVisibility }
-    /// The window buttons and toggles show without the cover, and over it
-    /// while hovered. They stay up while the cover slides in, since the
-    /// cover's hover sensor can't see the pointer until the cover reaches it.
+    /// The window buttons and the layout button always show in Compact and
+    /// without the cover, and over Showcase's cover while it is hovered. They
+    /// stay up while the cover grows or slides in, since its hover sensor
+    /// can't see the pointer until the cover reaches it, and while the
+    /// show/hide menu is open.
     private var showsTitlebarControls: Bool {
-        !visibility.showsArtwork || artworkIsHovered || artworkResize?.showsArtwork == true
+        !visibility.showsCover || artworkIsHovered || fullScreenToolbarIsHovered || layoutMenuIsOpen
+            || artworkResize?.showsArtwork == true || layoutResize != nil
     }
-    private var showsVisibilityToggles: Bool { showsTitlebarControls || (!visibility.showsPlayer && !visibility.showsPlaylist) }
-    private var heightBelowArtwork: CGFloat {
-        TakesWindowPolicy.heightBelowArtwork(for: visibility, isComparison: isComparison)
-    }
-    private var windowMinimumSize: CGSize {
-        TakesWindowPolicy.minimumSize(for: visibility, isComparison: isComparison)
-    }
+    private var showsLayoutControl: Bool { showsTitlebarControls || (!visibility.showsPlayer && !visibility.showsPlaylist) }
+    private var heightBelowArtwork: CGFloat { TakesWindowPolicy.heightBelowArtwork(for: visibility) }
+    private var windowMinimumSize: CGSize { TakesWindowPolicy.minimumSize(for: visibility) }
     private var minimumHeightWithoutArtwork: CGFloat {
-        TakesWindowPolicy.heightBelowArtwork(
-            for: WorkspaceVisibility(showsArtwork: false, showsPlaylist: visibility.showsPlaylist), isComparison: isComparison
-        )
+        TakesWindowPolicy.heightBelowArtwork(for: visibility.with(artwork: false))
     }
     private var commandContext: PlaylistCommandContext {
         .init(coordinator: coordinator, presentation: presentation, undoManager: undoManager)
@@ -195,6 +196,7 @@ struct WorkspaceView: View {
                 storePlaylistHeight()
             }
             .task(id: regionResize?.id) { await animateRegionResize() }
+            .task(id: layoutResize?.id) { await animateLayoutResize() }
             .onChange(of: contentFitKey) { old, new in scheduleContentFit(from: old, to: new) }
             .onChange(of: coordinator.workspace.items.map { [$0.id] + $0.versions.map(\.id) }) { _, _ in
                 presentation.prune(in: coordinator.workspace)
@@ -209,13 +211,25 @@ struct WorkspaceView: View {
                 if visibility.showsPlaylist { storePlaylistHeight() }
                 else { applyModeHeight() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notification in
+                guard let mainWindow, notification.object as? NSWindow === mainWindow else { return }
+                isFullScreen = true
+                // macOS fades them from here on.
+                WindowButtonOpacity.apply(1, to: mainWindow)
+                FullScreenToolbar.hideBackground(of: mainWindow)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { notification in
+                guard let mainWindow, notification.object as? NSWindow === mainWindow else { return }
+                configureFullScreenToolbar(of: mainWindow)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { notification in
+                if notification.object as? NSWindow === mainWindow { fullScreenToolbar.stopTracking() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { notification in
                 guard notification.object as? NSWindow === mainWindow else { return }
+                isFullScreen = false
                 updateWindowMinimumSize()
                 if !visibility.showsPlaylist { applyModeHeight() }
-            }
-            .onChange(of: showsTitlebarControls) { _, showsControls in
-                if let mainWindow { updateWindowButtons(in: mainWindow, visible: showsControls) }
             }
             .onChange(of: settings.appearanceTheme, initial: true) { _, theme in NSApp.appearance = theme.nsAppearance }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
@@ -251,39 +265,39 @@ struct WorkspaceView: View {
             let playerFraction = regionResize?.playerFraction(at: proxy.size.height)
             let coverHeight = artworkResize?.coverHeight ?? regionResize?.coverHeight(at: playerFraction)
                 ?? coverHeight(in: proxy.size)
-            workspaceContent(artworkFraction: fraction, coverHeight: coverHeight)
+            let morph = layoutResize?.morph(at: proxy.size.height)
+            let cover = coverPlacement(in: proxy.size, coverHeight: coverHeight, artworkFraction: fraction, morph: morph)
+            workspaceContent(artworkFraction: fraction, cover: cover)
+                .environment(\.layoutMorph, morph)
                 .environment(\.playerReveal, regionResize?.player.flatMap { player in
                     playerFraction.map { PlayerReveal(height: player.playerHeight, visibleHeight: player.playerHeight * $0) }
                 })
         }
             .frame(minWidth: TakesWindowPolicy.minimumWidth,
                    minHeight: (artworkResize != nil ? minimumHeightWithoutArtwork
-                       : regionResize?.minimumHeight ?? windowMinimumSize.height)
-                       - TakesWindowPolicy.hiddenTitlebarSafeAreaInset)
+                       : regionResize?.minimumHeight ?? layoutResize?.minimumHeight ?? windowMinimumSize.height)
+                       - TakesWindowPolicy.toolbarHeight)
             .ignoresSafeArea(.container, edges: .top)
             .background(WindowBackground().ignoresSafeArea())
             .background {
                 MainWindowConfigurationView { window in configureWindow(window) }
             }
-            // Titlebar overlay: over the cover, or over the top of the
-            // player when the cover is hidden. 10 pt from the trailing edge,
-            // centred on the window buttons.
-            // The overlay has its own safe area, so it must ignore the
-            // titlebar inset too, or the toggles land below the titlebar.
-            .overlay {
-                if showsVisibilityToggles {
-                    HStack(spacing: 0) {
-                        ForEach(WorkspaceVisibility.Region.allCases, id: \.self) { region in
-                            WorkspaceVisibilityButton(region: region, visibility: visibility) { toggleVisibility(region) }
-                        }
-                    }
-                    .background(ArtworkControlsBackground())
-                    .padding(.trailing, 10)
-                    .padding(.top, max(titlebarButtonCenterY - WorkspaceVisibilityButton.size.height / 2, 0))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .ignoresSafeArea(.container, edges: .top)
-                }
+            .background {
+                WindowButtonOpacity(window: isFullScreen ? nil : mainWindow, opacity: showsTitlebarControls ? 1 : 0)
+                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsTitlebarControls)
             }
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width - CompactHeaderMetrics.height >= CompactHeaderMetrics.minimumToolbarWidthForSideButtons
+            } action: { hasToolbarRoomBesideCover = $0 }
+            .toolbar {
+                WorkspaceToolbar(
+                    coordinator: coordinator, visibility: visibility, showsLayoutControl: showsLayoutControl,
+                    hasRoomForSideButtons: !visibility.showsArtwork || hasToolbarRoomBesideCover,
+                    windowIsActive: mainWindowIsKey, isEnabled: persistence.restorationComplete,
+                    isMenuOpen: $layoutMenuIsOpen, switchLayout: switchLayout, toggle: toggleVisibility
+                )
+            }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .environment(\.transportAppearance, settings.transportAppearance)
             .overlay {
                 if !mainWindowIsKey { InactiveWindowInteractionShield(window: mainWindow).ignoresSafeArea() }
@@ -292,6 +306,8 @@ struct WorkspaceView: View {
             .onDrop(of: WorkspaceDrop.registeredTypes, delegate: WorkspaceFileDropDelegate(
                 isTargeted: $isDropTargeted, perform: importProviders
             ))
+            // Drops on the toolbar go to the content behind it.
+            .ignoresSafeArea(.container, edges: .top)
     }
 
     private var presentedContent: some View {
@@ -388,7 +404,8 @@ struct WorkspaceView: View {
             .focusedSceneValue(\.mainWindowCommandState, MainWindowCommandState(
                 resetWindowSizing: { resetWindowSize() },
                 visibility: visibility,
-                toggleVisibility: { toggleVisibility($0) }
+                toggleVisibility: { toggleVisibility($0) },
+                switchLayout: { switchLayout() }
             ))
     }
 
@@ -403,29 +420,32 @@ struct WorkspaceView: View {
             && presentation.musicPlaylistRequest == nil
     }
 
-    private func workspaceContent(artworkFraction: CGFloat, coverHeight: CGFloat) -> some View {
-        let visibleCoverHeight = coverHeight * artworkFraction
+    /// Where the cover goes. During a layout change it moves and scales from
+    /// one layout's place to the other's.
+    private func coverPlacement(
+        in size: CGSize, coverHeight: CGFloat, artworkFraction: CGFloat, morph: LayoutMorph?
+    ) -> CoverPlacement {
+        guard let morph, let layoutResize else {
+            return CoverPlacement(visibility, windowWidth: size.width, showcaseHeight: coverHeight, showcaseFraction: artworkFraction)
+        }
+        func end(_ visibility: WorkspaceVisibility, _ windowSize: CGSize) -> CoverPlacement {
+            let height = visibility.showsCover ? self.coverHeight(in: windowSize, for: visibility) : size.width
+            return CoverPlacement(visibility, windowWidth: size.width, showcaseHeight: height,
+                                  showcaseFraction: visibility.showsCover ? 1 : 0)
+        }
+        return CoverPlacement(from: end(morph.from, layoutResize.fromFrame.size),
+                              to: end(morph.to, layoutResize.toFrame.size), morph: morph)
+    }
+
+    private func workspaceContent(artworkFraction: CGFloat, cover: CoverPlacement) -> some View {
         let animateClampedCover = artworkResize?.followsWindow == false && !reduceMotion
         return VStack(spacing: 0) {
-            // Keep the same cover above the top edge when closed. Its bottom
-            // edge travels with the transport on both opening and closing.
-            artworkCover
-                .workspaceReveal(height: coverHeight, visibleHeight: visibleCoverHeight)
-                .componentDebugLabel("Cover", enabled: settings.showsComponentDebugLabels && visibility.showsArtwork)
-                .overlay {
-                    if visibility.showsArtwork {
-                        HoverSensor(trackingActivity: .activeAlways) { artworkIsHovered = $0 }
-                    }
-                }
-                .allowsHitTesting(visibility.showsArtwork)
-                .contentShape(Rectangle())
-                .accessibilityHidden(!visibility.showsArtwork)
-                .accessibilityActions {
-                    if visibility.showsArtwork && visibility.canToggle(.artwork) {
-                        Button("Hide Artwork") { toggleVisibility(.artwork) }
-                    }
-                }
-            if visibility.showsPlaylist { persistenceBanner }
+            // Showcase's cover takes this space; the cover itself is the
+            // overlay below, one view in both layouts.
+            Color.clear
+                .frame(height: cover.reservedHeight)
+                .allowsHitTesting(false)
+            if !bannerSitsAtTheBottom { persistenceBanner }
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
                     playlistSurface
@@ -463,8 +483,31 @@ struct WorkspaceView: View {
             .disabled(!persistence.restorationComplete)
             .geometryGroup()
         }
+        // In Showcase the closed cover waits above the top edge, and its
+        // bottom edge travels with the transport as it opens and closes.
+        .overlay(alignment: .topLeading) {
+            artworkCover
+                .frame(width: cover.rect.width, height: cover.rect.height)
+                .componentDebugLabel("Cover", enabled: settings.showsComponentDebugLabels && visibility.showsArtwork)
+                .overlay {
+                    if visibility.showsArtwork {
+                        HoverSensor(trackingActivity: .activeAlways) { artworkIsHovered = $0 }
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .allowsHitTesting(visibility.showsArtwork)
+                .accessibilityHidden(!visibility.showsArtwork)
+                .accessibilityActions {
+                    if visibility.showsArtwork && visibility.canToggle(.artwork) {
+                        Button("Hide Artwork") { toggleVisibility(.artwork) }
+                    }
+                }
+                .geometryGroup()
+                .offset(x: cover.rect.minX, y: cover.rect.minY)
+        }
         .overlay { if !visibility.showsPlaylist { loadingOverlay } }
-        .overlay(alignment: .bottom) { if !visibility.showsPlaylist { persistenceBanner } }
+        .overlay(alignment: .bottom) { if bannerSitsAtTheBottom { persistenceBanner } }
         .environment(\.controlBarTopPadding, TakesWindowPolicy.controlBarTopPadding(artworkFraction: artworkFraction))
         .animation(animateClampedCover ? .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration) : nil,
                    value: visibility.showsArtwork)
@@ -476,7 +519,10 @@ struct WorkspaceView: View {
             .overlay(alignment: .bottom) {
                 if !visibility.showsPlayer && artworkIsHovered {
                     HStack(spacing: 7) {
-                        if isComparison {
+                        if visibility.layout == .compact {
+                            // The small cover has room for Play alone.
+                            TransportPlayButton(coordinator: coordinator, size: .mini)
+                        } else if isComparison {
                             let buttons = CompareTransportButtons(
                                 coordinator: coordinator, showsDebugLabels: settings.showsComponentDebugLabels
                             )
@@ -497,13 +543,17 @@ struct WorkspaceView: View {
 
     private var artworkCoverView: ArtworkCoverView {
         var view = ArtworkCoverView(cover: shownCover.artwork, placeholder: coverPlaceholder,
-                                    showsTitlebarControls: showsVisibilityToggles)
+                                    showsTitlebarControls: visibility.showsCover && showsLayoutControl)
         if visibility.showsArtwork, !isComparison, !reduceMotion {
             view.transitionStyle = settings.trackChangeAnimation
             view.navigation = coordinator.artworkNavigation
         }
         return view
     }
+
+    /// Without the playlist there is no room above it, and in Compact the
+    /// banner would come between the header and its cover.
+    private var bannerSitsAtTheBottom: Bool { !visibility.showsPlaylist || visibility.layout == .compact }
 
     @ViewBuilder
     private var persistenceBanner: some View {
@@ -540,7 +590,7 @@ struct WorkspaceView: View {
 
     private var playlistSurface: some View {
         VStack(spacing: 0) {
-            WorkspacePlayer(isShown: visibility.showsPlayer) {
+            WorkspacePlayer(isShown: visibility.showsControlBar) {
                 PlaylistTransportView(coordinator: coordinator)
                     .windowActivityAppearance(isActive: mainWindowIsKey)
             }
@@ -680,10 +730,20 @@ struct WorkspaceView: View {
         guard previous.canToggle(region) else { return }
         var updated = previous
         updated.toggle(region)
-        if region == .artwork {
+        finishLayoutResize()
+        switch (previous.layout, region) {
+        case (.showcase, .artwork):
             finishRegionResize()
             setArtworkVisibility(updated)
             return
+        case (.compact, .artwork), (.compact, .player):
+            // The bar keeps its height, so the window does too.
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration)) {
+                settings.windowVisibility = updated
+            }
+            return
+        case (.showcase, .player), (_, .playlist):
+            break
         }
         finishArtworkResize()
         var player = region == .player ? regionResize?.player : nil
@@ -696,9 +756,7 @@ struct WorkspaceView: View {
             regionResize = nil
             return
         }
-        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(
-            showsArtwork: updated.showsArtwork, isComparison: isComparison
-        )
+        let playerHeight = TakesWindowPolicy.playerHeightWithoutDivider(for: updated)
         let frame: CGRect?
         if mainWindow.styleMask.contains(.fullScreen) {
             frame = nil
@@ -735,6 +793,88 @@ struct WorkspaceView: View {
             player: player,
             fallbackPlayerFraction: previous.showsPlayer ? 1 : 0
         )
+    }
+
+    /// The window changes height by what the cover and the bar gain or lose,
+    /// and both follow it (`LayoutMorph`).
+    private func switchLayout() {
+        finishArtworkResize()
+        finishRegionResize()
+        finishLayoutResize()
+        let previous = visibility
+        var updated = previous
+        updated.setLayout(previous.layout.other)
+        settings.windowVisibility = updated
+        guard let mainWindow else { return }
+        let frame = mainWindow.frame
+        let target = mainWindow.styleMask.contains(.fullScreen) ? frame : TakesWindowPolicy.frameChangingHeader(
+            currentFrame: frame, from: previous, to: updated, visibleFrame: TakesWindowPolicy.visibleFrame(for: mainWindow)
+        )
+        guard !reduceMotion else {
+            updateWindowMinimumSize()
+            if target != frame { mainWindow.setFrame(target, display: true) }
+            storePlaylistHeight()
+            return
+        }
+        layoutResize = LayoutResize(from: previous, to: updated, fromFrame: frame, toFrame: target)
+    }
+
+    private func animateLayoutResize() async {
+        guard let resize = layoutResize, let mainWindow else { return }
+        if resize.followsWindow {
+            await TakesWindowPolicy.resizeForVisibility(
+                mainWindow, to: resize.toFrame, minimumHeight: resize.minimumHeight, animate: true
+            )
+        } else {
+            // Full-screen, or the screen leaves no height to travel.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                withAnimation(.easeInOut(duration: TakesWindowPolicy.visibilityResizeDuration)) {
+                    layoutResize?.fallbackProgress = 1
+                } completion: {
+                    continuation.resume()
+                }
+            }
+        }
+        guard !Task.isCancelled, layoutResize?.id == resize.id else { return }
+        layoutResize = nil
+        updateWindowMinimumSize()
+        // A screen-clamped change resizes the playlist too.
+        storePlaylistHeight()
+    }
+
+    private func finishLayoutResize() {
+        guard let resize = layoutResize else { return }
+        layoutResize = nil
+        if let mainWindow, !mainWindow.styleMask.contains(.fullScreen) { mainWindow.setFrame(resize.toFrame, display: true) }
+        updateWindowMinimumSize()
+    }
+
+    private struct LayoutResize {
+        let id = UUID()
+        let from: WorkspaceVisibility
+        let to: WorkspaceVisibility
+        let fromFrame: CGRect
+        let toFrame: CGRect
+        var fallbackProgress: CGFloat = 0
+
+        init(from: WorkspaceVisibility, to: WorkspaceVisibility, fromFrame: CGRect, toFrame: CGRect) {
+            self.from = from
+            self.to = to
+            self.fromFrame = fromFrame
+            self.toFrame = toFrame
+        }
+
+        private var travel: CGFloat { toFrame.height - fromFrame.height }
+        var followsWindow: Bool { abs(travel) > 1 }
+        /// Allows every height on the way.
+        var minimumHeight: CGFloat {
+            min(TakesWindowPolicy.minimumSize(for: from).height, TakesWindowPolicy.minimumSize(for: to).height)
+        }
+
+        func morph(at windowHeight: CGFloat) -> LayoutMorph {
+            let progress = followsWindow ? min(max((windowHeight - fromFrame.height) / travel, 0), 1) : fallbackProgress
+            return LayoutMorph(from: from, to: to, progress: progress)
+        }
     }
 
     private func animateRegionResize() async {
@@ -786,11 +926,12 @@ struct WorkspaceView: View {
         }
     }
 
-    /// The cover's height in a window of this size under the current
-    /// visibility.
-    private func coverHeight(in size: CGSize) -> CGFloat {
-        heightBelowArtwork == 0 ? size.height
-            : TakesWindowPolicy.artworkHeight(in: size, reserving: heightBelowArtwork)
+    /// Showcase's cover height in a window of this size.
+    private func coverHeight(in size: CGSize) -> CGFloat { coverHeight(in: size, for: visibility) }
+
+    private func coverHeight(in size: CGSize, for visibility: WorkspaceVisibility) -> CGFloat {
+        let reserved = TakesWindowPolicy.heightBelowArtwork(for: visibility)
+        return reserved == 0 ? size.height : TakesWindowPolicy.artworkHeight(in: size, reserving: reserved)
     }
 
     private func setArtworkVisibility(_ updated: WorkspaceVisibility) {
@@ -799,10 +940,9 @@ struct WorkspaceView: View {
             // Keep both endpoints, including screen clamping, on reversal.
             artworkResize?.showsArtwork = showsArtwork
         } else if let mainWindow, !mainWindow.styleMask.contains(.fullScreen) {
-            let shown = WorkspaceVisibility(showsPlaylist: updated.showsPlaylist)
             artworkResize = .init(
                 from: mainWindow.frame, showsArtwork: showsArtwork, visibleFrame: TakesWindowPolicy.visibleFrame(for: mainWindow),
-                heightBelowArtwork: TakesWindowPolicy.heightBelowArtwork(for: shown, isComparison: isComparison),
+                heightBelowArtwork: TakesWindowPolicy.heightBelowArtwork(for: updated.with(artwork: true)),
                 hiddenMinimumHeight: minimumHeightWithoutArtwork
             )
         }
@@ -817,7 +957,7 @@ struct WorkspaceView: View {
     }
 
     private func updateWindowMinimumSize() {
-        guard let mainWindow, artworkResize == nil, regionResize == nil, !mainWindow.styleMask.contains(.fullScreen) else { return }
+        guard let mainWindow, artworkResize == nil, regionResize == nil, layoutResize == nil, !mainWindow.styleMask.contains(.fullScreen) else { return }
         mainWindow.minSize = windowMinimumSize
     }
 
@@ -841,33 +981,18 @@ struct WorkspaceView: View {
         mainWindowIsKey = window.isKeyWindow
         guard !didConfigure else { return }
         didConfigure = true
+        isFullScreen = window.styleMask.contains(.fullScreen)
         TakesWindowPolicy.configureMainWindow(
             window,
             visibility: visibility,
             resetsLayoutForLaunch: usesTemporaryDefaultWindowLayout
         )
-        measureTitlebarButtons(in: window)
-        // The titlebar may not be laid out at its final size yet.
-        DispatchQueue.main.async { measureTitlebarButtons(in: window) }
-        updateWindowButtons(in: window, visible: showsTitlebarControls)
+        if isFullScreen { configureFullScreenToolbar(of: window) }
     }
 
-    private func updateWindowButtons(in window: NSWindow, visible: Bool) {
-        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(type)?.isHidden = !visible
-        }
-    }
-
-    /// Centre of the close button measured inside its titlebar container,
-    /// which is pinned to the window's top edge, so the value doesn't depend
-    /// on the window's current height.
-    private func measureTitlebarButtons(in window: NSWindow) {
-        guard let button = window.standardWindowButton(.closeButton), let container = button.superview else { return }
-        let midY = button.frame.midY
-        let centerFromTop = container.isFlipped ? midY : container.bounds.height - midY
-        if (4...44).contains(centerFromTop), abs(centerFromTop - titlebarButtonCenterY) > 0.25 {
-            titlebarButtonCenterY = centerFromTop
-        }
+    private func configureFullScreenToolbar(of window: NSWindow) {
+        FullScreenToolbar.hideBackground(of: window)
+        fullScreenToolbar.trackHover(over: window) { fullScreenToolbarIsHovered = $0 }
     }
 
     /// The version whose cover the window shows: in playlist mode the playing
@@ -890,16 +1015,11 @@ struct WorkspaceView: View {
 
     // MARK: Mode heights
 
-    /// Store the expanded playlist height normalized for the cover and player.
+    /// Store the expanded playlist height, normalized for the layout.
     private func storePlaylistHeight(wasComparison: Bool? = nil) {
-        guard !(wasComparison ?? isComparison), visibility.showsPlaylist, let mainWindow, artworkResize == nil,
+        guard !(wasComparison ?? isComparison), visibility.showsPlaylist, let mainWindow, artworkResize == nil, layoutResize == nil,
               !mainWindow.styleMask.contains(.fullScreen), persistence.restorationComplete else { return }
-        TakesWindowPolicy.storePlaylistHeight(
-            mainWindow.frame.size, showsArtwork: visibility.showsArtwork,
-            heightBelowArtwork: TakesWindowPolicy.heightBelowArtwork(for: visibility, isComparison: false),
-            playerHeightReduction: visibility.showsPlayer ? 0
-                : TakesWindowPolicy.playerHeightWithoutDivider(showsArtwork: visibility.showsArtwork, isComparison: false)
-        )
+        TakesWindowPolicy.storePlaylistHeight(mainWindow.frame.size, for: visibility)
     }
 
     /// Entering compare stores the playlist's height and sizes the window to
@@ -908,23 +1028,25 @@ struct WorkspaceView: View {
     private func switchModeHeight(wasComparison: Bool) {
         guard persistence.restorationComplete else { return }
         finishArtworkResize()
+        finishLayoutResize()
         storePlaylistHeight(wasComparison: wasComparison)
         updateWindowMinimumSize()
         applyModeHeight()
     }
 
-    /// Help ▸ Debug ▸ Reset Window Size: artwork on, the default width, and
+    /// Help ▸ Debug ▸ Reset Window Size: Showcase's artwork on, the default width, and
     /// the mode's height (the playlist's default, which it then remembers,
     /// or compare's fit to its lanes).
     private func resetWindowSize() {
         guard let mainWindow, !mainWindow.styleMask.contains(.fullScreen) else { return }
         finishArtworkResize()
-        if !visibility.showsArtwork { settings.windowVisibility.toggle(.artwork) }
+        finishLayoutResize()
+        if visibility.layout == .showcase, !visibility.showsArtwork { settings.windowVisibility.toggle(.artwork) }
         updateWindowMinimumSize()
         let height = isComparison && visibility.showsPlaylist
             ? compareFittingHeight(width: TakesWindowPolicy.defaultWidth)
             : visibility.showsPlaylist ? TakesWindowPolicy.defaultSize(for: visibility).height
-                : compactHeight(width: TakesWindowPolicy.defaultWidth)
+                : heightWithoutPlaylist(width: TakesWindowPolicy.defaultWidth)
         let frame = TakesWindowPolicy.frameResettingSize(
             currentFrame: mainWindow.frame, height: height, visibleFrame: TakesWindowPolicy.visibleFrame(for: mainWindow)
         )
@@ -948,35 +1070,27 @@ struct WorkspaceView: View {
 
     /// The window frame `applyModeHeight` resizes to.
     private func modeHeightFrame(useDefaultPlaylistHeight: Bool) -> CGRect? {
-        guard let mainWindow, artworkResize == nil, !mainWindow.styleMask.contains(.fullScreen) else { return nil }
+        guard let mainWindow, artworkResize == nil, layoutResize == nil, !mainWindow.styleMask.contains(.fullScreen) else { return nil }
         let width = mainWindow.frame.width
         let height: CGFloat
         if !visibility.showsPlaylist {
-            height = compactHeight(width: width)
+            height = heightWithoutPlaylist(width: width)
         } else if isComparison {
             height = compareFittingHeight(width: width)
         } else {
             let defaultHeight = useDefaultPlaylistHeight ? TakesWindowPolicy.defaultHeight(showsArtwork: false) : nil
             guard let stored = TakesWindowPolicy.storedPlaylistHeight() ?? defaultHeight else { return nil }
-            height = TakesWindowPolicy.playlistHeight(restoring: stored, coverWidth: visibility.showsArtwork ? width : 0)
-                - playerHeightReduction
+            height = TakesWindowPolicy.playlistHeight(restoring: stored, for: visibility, width: width)
         }
         return frameSettingHeight(height, for: mainWindow)
     }
 
-    private func compactHeight(width: CGFloat) -> CGFloat {
-        heightBelowArtwork + (visibility.showsArtwork ? width : 0)
-    }
-
-    private var playerHeightReduction: CGFloat {
-        visibility.showsPlayer ? 0
-            : TakesWindowPolicy.playerHeightWithoutDivider(showsArtwork: visibility.showsArtwork, isComparison: isComparison)
+    private func heightWithoutPlaylist(width: CGFloat) -> CGFloat {
+        heightBelowArtwork + (visibility.showsCover ? width : 0)
     }
 
     private func compareFittingHeight(width: CGFloat) -> CGFloat {
-        TakesWindowPolicy.compareFittingHeight(
-            laneCount: contentFitKey.trackCount, showsArtwork: visibility.showsArtwork, width: width
-        ) - playerHeightReduction
+        TakesWindowPolicy.compareFittingHeight(laneCount: contentFitKey.trackCount, for: visibility, width: width)
     }
 
     private func frameSettingHeight(_ height: CGFloat, for window: NSWindow) -> CGRect? {
@@ -1027,7 +1141,7 @@ struct WorkspaceView: View {
     }
 
     private func fitWindowToContent(previousTrackCount: Int) {
-        guard visibility.showsPlaylist, let mainWindow, artworkResize == nil,
+        guard visibility.showsPlaylist, let mainWindow, artworkResize == nil, layoutResize == nil,
               !mainWindow.styleMask.contains(.fullScreen) else { return }
         let fittingHeight: CGFloat
         if isComparison {
@@ -1035,11 +1149,9 @@ struct WorkspaceView: View {
         } else {
             let rows = presentation.visibleRows(in: coordinator.workspace)
             let itemRows = rows.filter { if case .item = $0 { return true }; return false }.count
-            let width = mainWindow.frame.width
-            let height = TakesWindowPolicy.playlistFittingHeight(
-                itemRows: itemRows, versionRows: rows.count - itemRows, showsArtwork: visibility.showsArtwork, width: width
-            ) - playerHeightReduction
-            fittingHeight = max(height, heightBelowArtwork + (visibility.showsArtwork ? width : 0))
+            fittingHeight = TakesWindowPolicy.playlistFittingHeight(
+                itemRows: itemRows, versionRows: rows.count - itemRows, for: visibility, width: mainWindow.frame.width
+            )
         }
         guard let frame = TakesWindowPolicy.frameFittingContent(
             previousTrackCount: previousTrackCount,
@@ -1079,6 +1191,11 @@ struct WorkspaceView: View {
         keyMonitor?.stop()
         let monitor = KeyMonitor { event in
             guard let mainWindow, event.window === mainWindow else { return false }
+            // No text field uses it, so it works while editing too.
+            if FullScreenHotkey.matches(event) {
+                if !event.isARepeat { mainWindow.toggleFullScreen(nil) }
+                return true
+            }
             // Read the focus at the key press. The notification-driven flag
             // can go stale when a field is torn down mid-edit (a lane's
             // offset field when compare closes), which used to block every
@@ -1089,7 +1206,7 @@ struct WorkspaceView: View {
             let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if isComparison {
                 // Esc clears the loop, like Edit ▸ Deselect (⌘D). It no
-                // longer leaves compare: Done and ⌘[ do that.
+                // longer leaves compare: the Playlist button and ⌘[ do that.
                 if event.keyCode == 53 && flags.isEmpty {
                     guard controller.session.loopRegion != nil else { return false }
                     coordinator.deselectLoop(); return true
@@ -1162,45 +1279,40 @@ private struct WorkspaceImports {
     }
 }
 
-/// Playlist control bar (spec §5): Shuffle · Previous · Play · Next ·
-/// Repeat over the two-line readout.
+/// The playlist's control bar: Shuffle · Previous · Play · Next · Repeat,
+/// the track's name, and its progress.
 private struct PlaylistTransportView: View {
     let coordinator: PlaylistCoordinator
     @EnvironmentObject private var settings: AppSettings
     private var controller: PlaybackController { coordinator.controller }
 
     var body: some View {
-        ControlBarLayout {
-            Button {
-                if coordinator.mode == .playlist { coordinator.toggleShuffle() }
-            } label: { Image(systemName: "shuffle") }
-                .buttonStyle(ControlBarSideButtonStyle(isOn: coordinator.workspace.isShuffleEnabled))
-                .help("Shuffle")
-                .accessibilityLabel("Shuffle").accessibilityValue(coordinator.workspace.isShuffleEnabled ? "On" : "Off")
-                .componentDebugLabel("Shuffle", enabled: showsLabels)
-        } center: {
-            BasicTransportButtons(coordinator: coordinator)
+        let version = currentVersion
+        let buttons = PlaylistSideButtons(coordinator: coordinator, showsDebugLabels: showsLabels)
+        WorkspaceControlBar(
+            controller: controller,
+            title: ControlBarReadoutTitle.playlist(version),
+            artist: version?.metadata.artist ?? ""
+        ) {
+            buttons.shuffle()
+        } center: { size, showsPrevious in
+            BasicTransportButtons(coordinator: coordinator, size: size, showsPrevious: showsPrevious)
         } trailing: {
-            Button {
-                if coordinator.mode == .playlist { coordinator.cyclePlaylistRepeatMode() }
-            } label: {
-                Image(systemName: coordinator.workspace.playlistRepeatMode == .one ? "repeat.1" : "repeat")
+            buttons.repeatMode()
+        } strip: { style in
+            switch style {
+            case .led:
+                DotMatrixProgressBar(controller: controller, seek: seek, metrics: ControlBarReadoutMetrics.meterMetrics,
+                                     barHeight: ControlBarReadoutMetrics.meterHeight)
+            case .line:
+                PlaybackProgressLine(controller: controller, seek: seek)
             }
-            .buttonStyle(ControlBarSideButtonStyle(isOn: coordinator.workspace.playlistRepeatMode != .off))
-            .help("Repeat")
-            .accessibilityLabel("Repeat").accessibilityValue(coordinator.workspace.playlistRepeatMode.rawValue.capitalized)
-            .componentDebugLabel("Repeat", enabled: showsLabels)
-        } readout: {
-            PlaylistControlBarReadout(
-                controller: controller,
-                title: ControlBarReadoutTitle.playlist(currentVersion),
-                seek: { position in
-                    if coordinator.mode == .playlist { coordinator.seek(to: position) }
-                }
-            )
-            .componentDebugLabel("Readout", enabled: showsLabels, color: .orange)
         }
         .componentDebugLabel("Control Bar", enabled: showsLabels)
+    }
+
+    private func seek(to position: TimeInterval) {
+        if coordinator.mode == .playlist { coordinator.seek(to: position) }
     }
 
     private var showsLabels: Bool { settings.showsComponentDebugLabels }
@@ -1210,6 +1322,38 @@ private struct PlaylistTransportView: View {
     private var currentVersion: PlaylistVersion? {
         guard let item = coordinator.workspace.items.first(where: { $0.id == coordinator.currentItemID }) else { return nil }
         return item.versions.first { $0.id == coordinator.currentVersionID } ?? item.keyVersion
+    }
+}
+
+/// The playlist's Shuffle and Repeat, as `CompareTransportButtons` is
+/// compare's.
+@MainActor
+struct PlaylistSideButtons {
+    let coordinator: PlaylistCoordinator
+    let showsDebugLabels: Bool
+
+    func shuffle(size: TransportButtonSize = .regular) -> some View {
+        let isOn = coordinator.workspace.isShuffleEnabled
+        return Button {
+            if coordinator.mode == .playlist { coordinator.toggleShuffle() }
+        } label: { Image(systemName: "shuffle") }
+            .buttonStyle(ControlBarSideButtonStyle(isOn: isOn, size: size))
+            .help("Shuffle")
+            .accessibilityLabel("Shuffle").accessibilityValue(isOn ? "On" : "Off")
+            .componentDebugLabel("Shuffle", enabled: showsDebugLabels)
+    }
+
+    func repeatMode(size: TransportButtonSize = .regular) -> some View {
+        let mode = coordinator.workspace.playlistRepeatMode
+        return Button {
+            if coordinator.mode == .playlist { coordinator.cyclePlaylistRepeatMode() }
+        } label: {
+            Image(systemName: mode == .one ? "repeat.1" : "repeat").symbolSwapTransition(mode == .one)
+        }
+        .buttonStyle(ControlBarSideButtonStyle(isOn: mode != .off, size: size))
+        .help("Repeat")
+        .accessibilityLabel("Repeat").accessibilityValue(mode.rawValue.capitalized)
+        .componentDebugLabel("Repeat", enabled: showsDebugLabels)
     }
 }
 
@@ -1269,6 +1413,110 @@ private struct WorkspaceFileDropDelegate: DropDelegate {
         isTargeted = false
         guard Self.drop(info).importsFiles else { return false }
         return perform(info.itemProviders(for: [UTType.fileURL]))
+    }
+}
+
+/// In full screen macOS moves the toolbar to a window of its own, over the
+/// top of the content.
+@MainActor
+final class FullScreenToolbar {
+    private var hoverSensor: HoverSensor.HoverSensorView?
+    private var windowButtonsObservation: NSKeyValueObservation?
+    private var isPointerOver = false
+    private var showsWindowButtons = false
+    private var hoverEnd: Task<Void, Never>?
+    /// Longer than macOS takes to show the window buttons once the pointer
+    /// has left the toolbar for the menu bar.
+    private static let hoverEndDelay = Duration.milliseconds(400)
+
+    /// That window ignores `titlebarAppearsTransparent` and SwiftUI's hidden
+    /// toolbar background, and would cover the top of the artwork.
+    static func hideBackground(of window: NSWindow) {
+        titlebar(of: window)?.subviews.forEach { if $0 is NSVisualEffectView { $0.isHidden = true } }
+    }
+
+    /// Reports whether the pointer is over the toolbar's window, where the
+    /// cover can't see it, or in the menu bar above. There it is over no
+    /// window of ours, but macOS shows the window buttons.
+    func trackHover(over window: NSWindow, onHover: @escaping @MainActor (Bool) -> Void) {
+        stopTracking()
+        guard let content = Self.titlebar(of: window)?.window?.contentView,
+              let closeButton = window.standardWindowButton(.closeButton) else { return }
+        let update = { [weak self] in
+            guard let self else { return }
+            hoverEnd?.cancel()
+            if isPointerOver || showsWindowButtons {
+                onHover(true)
+            } else {
+                hoverEnd = Task {
+                    try? await Task.sleep(for: Self.hoverEndDelay)
+                    if !Task.isCancelled { onHover(false) }
+                }
+            }
+        }
+        let sensor = HoverSensor.HoverSensorView(trackingActivity: .activeAlways)
+        sensor.onHover = { [weak self] in
+            self?.isPointerOver = $0
+            update()
+        }
+        sensor.frame = content.bounds
+        sensor.autoresizingMask = [.width, .height]
+        content.addSubview(sensor)
+        hoverSensor = sensor
+        windowButtonsObservation = closeButton.observe(\.alphaValue, options: [.initial]) { [weak self] button, _ in
+            MainActor.assumeIsolated {
+                self?.showsWindowButtons = button.alphaValue > 0
+                update()
+            }
+        }
+    }
+
+    func stopTracking() {
+        windowButtonsObservation = nil
+        showsWindowButtons = false
+        // Reports the pointer gone, if it was there.
+        hoverSensor?.removeFromSuperview()
+        hoverSensor = nil
+    }
+
+    private static func titlebar(of window: NSWindow) -> NSView? {
+        window.standardWindowButton(.closeButton)?.superview
+    }
+}
+
+/// Fades the window's close, minimise and zoom buttons. SwiftUI sets the
+/// opacity on every frame of the fade, so they stay in step with the layout
+/// button; an AppKit animation would start about a frame ahead. Hidden at
+/// zero, so faded buttons take no clicks. In full screen macOS fades them, and
+/// setting them here would leave them under the layout button.
+struct WindowButtonOpacity: View, Animatable {
+    let window: NSWindow?
+    var opacity: Double
+
+    nonisolated var animatableData: Double {
+        get { opacity }
+        set { opacity = newValue }
+    }
+
+    // SwiftUI interpolates a view's animatable data, but not a representable's.
+    var body: some View { Setter(window: window, opacity: opacity) }
+
+    private struct Setter: NSViewRepresentable {
+        let window: NSWindow?
+        let opacity: Double
+
+        func makeNSView(context: Context) -> NSView { NSView() }
+        func updateNSView(_ view: NSView, context: Context) {
+            if let window { WindowButtonOpacity.apply(opacity, to: window) }
+        }
+    }
+
+    static func apply(_ opacity: Double, to window: NSWindow) {
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(type) else { continue }
+            button.alphaValue = opacity
+            button.isHidden = opacity <= 0
+        }
     }
 }
 

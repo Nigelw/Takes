@@ -24,6 +24,14 @@ final class KeyMonitor {
     }
 }
 
+/// ⌃⌘F. The system's own View menu item uses 🌐F.
+enum FullScreenHotkey {
+    static func matches(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.shift, .command, .control, .option]) == [.command, .control]
+            && event.charactersIgnoringModifiers?.lowercased() == "f"
+    }
+}
+
 enum TrackNumberHotkey {
     private static let keyCodes: [UInt16: Int] = [
         18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9, 29: 0,
