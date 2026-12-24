@@ -825,6 +825,76 @@ struct BasicTransportButtons: View {
     }
 }
 
+/// Switches to the next version, or to the previous one with Shift. The glyph
+/// flips while Shift is held.
+struct SwitchTrackButton: View {
+    /// A custom symbol in the asset catalog: playback runs along one lane,
+    /// drops, and carries on in the lane below.
+    nonisolated static let symbol = "SwitchTrack"
+
+    let coordinator: PlaylistCoordinator
+    let size: TransportButtonSize
+    let showsDebugLabel: Bool
+    @State private var selectsPrevious = false
+    @State private var monitor: Any?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let style = size.style(for: .secondary)
+        let title = selectsPrevious ? "Switch to Previous Track" : "Switch Track"
+        Button {
+            guard coordinator.mode.itemID != nil else { return }
+            if SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: NSApp.currentEvent?.modifierFlags) {
+                coordinator.previous()
+            } else {
+                coordinator.next()
+            }
+        } label: {
+            // Lowered by the same proportion as Switch & Repeat: its only
+            // arrowhead is at the bottom, so centred by its outline it
+            // looks high. The flip mirrors the offset too.
+            Image(Self.symbol)
+                .offset(y: style.glyphSize / 20)
+                .scaleEffect(x: 1, y: selectsPrevious ? -1 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selectsPrevious)
+        }
+        .buttonStyle(style)
+        .disabled(!coordinator.controller.session.canSwitchPlayback)
+        .help(title)
+        .accessibilityLabel(title)
+        .componentDebugLabel("Switch Track", enabled: showsDebugLabel)
+        .onAppear(perform: startMonitoring)
+        .onDisappear(perform: stopMonitoring)
+        // Keys pressed or released in another app send no event here.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            selectsPrevious = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            update(NSEvent.modifierFlags)
+        }
+    }
+
+    /// An event monitor, because `onModifierKeysChanged` depends on focus.
+    private func startMonitoring() {
+        guard monitor == nil else { return }
+        if NSApp.isActive { update(NSEvent.modifierFlags) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            update(event.modifierFlags)
+            return event
+        }
+    }
+
+    private func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        selectsPrevious = false
+    }
+
+    private func update(_ flags: NSEvent.ModifierFlags) {
+        selectsPrevious = SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: flags, fallbackFlags: [])
+    }
+}
+
 /// Compare's controls are shared by the player and the artwork overlay.
 @MainActor
 struct CompareTransportButtons {
@@ -835,25 +905,7 @@ struct CompareTransportButtons {
 
     @ViewBuilder func center(size: TransportButtonSize = .regular) -> some View {
         TransportPlayButton(coordinator: coordinator, size: size)
-        switchTrackButton(size: size)
-    }
-
-    private func switchTrackButton(size: TransportButtonSize) -> some View {
-        Button {
-            guard coordinator.mode.itemID != nil else { return }
-            if SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: NSApp.currentEvent?.modifierFlags) {
-                coordinator.previous()
-            } else {
-                coordinator.next()
-            }
-        } label: {
-            Image(systemName: "arrow.trianglehead.swap")
-        }
-        .buttonStyle(size.style(for: .secondary))
-        .disabled(!controller.session.canSwitchPlayback)
-        .help("Switch Track")
-        .accessibilityLabel("Switch Track")
-        .componentDebugLabel("Switch Track", enabled: showsDebugLabels)
+        SwitchTrackButton(coordinator: coordinator, size: size, showsDebugLabel: showsDebugLabels)
     }
 
     func repeatMode(size: TransportButtonSize = .regular) -> some View {

@@ -2529,6 +2529,7 @@ struct SessionTests {
         #expect(SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: .shift, fallbackFlags: []) == true)
         #expect(SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: [], fallbackFlags: .shift) == true)
         #expect(SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: [.command, .shift], fallbackFlags: []) == true)
+        #expect(SwitchTrackModifierPolicy.selectsPreviousTrack(currentEventFlags: .option, fallbackFlags: .option) == false)
     }
 
     @Test
@@ -2896,6 +2897,11 @@ struct SessionTests {
         #expect(ControlBarRepeatSymbol.compare(.switchAndRepeat) == "SwitchAndRepeat")
         // A custom symbol, so the asset catalog has to carry it.
         #expect(NSImage(named: ControlBarRepeatSymbol.switchAndRepeat) != nil)
+    }
+
+    @Test
+    func assetCatalogCarriesTheSwitchTrackSymbol() {
+        #expect(NSImage(named: SwitchTrackButton.symbol) != nil)
     }
 
     @Test
