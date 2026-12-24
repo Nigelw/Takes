@@ -51,7 +51,7 @@ around the range the lanes show. Zoomed to fit there is no box.
 The button sits beside the window buttons in both layouts. The left segment
 switches layout and shows the layout it switches to. The right segment opens a
 menu of what to show, with the View menu's shortcuts. Over Showcase's cover it
-appears on hover with the window buttons; elsewhere it always shows.
+fades in on hover with the window buttons (0.12 s); elsewhere it always shows.
 
 | Item | Shortcut | Showcase | Compact |
 | --- | --- | --- | --- |

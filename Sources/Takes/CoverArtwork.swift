@@ -592,11 +592,7 @@ struct ArtworkCoverView: View {
             ZStack {
                 ArtworkTransitionPreview(cover: cover, placeholder: placeholder, style: transitionStyle,
                                          navigation: navigation, size: proxy.size)
-                if showsTitlebarControls, cover.content != nil {
-                    LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.topShadeHeight)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
+                topShade
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -605,6 +601,15 @@ struct ArtworkCoverView: View {
         .accessibilityElement()
         .accessibilityLabel(cover.content == nil ? placeholder.accessibilityLabel : "Artwork")
         .accessibilityAddTraits(.isImage)
+    }
+
+    private var topShade: some View {
+        let isShown = showsTitlebarControls && cover.content != nil
+        return LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: Self.topShadeHeight)
+            .opacity(isShown ? 1 : 0)
+            .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: isShown)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

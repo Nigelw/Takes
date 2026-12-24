@@ -2899,6 +2899,24 @@ struct SessionTests {
         #expect(NSImage(named: ControlBarRepeatSymbol.switchAndRepeat) != nil)
     }
 
+    @Test @MainActor
+    func windowButtonsHideOnlyOnceFullyFaded() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let button = try #require(window.standardWindowButton(type))
+            WindowButtonOpacity.apply(0.5, to: window)
+            #expect(!button.isHidden)
+            #expect(button.alphaValue == 0.5)
+            WindowButtonOpacity.apply(0, to: window)
+            #expect(button.isHidden)
+            WindowButtonOpacity.apply(1, to: window)
+            #expect(!button.isHidden)
+            #expect(button.alphaValue == 1)
+        }
+    }
+
     @Test
     func assetCatalogCarriesTheSwitchTrackSymbol() {
         #expect(NSImage(named: SwitchTrackButton.symbol) != nil)

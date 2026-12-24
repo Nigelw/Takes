@@ -215,9 +215,6 @@ struct WorkspaceView: View {
                 updateWindowMinimumSize()
                 if !visibility.showsPlaylist { applyModeHeight() }
             }
-            .onChange(of: showsTitlebarControls) { _, showsControls in
-                if let mainWindow { updateWindowButtons(in: mainWindow, visible: showsControls) }
-            }
             .onChange(of: settings.appearanceTheme, initial: true) { _, theme in NSApp.appearance = theme.nsAppearance }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
                 guard let mainWindow, notification.object as? NSWindow === mainWindow else { return }
@@ -269,21 +266,29 @@ struct WorkspaceView: View {
             .background {
                 MainWindowConfigurationView { window in configureWindow(window) }
             }
+            .background {
+                WindowButtonOpacity(window: mainWindow, opacity: showsTitlebarControls ? 1 : 0)
+                    .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsTitlebarControls)
+            }
             // Titlebar overlay: the layout button beside the window buttons,
             // centred on them, in both layouts.
             // The overlay has its own safe area, so it must ignore the
             // titlebar inset too, or the button lands below the titlebar.
             .overlay {
-                if showsLayoutControl {
-                    WorkspaceLayoutControl(
-                        visibility: visibility, isComparison: isComparison, isMenuOpen: $layoutMenuIsOpen,
-                        switchLayout: switchLayout, toggle: toggleVisibility
-                    )
-                    .padding(.leading, WorkspaceLayoutControl.leadingInset)
-                    .padding(.top, max(titlebarButtonCenterY - WorkspaceLayoutControl.height / 2, 0))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .ignoresSafeArea(.container, edges: .top)
+                ZStack {
+                    if showsLayoutControl {
+                        WorkspaceLayoutControl(
+                            visibility: visibility, isComparison: isComparison, isMenuOpen: $layoutMenuIsOpen,
+                            switchLayout: switchLayout, toggle: toggleVisibility
+                        )
+                        .transition(.opacity)
+                    }
                 }
+                .animation(.easeOut(duration: TakesWindowPolicy.titlebarControlsFadeDuration), value: showsLayoutControl)
+                .padding(.leading, WorkspaceLayoutControl.leadingInset)
+                .padding(.top, max(titlebarButtonCenterY - WorkspaceLayoutControl.height / 2, 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .ignoresSafeArea(.container, edges: .top)
             }
             .environment(\.transportAppearance, settings.transportAppearance)
             .overlay {
@@ -983,13 +988,6 @@ struct WorkspaceView: View {
         measureTitlebarButtons(in: window)
         // The titlebar may not be laid out at its final size yet.
         DispatchQueue.main.async { measureTitlebarButtons(in: window) }
-        updateWindowButtons(in: window, visible: showsTitlebarControls)
-    }
-
-    private func updateWindowButtons(in window: NSWindow, visible: Bool) {
-        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window.standardWindowButton(type)?.isHidden = !visible
-        }
     }
 
     /// Centre of the close button measured inside its titlebar container,
@@ -1399,6 +1397,41 @@ private struct WorkspaceFileDropDelegate: DropDelegate {
         isTargeted = false
         guard Self.drop(info).importsFiles else { return false }
         return perform(info.itemProviders(for: [UTType.fileURL]))
+    }
+}
+
+/// Fades the window's close, minimise and zoom buttons. SwiftUI sets the
+/// opacity on every frame of the fade, so they stay in step with the layout
+/// button; an AppKit animation would start about a frame ahead. Hidden at
+/// zero, so faded buttons take no clicks.
+struct WindowButtonOpacity: View, Animatable {
+    let window: NSWindow?
+    var opacity: Double
+
+    nonisolated var animatableData: Double {
+        get { opacity }
+        set { opacity = newValue }
+    }
+
+    // SwiftUI interpolates a view's animatable data, but not a representable's.
+    var body: some View { Setter(window: window, opacity: opacity) }
+
+    private struct Setter: NSViewRepresentable {
+        let window: NSWindow?
+        let opacity: Double
+
+        func makeNSView(context: Context) -> NSView { NSView() }
+        func updateNSView(_ view: NSView, context: Context) {
+            if let window { WindowButtonOpacity.apply(opacity, to: window) }
+        }
+    }
+
+    static func apply(_ opacity: Double, to window: NSWindow) {
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(type) else { continue }
+            button.alphaValue = opacity
+            button.isHidden = opacity <= 0
+        }
     }
 }
 

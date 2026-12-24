@@ -399,6 +399,8 @@ enum TakesWindowPolicy {
     static let defaultWidth: CGFloat = 360
     static let minimumWidth = ControlBarMetrics.minimumWidth
     static let visibilityResizeDuration: TimeInterval = 0.24
+    /// The window buttons, layout button and their shade, over Showcase's cover.
+    static let titlebarControlsFadeDuration: TimeInterval = 0.12
     /// Control-bar top padding under the cover.
     static let controlBarTopPaddingBelowArtwork: CGFloat = 12
     /// Control-bar top padding when the titlebar overlays the bar, so the
