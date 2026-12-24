@@ -25,6 +25,16 @@ enum AudioAnalysisEngine {
         modules: AnalysisSelection = .all
     ) throws -> AudioAnalysisReport {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let duration = Double(file.length) / file.processingFormat.sampleRate
+        let info = fileInfo(for: url, file: file, durationSeconds: duration)
+        return try analyze(file: file, fileInfo: info, modules: modules)
+    }
+
+    /// The command-line experiments can supply externally decoded Float32
+    /// PCM while retaining the codec and bitrate of the original file.
+    static func analyze(
+        file: AVAudioFile, fileInfo: AnalyzedFileInfo, modules: AnalysisSelection
+    ) throws -> AudioAnalysisReport {
         let format = file.processingFormat
         let sampleRate = format.sampleRate
         let channelCount = Int(format.channelCount)
@@ -32,14 +42,18 @@ enum AudioAnalysisEngine {
         guard totalFrames > 0, channelCount > 0 else { throw AnalysisError.emptyFile }
 
         let durationSeconds = Double(totalFrames) / sampleRate
-        let fileInfo = fileInfo(for: url, file: file, durationSeconds: durationSeconds)
+        let url = fileInfo.url
 
         // Only build the accumulators the caller asked for; the expensive
         // ones (analog, lossy, spectrogram) are exactly what the window's
         // toggles switch off to save time.
         let loudnessMeter = modules.contains(.loudness)
             ? LoudnessMeter(sampleRate: sampleRate, channelCount: channelCount) : nil
-        let welch = modules.contains(.tonalBalance)
+        let transcode = modules.contains(.transcode) ? TranscodeDetector(
+            sampleRate: sampleRate, frameCount: totalFrames,
+            codec: fileInfo.codecDescription, lossless: fileInfo.isLosslessCodec
+        ) : nil
+        let welch = modules.contains(.tonalBalance) || transcode != nil
             ? WelchSpectrumAccumulator(sampleRate: sampleRate) : nil
         let quietFrames = modules.contains(.noiseFloor)
             ? QuietFrameCollector(sampleRate: sampleRate) : nil
@@ -74,6 +88,7 @@ enum AudioAnalysisEngine {
                     UnsafeBufferPointer(start: channelData[$0], count: frameCount)
                 }
                 loudnessMeter?.process(channels: channels)
+                transcode?.process(channels[0])
 
                 if needsMonoMix {
                     // Mono mix (average of channels) feeds the spectral accumulators.
@@ -123,6 +138,9 @@ enum AudioAnalysisEngine {
         // provenance evidence is additive, never required.
         let mp3Stream = modules.contains(.bitstream) ? (try? MP3BitstreamInspector.inspect(fileAt: url)) ?? nil : nil
 
+        let history = transcode.map {
+            TranscodeAssessment(file: fileInfo, grids: $0.results(), bandwidth: bandwidth, stream: mp3Stream)
+        }
         return AudioAnalysisReport(
             fileInfo: fileInfo,
             analyzedModules: modules,
@@ -135,6 +153,7 @@ enum AudioAnalysisEngine {
             mp3Stream: mp3Stream,
             averageSpectrum: spectrum,
             spectrogram: spectrogram?.finalize(durationSeconds: durationSeconds),
+            transcode: history,
             conclusions: SourceInference.conclusions(
                 modules: modules,
                 fileInfo: fileInfo,
@@ -143,7 +162,8 @@ enum AudioAnalysisEngine {
                 bandwidth: bandwidth,
                 analogSource: analogSourceMetrics,
                 lossyArtifacts: lossyArtifactMetrics,
-                mp3Stream: mp3Stream
+                mp3Stream: mp3Stream,
+                transcode: history
             ),
             verdicts: AnalysisVerdictBuilder.verdicts(
                 modules: modules,

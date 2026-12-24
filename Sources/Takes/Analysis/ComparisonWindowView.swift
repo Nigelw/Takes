@@ -102,7 +102,7 @@ private struct ComparisonConfigurationView: View {
                     Text("Analyses to run")
                         .font(.headline)
 
-                    ForEach(AnalysisModule.allCases) { module in
+                    ForEach(AnalysisModule.allCases.filter { $0 != .transcode }) { module in
                         Toggle(isOn: Binding(
                             get: { selection.contains(module) },
                             set: { isOn in

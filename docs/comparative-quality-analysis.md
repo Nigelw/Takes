@@ -20,6 +20,11 @@ Builds on the single-file engine documented in
 [experimental-audio-analysis.md](experimental-audio-analysis.md); read that
 first. This document covers only what comparison adds.
 
+The experimental [transcode detector](transcode-detection.md) runs only in
+single-file Analysis. Comparison keeps its previous bandwidth thresholds and
+confidence levels in `provenanceTier`. The labels now describe the container
+and bandwidth without claiming to establish recording history.
+
 ## Why this needs no training data
 
 "Which is the better version" sounds perceptual, but for two copies of the

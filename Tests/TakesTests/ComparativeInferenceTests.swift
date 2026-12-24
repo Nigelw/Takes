@@ -141,13 +141,13 @@ final class ComparativeInferenceTests: XCTestCase {
         )
     }
 
-    func testProvenanceRanksContainerHonesty() {
+    func testProvenanceRetainsBandwidthTiers() {
         let lossless = report(spectrum: spectrum(cutoffHz: 22_050, aboveCutoffDB: -40),
-                              isLossless: true, conclusionKind: .cleanLossless)
+                              isLossless: true)
         let lossy = report(spectrum: spectrum(cutoffHz: 19_000, aboveCutoffDB: -90),
                            isLossless: false, conclusionKind: .cleanLossyEncode)
         let fake = report(spectrum: spectrum(cutoffHz: 16_000, aboveCutoffDB: -110),
-                          isLossless: true, conclusionKind: .fakeLossless)
+                          cutoffHz: 16_000, confidence: .high, isLossless: true)
 
         let losslessRank = ComparativeInference.provenanceTier(lossless).rank
         let lossyRank = ComparativeInference.provenanceTier(lossy).rank
@@ -192,6 +192,7 @@ final class ComparativeInferenceTests: XCTestCase {
             mp3Stream: nil,
             averageSpectrum: spectrum,
             spectrogram: nil,
+            transcode: nil,
             conclusions: conclusionKind.map {
                 [SourceConclusion(kind: $0, statement: "fixture", confidence: .medium, evidence: [])]
             } ?? [],

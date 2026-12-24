@@ -23,8 +23,8 @@ struct AudioAnalysisReport {
     let mp3Stream: MP3StreamInfo?
     let averageSpectrum: AverageSpectrum
     let spectrogram: SpectrogramImage?
-    /// Headline findings — "this FLAC is actually a reencode" — with the
-    /// metrics that justify them. Rendered above the per-category verdicts.
+    let transcode: TranscodeAssessment?
+    /// Headline findings and evidence, above the per-category verdicts.
     let conclusions: [SourceConclusion]
     let verdicts: [AnalysisVerdict]
 }
@@ -121,8 +121,8 @@ struct MP3StreamInfo {
 /// output; verdicts and raw metrics are the supporting material.
 struct SourceConclusion: Identifiable {
     enum Kind {
-        /// Lossless container, lossy-encoded signal.
-        case fakeLossless
+        case transcodeEvidence
+        case uncertainHistory
         /// Clicks/rumble/decorrelated hiss ⇒ vinyl rip.
         case vinylSourced
         /// Stationary decorrelated hiss without vinyl artifacts ⇒ tape or
@@ -134,8 +134,6 @@ struct SourceConclusion: Identifiable {
         case poorLossyEncode
         /// Lossy, but transparent for its class — nothing alarming.
         case cleanLossyEncode
-        /// Lossless with no signs of lossy ancestry or analog noise.
-        case cleanLossless
     }
 
     enum Confidence: Comparable {
@@ -220,7 +218,7 @@ struct NoiseFloorMetrics {
     static let unavailable = NoiseFloorMetrics(noiseFloorDBFS: -.infinity, quietFrameSpectralFlatness: 0)
 }
 
-/// High-frequency bandwidth measurement, the core of transcode detection.
+/// High-frequency bandwidth measurement. A cutoff alone cannot establish provenance.
 struct BandwidthMetrics {
     enum Confidence {
         case low, medium, high
@@ -270,7 +268,6 @@ struct AnalysisVerdict: Identifiable {
         case clarity = "Clarity"
         case noise = "Noise"
         case encoding = "Encoding"
-        case authenticity = "Authenticity"
     }
 
     /// How the finding should read at a glance in the UI.

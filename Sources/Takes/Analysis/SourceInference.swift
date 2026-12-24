@@ -11,10 +11,6 @@ import Foundation
 enum SourceInference {
     // MARK: Thresholds
 
-    /// Cutoff below this fraction of Nyquist (with a real shelf) on a
-    /// lossless container implies lossy ancestry. Matches the verdicts.
-    private static let transcodeCutoffFractionOfNyquist = 0.91
-
     /// Analog noise-floor window: audible-but-plausible hiss levels.
     private static let hissFloorRangeDBFS = -80.0 ... -28.0
     /// Clean digital music measures ≈ 0.17 on the corpus; hiss beds under
@@ -67,19 +63,12 @@ enum SourceInference {
         bandwidth: BandwidthMetrics,
         analogSource: AnalogSourceMetrics,
         lossyArtifacts: LossyArtifactMetrics,
-        mp3Stream: MP3StreamInfo?
+        mp3Stream: MP3StreamInfo?,
+        transcode: TranscodeAssessment?
     ) -> [SourceConclusion] {
         var conclusions: [SourceConclusion] = []
 
-        // Authenticity and encode-quality both hinge on the bandwidth shelf,
-        // which the tonal-balance module measures; only draw them when it ran
-        // so a skipped analysis never asserts "looks genuinely lossless".
-        if modules.contains(.tonalBalance),
-           let authenticity = authenticityConclusion(
-               fileInfo: fileInfo, bandwidth: bandwidth, lossyArtifacts: lossyArtifacts
-           ) {
-            conclusions.append(authenticity)
-        }
+        if let transcode { conclusions.append(transcode.conclusion) }
         // Analog attribution needs the dedicated stationary-floor / coherence
         // / click detectors; the quiet-gap noise floor alone stays a verdict.
         if modules.contains(.analogSource),
@@ -97,74 +86,6 @@ enum SourceInference {
         }
 
         return conclusions
-    }
-
-    // MARK: Lossless authenticity
-
-    private static func authenticityConclusion(
-        fileInfo: AnalyzedFileInfo,
-        bandwidth: BandwidthMetrics,
-        lossyArtifacts: LossyArtifactMetrics
-    ) -> SourceConclusion? {
-        guard fileInfo.isLosslessCodec else { return nil }
-
-        let suspicious = bandwidth.detectedCutoffHz.map {
-            $0 < bandwidth.nyquistHz * transcodeCutoffFractionOfNyquist && bandwidth.confidence != .low
-        } ?? false
-
-        guard suspicious, let cutoff = bandwidth.detectedCutoffHz else {
-            return SourceConclusion(
-                kind: .cleanLossless,
-                statement: "This \(fileInfo.codecDescription) file shows no signs of lossy ancestry.",
-                confidence: bandwidth.detectedCutoffHz == nil ? .high : .medium,
-                evidence: [
-                    String(
-                        format: "Spectral content extends to %@ with no codec-style cutoff shelf.",
-                        bandwidth.detectedCutoffHz.map { String(format: "%.1f kHz", $0 / 1_000) }
-                            ?? String(format: "the full %.1f kHz bandwidth", bandwidth.nyquistHz / 1_000)
-                    ),
-                ]
-            )
-        }
-
-        var evidence = [
-            String(
-                format: "Spectrum stops hard at %.1f kHz even though the container allows %.1f kHz.",
-                cutoff / 1_000, bandwidth.nyquistHz / 1_000
-            ),
-        ]
-        if let depth = bandwidth.shelfDepthDB {
-            evidence.append(String(
-                format: "The shelf above the cutoff is ~%.0f dB deep — a codec lowpass, not a gentle master rolloff.",
-                depth
-            ))
-        }
-        if lossyArtifacts.attackCount >= preEchoAttackCountMinimum,
-           lossyArtifacts.preEchoScore >= preEchoScoreMinimumDB {
-            evidence.append(String(
-                format: "Pre-echo before transients (%.1f dB over %d attacks) — quantization noise smearing, a lossy-codec artifact.",
-                lossyArtifacts.preEchoScore, lossyArtifacts.attackCount
-            ))
-        }
-
-        return SourceConclusion(
-            kind: .fakeLossless,
-            statement: String(
-                format: "This %@ file appears to be a re-encode of %@ — not a true lossless source.",
-                fileInfo.codecDescription, lossySourceClass(forCutoff: cutoff)
-            ),
-            confidence: bandwidth.confidence == .high ? .high : .medium,
-            evidence: evidence
-        )
-    }
-
-    static func lossySourceClass(forCutoff cutoff: Double) -> String {
-        switch cutoff {
-        case ..<15_500: return "a low-bitrate lossy source"
-        case ..<17_000: return "a ~128 kbps MP3-class source"
-        case ..<19_500: return "a ~128–192 kbps lossy source"
-        default: return "a ~320 kbps MP3 / high-bitrate lossy source"
-        }
     }
 
     // MARK: Analog source
@@ -279,7 +200,7 @@ enum SourceInference {
            cutoff < expected.minCutoffHz {
             signals += 1
             evidence.append(String(
-                format: "Bandwidth stops at %.1f kHz, but any modern encoder at %.0f kbps keeps ≥ %.1f kHz — typical of early encoders.",
+                format: "Bandwidth stops at %.1f kHz. At %.0f kbps the screening threshold is %.1f kHz. The source or encoder settings may explain this.",
                 cutoff / 1_000, bitrate, expected.minCutoffHz / 1_000
             ))
         }
@@ -327,9 +248,8 @@ enum SourceInference {
             return SourceConclusion(
                 kind: .poorLossyEncode,
                 statement: String(
-                    format: "This %@ encode (~%.0f kbps) shows quality problems beyond its bitrate class%@.",
-                    fileInfo.codecDescription, bitrate,
-                    signals >= 2 ? " — likely an early or badly configured encoder" : ""
+                    format: "This %@ encode (~%.0f kbps) shows possible quality problems.",
+                    fileInfo.codecDescription, bitrate
                 ),
                 confidence: signals >= 2 ? .high : .medium,
                 evidence: evidence

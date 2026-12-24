@@ -675,8 +675,8 @@ private struct ConclusionStyle {
 
     static func style(for kind: SourceConclusion.Kind) -> ConclusionStyle {
         switch kind {
-        case .fakeLossless:
-            return ConclusionStyle(symbol: "exclamationmark.triangle.fill", tint: .red)
+        case .transcodeEvidence:
+            return ConclusionStyle(symbol: "magnifyingglass", tint: .orange)
         case .poorLossyEncode:
             return ConclusionStyle(symbol: "waveform.badge.exclamationmark", tint: .orange)
         case .vinylSourced:
@@ -685,8 +685,8 @@ private struct ConclusionStyle {
             return ConclusionStyle(symbol: "recordingtape", tint: Theme.secondary)
         case .cleanLossyEncode:
             return ConclusionStyle(symbol: "checkmark.seal.fill", tint: .green)
-        case .cleanLossless:
-            return ConclusionStyle(symbol: "checkmark.seal.fill", tint: .green)
+        case .uncertainHistory:
+            return ConclusionStyle(symbol: "questionmark.circle", tint: .secondary)
         }
     }
 }

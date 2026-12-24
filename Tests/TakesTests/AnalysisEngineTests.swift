@@ -167,3 +167,74 @@ final class AnalysisEngineTests: XCTestCase {
         XCTAssertLessThan(metrics.noiseFloorDBFS, -100)
     }
 }
+
+final class TranscodeDetectorTests: XCTestCase {
+    private func info(_ codec: String, rate: Double = 320) -> AnalyzedFileInfo {
+        AnalyzedFileInfo(
+            url: URL(fileURLWithPath: "/dev/null"), fileName: "test", codecDescription: codec,
+            sampleRateHz: 44_100, channelCount: 2, bitDepth: 16, durationSeconds: 10,
+            dataRateKbps: rate, isLosslessCodec: codec == "FLAC"
+        )
+    }
+
+    private let shelf = BandwidthMetrics(
+        nyquistHz: 22_050, detectedCutoffHz: 16_000, shelfDepthDB: 60, confidence: .high
+    )
+    private let full = BandwidthMetrics.unavailable(sampleRate: 44_100)
+    private let weak = TransformGrid(family: .aac, windows: 48, offset: 0, contrast: 3, weakerHalf: 2)
+
+    func testMatchingPhaseMustRepeatInBothGroups() {
+        let sporadic = TransformGrid(family: .mp3, windows: 48, offset: 137, contrast: 10, weakerHalf: 1)
+        XCTAssertFalse(sporadic.matches)
+        let repeated = TransformGrid(family: .aac, windows: 48, offset: 137, contrast: 10, weakerHalf: 6)
+        let result = TranscodeAssessment(file: info("FLAC"), grids: [repeated], bandwidth: full, stream: nil)
+        XCTAssertEqual(result.finding, .evidence)
+        XCTAssertTrue(result.statement.contains("AAC"))
+    }
+
+    func testCutoffAloneCannotEstablishHistory() {
+        for (codec, rate, expected) in [
+            ("FLAC", 900.0, TranscodeAssessment.Finding.review), ("MP3", 320, .review),
+            ("MP3", 128, .inconclusive)
+        ] {
+            let result = TranscodeAssessment(
+                file: info(codec, rate: rate), grids: [weak], bandwidth: shelf, stream: nil
+            )
+            XCTAssertEqual(result.finding, expected)
+        }
+        let neutral = TranscodeAssessment(file: info("FLAC"), grids: [weak], bandwidth: full, stream: nil)
+        XCTAssertEqual(neutral.finding, .inconclusive)
+    }
+
+    func testNeverCountsTheCurrentCodecAsAnEarlierEncode() {
+        for (codec, expected) in [("MP3", ["AAC"]), ("AAC", ["MP3"]), ("Opus", [])] {
+            let detector = TranscodeDetector(sampleRate: 44_100, frameCount: 100_000, codec: codec, lossless: false)
+            XCTAssertEqual(detector.results().map { $0.family.rawValue }, expected)
+        }
+    }
+
+    func testAbstainsOnShortUnsupportedAndSilentAudio() {
+        for (rate, frames) in [(44_100.0, 10_000), (96_000, 240_000), (48_000, 96_000)] {
+            let detector = TranscodeDetector(sampleRate: rate, frameCount: frames, codec: "FLAC", lossless: true)
+            [Float](repeating: 0, count: frames).withUnsafeBufferPointer { detector.process($0) }
+            let result = TranscodeAssessment(file: info("FLAC"), grids: detector.results(), bandwidth: full, stream: nil)
+            XCTAssertEqual(result.finding, .insufficient)
+        }
+    }
+
+    func testNoiseDoesNotMatchAcrossIrregularChunkBoundaries() {
+        var seed: UInt64 = 1337
+        let samples = (0..<88_200).map { _ -> Float in
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            return Float(seed >> 32) / Float(UInt32.max) - 0.5
+        }
+        let detector = TranscodeDetector(sampleRate: 44_100, frameCount: samples.count, codec: "PCM", lossless: true)
+        samples.withUnsafeBufferPointer { buffer in
+            for start in stride(from: 0, to: samples.count, by: 827) {
+                detector.process(UnsafeBufferPointer(rebasing: buffer[start..<min(start + 827, samples.count)]))
+            }
+        }
+        XCTAssertEqual(detector.results().map(\.windows), [48, 28])
+        XCTAssertFalse(detector.results().contains(where: \.matches))
+    }
+}

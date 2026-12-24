@@ -253,14 +253,18 @@ enum ComparativeInference {
     static func provenanceTier(
         _ report: AudioAnalysisReport
     ) -> (rank: Int, label: String, confidence: SourceConclusion.Confidence) {
-        if let fake = report.conclusions.first(where: { $0.kind == .fakeLossless }) {
-            return (1, "a lossy encode in a lossless container", fake.confidence)
-        }
-        if let lossless = report.conclusions.first(where: { $0.kind == .cleanLossless }) {
-            return (3, "genuinely lossless", lossless.confidence)
-        }
+        // Preserve the comparative benchmark's existing bandwidth tiers
+        // independently of the experimental single-file history detector.
         if report.fileInfo.isLosslessCodec {
-            return (3, "a lossless file", .low)
+            guard report.analyzedModules.contains(.tonalBalance) else {
+                return (3, "a lossless file", .low)
+            }
+            let bandwidth = report.bandwidth
+            if let cutoff = bandwidth.detectedCutoffHz,
+               cutoff < bandwidth.nyquistHz * 0.91, bandwidth.confidence != .low {
+                return (1, "a bandwidth-limited lossless file", bandwidth.confidence == .high ? .high : .medium)
+            }
+            return (3, "a lossless file", bandwidth.detectedCutoffHz == nil ? .high : .medium)
         }
         return (2, "a lossy encode", .low)
     }

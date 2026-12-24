@@ -34,7 +34,8 @@ enum ComparativeAnalysisEngine {
         //
         // The spectrogram is display-only and by far the largest allocation
         // per track, so it is dropped here regardless of what was selected.
-        let singleFileModules = modules.subtracting([.spectrogram])
+        // Transcode detection is experimental and never feeds pair rankings.
+        let singleFileModules = modules.subtracting([.spectrogram, .transcode])
         var reports: [AudioAnalysisReport] = []
         let pairCount = urls.count * (urls.count - 1) / 2
         let totalSteps = Double(urls.count + pairCount)

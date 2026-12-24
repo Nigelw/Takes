@@ -13,6 +13,7 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
     case noiseFloor
     case analogSource
     case lossyArtifacts
+    case transcode
     case bitstream
     case spectrogram
 
@@ -42,6 +43,7 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
         case .noiseFloor: return "Noise Floor (Quiet Passages)"
         case .analogSource: return "Analog Source Detection"
         case .lossyArtifacts: return "Lossy Encode Artifacts"
+        case .transcode: return "Transcode Detection"
         case .bitstream: return "MP3 Bitstream Inspection"
         case .spectrogram: return "Spectrogram"
         }
@@ -52,7 +54,7 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
         case .loudness, .noiseFloor, .bitstream: return .fast
         case .tonalBalance: return .fast
         case .spectrogram: return .average
-        case .analogSource, .lossyArtifacts: return .slow
+        case .analogSource, .lossyArtifacts, .transcode: return .slow
         }
     }
 
@@ -63,13 +65,15 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
         case .loudness:
             return "Whether the master is loud or quiet, and how heavily it's compressed or clipped."
         case .tonalBalance:
-            return "Bass/treble balance, whether it sounds muffled, and whether a \u{201C}lossless\u{201D} file is secretly a lossy transcode."
+            return "Bass and treble balance, muffling and high-frequency rolloff."
         case .noiseFloor:
             return "Background hiss audible in a track's quiet moments."
         case .analogSource:
             return "Whether the audio was ripped from vinyl or tape \u{2014} even under continuous music with no quiet gaps."
         case .lossyArtifacts:
-            return "Whether a lossy encode is low quality or from an early / badly configured encoder, and adds evidence that a lossless file is a transcode."
+            return "Whether the current encode shows pre-echo or other audible artifacts."
+        case .transcode:
+            return "Whether lossless audio shows traces of MP3 or AAC compression, or a lossy file shows traces of the other codec."
         case .bitstream:
             return "The original encoder and its settings, read straight from an MP3's frames."
         case .spectrogram:
@@ -90,6 +94,8 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
             return "Estimates a stationary noise floor by minimum statistics, tests whether that noise is decorrelated between channels, and looks for surface clicks and sub-30 Hz turntable rumble."
         case .lossyArtifacts:
             return "Measures pre-echo before sharp transients, high-frequency \u{201C}birdie\u{201D} flicker at the codec frame rate, and whether the highs collapse to mono (intensity stereo)."
+        case .transcode:
+            return "Searches for repeated gaps in transform coefficients at MP3 and AAC block boundaries. A cutoff alone can only suggest a closer look."
         case .bitstream:
             return "Parses MPEG frame headers and the Xing / LAME tag for encoder version, declared lowpass, bitrate mode, and intensity-stereo flags. MP3 files only; no decoding."
         case .spectrogram:

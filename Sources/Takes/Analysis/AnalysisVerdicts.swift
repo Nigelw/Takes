@@ -35,10 +35,6 @@ enum AnalysisVerdictBuilder {
     private static let audibleFloorDBFS = -60.0
     private static let pristineFloorDBFS = -90.0
 
-    /// A lossless file whose bandwidth stops below this fraction of Nyquist
-    /// (with a sharp shelf) is suspected of lossy ancestry.
-    private static let transcodeCutoffFractionOfNyquist = 0.91
-
     private static let lowBitrateMP3Kbps = 160.0
     private static let lowBitrateAACKbps = 128.0
 
@@ -52,7 +48,7 @@ enum AnalysisVerdictBuilder {
     ) -> [AnalysisVerdict] {
         // Each verdict group is gated on the module that measured it, so a
         // skipped analysis never asserts a (neutral-placeholder) negative.
-        // The encoding/authenticity verdicts read bandwidth, which the
+        // The encoding verdicts read bandwidth, which the
         // tonal-balance module produces.
         var verdicts: [AnalysisVerdict] = []
         if modules.contains(.loudness) {
@@ -66,7 +62,6 @@ enum AnalysisVerdictBuilder {
         }
         if modules.contains(.tonalBalance) {
             verdicts.append(contentsOf: encodingVerdicts(fileInfo: fileInfo, bandwidth: bandwidth))
-            verdicts.append(contentsOf: authenticityVerdicts(fileInfo: fileInfo, bandwidth: bandwidth))
         }
         return verdicts
     }
@@ -270,45 +265,6 @@ enum AnalysisVerdictBuilder {
         }
 
         return verdicts
-    }
-
-    // MARK: Authenticity (fake lossless)
-
-    private static func authenticityVerdicts(
-        fileInfo: AnalyzedFileInfo,
-        bandwidth: BandwidthMetrics
-    ) -> [AnalysisVerdict] {
-        guard fileInfo.isLosslessCodec else { return [] }
-
-        guard let cutoff = bandwidth.detectedCutoffHz,
-              cutoff < bandwidth.nyquistHz * transcodeCutoffFractionOfNyquist,
-              bandwidth.confidence != .low
-        else {
-            return [AnalysisVerdict(
-                category: .authenticity,
-                title: "Looks genuinely lossless",
-                detail: "Content extends to \(cutoffDescription(bandwidth)) with no codec-style cutoff shelf.",
-                tone: .good
-            )]
-        }
-
-        let sourceGuess: String
-        switch cutoff {
-        case ..<15_500: sourceGuess = "a low-bitrate lossy source"
-        case ..<17_000: sourceGuess = "a ~128 kbps MP3-class source"
-        case ..<19_500: sourceGuess = "a ~192 kbps lossy source"
-        default: sourceGuess = "a ~320 kbps MP3 / high-bitrate lossy source"
-        }
-
-        return [AnalysisVerdict(
-            category: .authenticity,
-            title: bandwidth.confidence == .high ? "Likely lossy transcode" : "Possible lossy transcode",
-            detail: String(
-                format: "Lossless container, but the spectrum stops hard at %.1f kHz (shelf ~%.0f dB deep) — consistent with %@.",
-                cutoff / 1_000, bandwidth.shelfDepthDB ?? 0, sourceGuess
-            ),
-            tone: bandwidth.confidence == .high ? .warning : .caution
-        )]
     }
 
     private static func cutoffDescription(_ bandwidth: BandwidthMetrics) -> String {

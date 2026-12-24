@@ -20,7 +20,7 @@ final class ComparisonController: ObservableObject {
     @Published private(set) var state: State = .idle
     /// The modules to run. The spectrogram is display-only and the comparison
     /// window never shows one, so it is off by default here.
-    @Published var selection: AnalysisSelection = .all.subtracting([.spectrogram])
+    @Published var selection: AnalysisSelection = .all.subtracting([.spectrogram, .transcode])
 
     private var analysisTask: Task<Void, Never>?
     private var configuredURLs: [URL] = []

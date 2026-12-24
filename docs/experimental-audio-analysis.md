@@ -1,9 +1,13 @@
 # Experimental Audio Analysis
 
+[Transcode detection](transcode-detection.md) supersedes the cutoff-only
+authenticity check in the single-file Analysis window. Treat the earlier
+benchmark results below as historical.
+
 Status: v2 complete (2026-07-04) — 29/29 corpus benchmark, full unit suite
 green. v1 complete earlier the same day (20/20).
 
-## v2: source provenance & encode quality (current phase)
+## v2: source provenance & encode quality
 
 Goal shift per Nigel: the headline output is **conclusions with evidence** —
 "this lossless file is actually a reencode", "this m4a appears to be sourced
@@ -109,7 +113,7 @@ UI yet; comparative (multi-file) analysis is a later phase.
 | Clearer or muffled? | Spectral centroid, 95% rolloff, treble/air share | Derived from the same average spectrum |
 | Background hiss (analog source)? | Noise floor level + spectral flatness of quiet frames | Frame RMS percentile → analyze quietest frames; broadband flat noise ⇒ hiss, tonal residue ⇒ room/bleed |
 | Poor-quality encoding? | Codec, bitrate, measured bandwidth | Container/codec info via AVFoundation + cutoff analysis |
-| Lossless file actually a lossy transcode? | High-frequency cutoff vs Nyquist | Detect sharp shelf in average spectrum; cutoff ≈16 kHz ⇒ ~128 kbps MP3 heritage, ≈19–20 kHz ⇒ high-bitrate MP3/AAC, no shelf ⇒ plausibly genuine |
+| Lossless file actually a lossy transcode? | MP3 and AAC transform grids | Look for repeated near-zero coefficients. A cutoff alone prompts review |
 
 ## Architecture
 
@@ -141,7 +145,7 @@ Sources/Takes/Analysis/
   level (1–8 kHz median). Scan downward from Nyquist for the highest frequency
   where the level recovers to within ~35 dB of the reference; a sharp drop
   (>25 dB within ~1 kHz) sustained to Nyquist marks a codec lowpass shelf.
-  Report cutoff + confidence; flag lossless containers with cutoff <0.44×sr.
+  Report cutoff and confidence. Source history is a separate module.
   Known mapping: ~16 kHz → MP3 ≈128 kbps; ~18–19 kHz → MP3 ≈192; ~20 kHz →
   MP3 320/V0 or AAC ≥256 (weak signal); ≥20.5 kHz/no shelf → plausibly genuine.
 - **Hiss**: rank 100 ms frames by RMS; take the 5th–20th percentile ("quiet
@@ -221,5 +225,5 @@ scripts/analysis-benchmark.sh analyze <files…>   # metrics for any files
   built as a separate multi-track feature; see
   [comparative-quality-analysis.md](comparative-quality-analysis.md).
 - True peak (4× oversampled) instead of sample peak
-- MP3/AAC frame-grid detection for stronger transcode evidence
+- Validate the experimental MP3/AAC grid detector on independent masters
 - Wow/flutter + click detection for vinyl sources

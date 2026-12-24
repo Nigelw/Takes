@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 // Benchmark CLI for the analysis engine. Compiled by
@@ -72,6 +73,9 @@ func describe(_ report: AudioAnalysisReport) -> String {
             + "  lowpass \(stream.declaredLowpassHz.map { format($0, 0) } ?? "—")"
             + "  IS \(stream.usesIntensityStereo)  js \(format(stream.jointStereoFrameFraction, 2))"
     }
+    if let history = report.transcode {
+        line += "\n    history: " + describe(history)
+    }
     line += "\n    verdicts: " + report.verdicts.map { "[\($0.category.rawValue)] \($0.title)" }.joined(separator: " | ")
     for conclusion in report.conclusions {
         line += "\n    ⇒ \(conclusion.statement) [\(conclusion.confidence)]"
@@ -80,6 +84,13 @@ func describe(_ report: AudioAnalysisReport) -> String {
         }
     }
     return line
+}
+
+func describe(_ history: TranscodeAssessment) -> String {
+    let scores = history.grids.map { grid in
+        "\(grid.family.rawValue)\(grid.upperBand ? "-high" : "") \(format(grid.contrast)) (weaker half \(format(grid.weakerHalf)), offset \(grid.offset), n=\(grid.windows))"
+    }
+    return ([history.finding.rawValue] + scores + [history.statement]).joined(separator: "\t")
 }
 
 // MARK: - Benchmark expectations
@@ -97,6 +108,7 @@ struct Expectation {
     var cutoffRange: ClosedRange<Double>?
     /// When true, a nil cutoff (full bandwidth) also satisfies `cutoffRange`.
     var cutoffMayBeFull = false
+    var history: TranscodeAssessment.Finding?
     var notes: String = ""
 }
 
@@ -104,17 +116,13 @@ struct Expectation {
 let expectations: [String: Expectation] = [
     "reference.wav": Expectation(
         lufs: -14.6 ... -12.6,
-        requiredVerdicts: ["Looks genuinely lossless"],
-        forbiddenVerdicts: ["transcode", "hiss", "muffled"],
-        requiredConclusions: ["no signs of lossy ancestry"],
+        forbiddenVerdicts: ["hiss", "muffled"],
         forbiddenConclusions: ["vinyl rip", "tape"],
-        cutoffRange: 20_000 ... 22_050, cutoffMayBeFull: true
+        cutoffRange: 20_000 ... 22_050, cutoffMayBeFull: true, history: .inconclusive
     ),
     "true_lossless.flac": Expectation(
         lufs: -14.6 ... -12.6,
-        requiredVerdicts: ["Looks genuinely lossless"],
-        forbiddenVerdicts: ["transcode"],
-        cutoffRange: 20_000 ... 22_050, cutoffMayBeFull: true
+        cutoffRange: 20_000 ... 22_050, cutoffMayBeFull: true, history: .inconclusive
     ),
     "loud.wav": Expectation(
         lufs: -6.6 ... -4.6,
@@ -128,7 +136,8 @@ let expectations: [String: Expectation] = [
         // A +6 dB/120 Hz shelf on bright synthetic material still leaves the
         // absolute tilt far below real-music norms, so single-file analysis
         // cannot honestly call it bass-heavy; comparative mode will.
-        forbiddenVerdicts: ["muffled", "transcode"],
+        forbiddenVerdicts: ["muffled"],
+        history: .inconclusive,
         notes: "absolute bass-tilt detection deferred to comparative mode"
     ),
     "tilt_bright.wav": Expectation(
@@ -161,19 +170,16 @@ let expectations: [String: Expectation] = [
         cutoffRange: 19_000 ... 22_050, cutoffMayBeFull: true
     ),
     "fake_lossless_mp3128.flac": Expectation(
-        requiredVerdicts: ["transcode"],
-        requiredConclusions: ["re-encode"],
         cutoffRange: 15_000 ... 17_500,
-        notes: "core trap case: MP3-128 wearing FLAC"
+        history: .evidence, notes: "core trap case: MP3-128 wearing FLAC"
     ),
     "fake_lossless_aac128.flac": Expectation(
-        requiredVerdicts: ["transcode"],
         cutoffRange: 13_000 ... 19_500,
-        notes: "trap case: AAC-128 wearing FLAC"
+        history: .evidence, notes: "trap case: AAC-128 wearing FLAC"
     ),
     "real_reference.wav": Expectation(
         forbiddenVerdicts: ["muffled", "hiss"],
-        notes: "AAC-283-sourced WAV; soft ~19-20k rolloff — either flag is defensible, so only sanity checks here"
+        history: .evidence, notes: "AAC-sourced music with a soft rolloff"
     ),
     "real_loud.wav": Expectation(
         lufs: -8.2 ... -6.2,
@@ -185,7 +191,7 @@ let expectations: [String: Expectation] = [
     "real_hiss.wav": Expectation(
         // v1's quiet-gap analysis can't see this (music never drops below
         // ≈ −20 dBFS); the v2 minimum-statistics floor is exactly the fix.
-        forbiddenVerdicts: ["muffled", "transcode"],
+        forbiddenVerdicts: ["muffled"],
         requiredConclusions: ["hiss"],
         forbiddenConclusions: ["vinyl rip"],
         notes: "v2 milestone: stationary hiss under gapless music"
@@ -214,7 +220,8 @@ let expectations: [String: Expectation] = [
         notes: "HF mono-ified before encoding — intensity-stereo tell"
     ),
     "transient_reference.wav": Expectation(
-        forbiddenConclusions: ["quality problems", "re-encode"],
+        forbiddenConclusions: ["quality problems"],
+        history: .insufficient,
         notes: "clean transient probe material"
     ),
     "transient_mp3_128.mp3": Expectation(
@@ -226,23 +233,24 @@ let expectations: [String: Expectation] = [
         notes: "320 kbps keeps transients clean — pre-echo contrast case"
     ),
     "transient_fake_lossless_mp3128.flac": Expectation(
-        requiredConclusions: ["re-encode"],
         cutoffRange: 15_000 ... 17_500,
-        notes: "pre-echo + shelf survive the FLAC wrapper"
+        history: .review, notes: "Sparse percussion retains a shelf but too few long blocks"
     ),
     "real_mp3_128.mp3": Expectation(
         requiredVerdicts: ["Lossy encode"],
         cutoffRange: 15_000 ... 17_500
     ),
     "real_fake_lossless_mp3128.flac": Expectation(
-        requiredVerdicts: ["transcode"],
         cutoffRange: 15_000 ... 17_500,
-        notes: "trap case on real music"
+        history: .evidence, notes: "trap case on real music"
     ),
 ]
 
 func check(_ report: AudioAnalysisReport, against expectation: Expectation) -> [String] {
     var failures: [String] = []
+    if let expected = expectation.history, report.transcode?.finding != expected {
+        failures.append("expected encoding history \(expected.rawValue)")
+    }
     let titles = report.verdicts.map(\.title)
 
     if let range = expectation.lufs {
@@ -297,6 +305,31 @@ guard let mode = arguments.first else {
 }
 
 switch mode {
+case "transcode-pcm":
+    // scripts/transcode-scan.py supplies an independent FFmpeg decode.
+    let args = Array(arguments.dropFirst())
+    guard args.count == 4, let rate = Double(args[1]) else {
+        print("usage: analysis-cli transcode-pcm <codec> <kbps> <original> <pcm.wav>")
+        exit(2)
+    }
+    do {
+        let url = URL(fileURLWithPath: args[2])
+        let pcm = try AVAudioFile(forReading: URL(fileURLWithPath: args[3]), commonFormat: .pcmFormatFloat32, interleaved: false)
+        let format = pcm.processingFormat
+        let info = AnalyzedFileInfo(
+            url: url, fileName: url.lastPathComponent, codecDescription: args[0],
+            sampleRateHz: format.sampleRate, channelCount: Int(format.channelCount), bitDepth: nil,
+            durationSeconds: Double(pcm.length) / format.sampleRate, dataRateKbps: rate,
+            isLosslessCodec: ["FLAC", "Apple Lossless", "PCM"].contains(args[0])
+        )
+        let report = try AudioAnalysisEngine.analyze(file: pcm, fileInfo: info, modules: [.transcode, .bitstream])
+        guard let history = report.transcode else { exit(1) }
+        print(describe(history))
+    } catch {
+        print(error.localizedDescription)
+        exit(1)
+    }
+
 case "analyze":
     for path in arguments.dropFirst() {
         let url = URL(fileURLWithPath: path)
