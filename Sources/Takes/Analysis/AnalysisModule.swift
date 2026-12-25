@@ -73,7 +73,7 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
         case .lossyArtifacts:
             return "Whether the current encode shows pre-echo or other audible artifacts."
         case .transcode:
-            return "Whether lossless audio shows traces of MP3 or AAC compression, or a lossy file shows traces of the other codec."
+            return "Look for earlier MP3 or AAC compression, including repeated MP3 encoding."
         case .bitstream:
             return "The original encoder and its settings, read straight from an MP3's frames."
         case .spectrogram:
@@ -95,7 +95,7 @@ enum AnalysisModule: String, CaseIterable, Identifiable, Sendable {
         case .lossyArtifacts:
             return "Measures pre-echo before sharp transients, high-frequency \u{201C}birdie\u{201D} flicker at the codec frame rate, and whether the highs collapse to mono (intensity stereo)."
         case .transcode:
-            return "Searches for repeated gaps in transform coefficients at MP3 and AAC block boundaries. A cutoff alone can only suggest a closer look."
+            return "Checks codec patterns and bandwidth. For 44.1 kHz stereo CBR 320 kbps MP3s, also checks aligned and shifted encodes."
         case .bitstream:
             return "Parses MPEG frame headers and the Xing / LAME tag for encoder version, declared lowpass, bitrate mode, and intensity-stereo flags. MP3 files only; no decoding."
         case .spectrogram:

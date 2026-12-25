@@ -1,96 +1,196 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Experimental single-file analysis window (Debug → Analysis, ⌘⌥Z).
-///
-/// Renders an `AudioAnalysisReport` as a scrollable dossier: a metadata header,
-/// the engine's plain-language verdicts, a strip of headline numbers, the
-/// rendered spectrogram, and a log-frequency average-spectrum plot. All four
-/// controller states (idle / analyzing / finished / failed) route through the
-/// same window, and a file drop is accepted in every one of them so a new file
-/// can always replace whatever is on screen.
+/// Shares one module selection across the queue. The source selection
+/// stays put while the worker advances so a report can be read in peace.
 struct AnalysisWindowView: View {
     @StateObject private var controller = AnalysisController()
-
-    /// Highlight state for the window-wide drop target, so a drag anywhere over
-    /// the window lights up regardless of which state view is showing.
     @State private var isDropTargeted = false
+    @State private var loading = false
+    @State private var noAudio = false
 
     var body: some View {
-        stateContent
-            .frame(minWidth: 680, minHeight: 520)
-            .background(WindowBackground().ignoresSafeArea())
-            .overlay {
-                if isDropTargeted {
-                    dropHighlightOverlay
-                }
+        HSplitView {
+            sidebar
+                .frame(minWidth: 220, idealWidth: 275, maxWidth: 430)
+                .background(.bar)
+            detail
+                .frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 800, minHeight: 520)
+        .background(WindowBackground().ignoresSafeArea())
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Theme.primary, lineWidth: 2)
+                    .background(Theme.primary.opacity(0.06))
+                    .padding(6)
+                    .allowsHitTesting(false)
             }
-            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                handleDrop(providers)
-            }
-    }
-
-    @ViewBuilder
-    private var stateContent: some View {
-        switch controller.state {
-        case .idle:
-            IdleView(onOpen: presentOpenPanel)
-        case .configuring(let url):
-            ConfigurationView(
-                fileURL: url,
-                selection: Binding(
-                    get: { controller.selection },
-                    set: { controller.selection = $0 }
-                ),
-                onAnalyze: { controller.runConfiguredAnalysis() },
-                onChooseAnotherFile: presentOpenPanel
-            )
-        case .analyzing(let fileName):
-            AnalyzingView(fileName: fileName)
-        case .finished(let report):
-            ResultsView(
-                report: report,
-                onReset: { controller.reset() },
-                onAdjust: { controller.reconfigure() },
-                onOpen: presentOpenPanel
-            )
-        case .failed(let fileName, let message):
-            FailureView(fileName: fileName, message: message, onReset: { controller.reset() })
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
+        .alert("No audio files found", isPresented: $noAudio) {
+            Button("OK", role: .cancel) {}
         }
     }
 
-    /// Indigo wash + inset border framing the whole window while a drag hovers,
-    /// mirroring the main window's import highlight so the drop affordance reads
-    /// the same everywhere.
-    private var dropHighlightOverlay: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Theme.primary, lineWidth: 2)
-            .background(Theme.primary.opacity(0.06))
-            .padding(6)
-            .allowsHitTesting(false)
-            .transition(.opacity)
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Sources").font(.headline)
+                Text("\(controller.items.count)").foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                if loading { ProgressView().controlSize(.small) }
+                Button(action: presentOpenPanel) {
+                    Label("Add Files", systemImage: "plus")
+                }
+                .disabled(loading)
+                .help("Add audio files or folders")
+            }
+            .padding(12)
+            Divider()
+            List(controller.items, selection: Binding(
+                get: { controller.selectedID },
+                set: { id in
+                    guard let id else { return }
+                    controller.selectedID = id
+                    controller.configuring = !controller.isAnalyzing && controller.selected?.isReady == true
+                }
+            )) { item in
+                HStack(spacing: 10) {
+                    statusIcon(item)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.url.lastPathComponent)
+                            .font(.body.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(item.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 4)
+                .help(item.url.path)
+                .tag(item.id)
+                .contextMenu {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            Divider()
+            if controller.isAnalyzing {
+                VStack(spacing: 8) {
+                    ProgressView(value: Double(controller.completed), total: Double(controller.total))
+                    HStack {
+                        Text("\(controller.completed) of \(controller.total) complete")
+                            .font(.caption).monospacedDigit()
+                        Spacer()
+                        Button(controller.stopping ? "Stopping…" : "Stop", action: controller.stop)
+                            .disabled(controller.stopping)
+                    }
+                }.padding(12)
+            } else {
+                VStack(spacing: 10) {
+                    if !controller.items.isEmpty && !controller.configuring {
+                        Button {
+                            controller.configuring = true
+                        } label: {
+                            Label("Choose Analyses…", systemImage: "slider.horizontal.3")
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    HStack {
+                        Button(action: controller.removeSelected) {
+                            Label("Remove", systemImage: "minus")
+                        }.disabled(controller.selectedID == nil)
+                        Spacer()
+                        Button("Clear All", action: controller.clear)
+                            .disabled(controller.items.isEmpty)
+                    }
+                }.padding(12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusIcon(_ item: AnalysisController.Item) -> some View {
+        switch item.state {
+        case .ready: Image(systemName: "waveform").foregroundStyle(.secondary)
+        case .analyzing: ProgressView().controlSize(.small)
+        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        case let .finished(report, check):
+            if case .measured(let result) = check, result.finding == .possibleRepeat {
+                Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+            } else if report.transcode?.finding == .evidence || report.transcode?.finding == .review {
+                Image(systemName: "magnifyingglass").foregroundStyle(.orange)
+            } else if case .unavailable = check {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            } else {
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if controller.items.isEmpty {
+            IdleView(onOpen: presentOpenPanel)
+        } else if controller.configuring {
+            ConfigurationView(controller: controller)
+        } else if let item = controller.selected {
+            switch item.state {
+            case .ready:
+                ContentUnavailableView(
+                    controller.isAnalyzing ? "Waiting to analyze" : "Ready to analyze",
+                    systemImage: "waveform", description: Text(item.url.lastPathComponent)
+                )
+            case .analyzing:
+                AnalyzingView(fileName: item.url.lastPathComponent)
+            case let .finished(report, check):
+                ResultsView(report: report, check: check).id(item.id)
+            case let .failed(message):
+                ContentUnavailableView(
+                    "Couldn’t analyze \(item.url.lastPathComponent)",
+                    systemImage: "exclamationmark.triangle", description: Text(message)
+                )
+            }
+        }
     }
 
     private func presentOpenPanel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            // Land on the configuration step, not straight into analysis, so
-            // the slow modules can be switched off before the run.
-            controller.prepare(fileAt: url)
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Add"
+        if panel.runModal() == .OK { add(panel.urls) }
+    }
+
+    private func add(_ urls: [URL]) {
+        loading = true
+        Task {
+            let files = await Task.detached {
+                AppOpenedURLResolver.audioFileURLs(from: urls)
+            }.value
+            controller.add(files)
+            noAudio = files.isEmpty
+            loading = false
         }
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
-            return false
-        }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            guard let url, AnalysisController.isSupportedAudioFile(url) else { return }
-            Task { @MainActor in
-                controller.prepare(fileAt: url)
-            }
+        guard !loading else { return false }
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !files.isEmpty else { return false }
+        loading = true
+        Task { @MainActor in
+            let urls = await AppOpenedURLResolver.droppedFileURLs(from: files)
+            add(urls)
         }
         return true
     }
@@ -121,7 +221,7 @@ private struct IdleView: View {
                     Image(systemName: "waveform.badge.magnifyingglass")
                         .font(.system(size: 42, weight: .light))
                         .foregroundStyle(Theme.primary)
-                    Text("Drop an audio file to analyze")
+                    Text("Drop audio files or folders")
                         .font(.headline)
                     Text("WAV, FLAC, MP3, AAC, and more")
                         .font(.caption)
@@ -129,9 +229,8 @@ private struct IdleView: View {
                 }
             }
 
-            Button("Open…", action: onOpen)
+            Button("Add Audio Files…", action: onOpen)
                 .controlSize(.large)
-                .keyboardShortcut("o", modifiers: .command)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -144,11 +243,8 @@ private struct IdleView: View {
 /// how it works. Analysis is CPU-heavy, so this is where the slow modules get
 /// switched off before the (potentially long) run. All start enabled.
 private struct ConfigurationView: View {
-    let fileURL: URL
-    @Binding var selection: AnalysisSelection
-    let onAnalyze: () -> Void
-    let onChooseAnotherFile: () -> Void
-
+    @ObservedObject var controller: AnalysisController
+    private var selection: AnalysisSelection { controller.selection }
     private var modules: [AnalysisModule] { AnalysisModule.allCases }
     private var allSelected: Bool { selection.count == modules.count }
 
@@ -163,10 +259,15 @@ private struct ConfigurationView: View {
                             isOn: Binding(
                                 get: { selection.contains(module) },
                                 set: { isOn in
-                                    if isOn { selection.insert(module) } else { selection.remove(module) }
+                                    if isOn { controller.selection.insert(module) } else { controller.selection.remove(module) }
                                 }
                             )
                         )
+                        if module == .transcode && selection.contains(.transcode) {
+                            Toggle("Check three more 30-second passages in eligible MP3s", isOn: $controller.extraPassages)
+                                .font(.callout)
+                                .padding(.horizontal, 12)
+                        }
                     }
                 }
                 .padding(24)
@@ -179,47 +280,50 @@ private struct ConfigurationView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Choose Analyses")
-                .font(.title2.bold())
-            HStack(spacing: 8) {
-                Image(systemName: "waveform")
-                    .foregroundStyle(Theme.primary)
-                Text(fileURL.lastPathComponent)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            HStack {
+                Text("Choose Analyses")
+                    .font(.title2.bold())
+                Spacer()
+                if controller.selected?.isReady == false {
+                    Button("Back to Report") { controller.configuring = false }
+                }
             }
-            Text("Each analysis runs independently. Switch off the slow ones you don't need to speed up the run.")
+            Text("Choose one set of checks for the batch. You can read completed reports while the remaining files run.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-
-            HStack(spacing: 12) {
-                Button(allSelected ? "Deselect All" : "Select All") {
-                    selection = allSelected ? [] : .all
+            HStack(spacing: 16) {
+                Button("Transcode Checks Only") {
+                    controller.selection = [.transcode, .bitstream]
                 }
-                .buttonStyle(.link)
-                .font(.callout)
+                Button(allSelected ? "Deselect All" : "Select All") {
+                    controller.selection = allSelected ? [] : .all
+                }
             }
+            .buttonStyle(.link)
+            .font(.callout)
             .padding(.top, 4)
         }
     }
 
     private var footer: some View {
         HStack {
-            Button("Choose Different File…", action: onChooseAnotherFile)
-            Spacer()
             Text(selectionSummary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button("Analyze", action: onAnalyze)
-                .keyboardShortcut(.return, modifiers: [])
-                .buttonStyle(.borderedProminent)
-                .disabled(selection.isEmpty)
+            Spacer()
+            let count = controller.pending
+            if count > 0 && count < controller.items.count {
+                Button("Reanalyze All") { controller.run(all: true) }
+            }
+            Button(count == 0 ? "Reanalyze All" : count == 1 ? "Analyze 1 File" : "Analyze \(count) Files") {
+                controller.run(all: count == 0)
+            }
+            .keyboardShortcut(.defaultAction)
+            .buttonStyle(.borderedProminent)
         }
-        .padding(.horizontal, 24)
+        .disabled(selection.isEmpty)
+        .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .background(.bar)
     }
@@ -335,43 +439,23 @@ private struct AnalyzingView: View {
     }
 }
 
-// MARK: - Failure
-
-/// Terminal error state with a route back to idle.
-private struct FailureView: View {
-    let fileName: String
-    let message: String
-    let onReset: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 34))
-                .foregroundStyle(.orange)
-            Text("Couldn't analyze \(fileName)")
-                .font(.headline)
-            Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
-            Button("Analyze Another File…", action: onReset)
-                .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-}
-
 // MARK: - Results
 
 /// The full report, top to bottom: header + metadata, verdicts, headline number
 /// strip, spectrogram, and average-spectrum plot.
 private struct ResultsView: View {
     let report: AudioAnalysisReport
-    let onReset: () -> Void
-    let onAdjust: () -> Void
-    let onOpen: () -> Void
+    let check: MP3RepeatCheck?
+
+    private var conclusions: [SourceConclusion] {
+        // The native MP3 report checks for a prior AAC encode. Suppress
+        // its broad negative headline when the additional test has evidence.
+        if case .measured(let result) = check, result.finding == .possibleRepeat,
+           report.transcode?.finding == .inconclusive {
+            return report.conclusions.filter { $0.kind != .uncertainHistory }
+        }
+        return report.conclusions
+    }
 
     /// Whether any headline-number cell has real data to show.
     private var hasKeyNumbers: Bool {
@@ -384,12 +468,9 @@ private struct ResultsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
-                // Headline conclusions sit directly under the metadata header —
-                // above the per-category verdicts — because they are the whole
-                // feature's payoff ("this FLAC is a re-encode"). Rendered only
-                // when the engine reached one; no empty-state placeholder.
-                if !report.conclusions.isEmpty {
-                    ConclusionsList(conclusions: report.conclusions)
+                if let check { RepeatCard(check: check) }
+                if !conclusions.isEmpty {
+                    ConclusionsList(conclusions: conclusions)
                 }
                 if !report.verdicts.isEmpty {
                     VerdictList(verdicts: report.verdicts)
@@ -426,12 +507,6 @@ private struct ResultsView: View {
                     .font(.title2.bold())
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Spacer(minLength: 16)
-                // Re-run the same file with different toggles without reopening.
-                Button("Adjust Analyses", action: onAdjust)
-                    .controlSize(.regular)
-                Button("Analyze Another File…", action: onReset)
-                    .controlSize(.regular)
             }
             Text(metadataLine)
                 .font(.callout)
@@ -1113,5 +1188,55 @@ private enum AnalysisFormat {
             return kHz == kHz.rounded() ? "\(Int(kHz))k" : String(format: "%.1fk", kHz)
         }
         return "\(Int(hz))"
+    }
+}
+
+// MARK: - Repeated MP3 encoding
+
+private struct RepeatCard: View {
+    let check: MP3RepeatCheck
+
+    var body: some View {
+        switch check {
+        case .unavailable(let reason):
+            SectionCard(title: "MP3 repeat check unavailable") {
+                Text(reason).foregroundStyle(.secondary)
+            }
+        case .measured(let result):
+            SectionCard(title: result.title) {
+                if result.finding == .unsupported {
+                    Text("Requires a 44.1 kHz stereo MP3 encoded at a constant 320 kbps without intensity stereo.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label(alignedSummary(result), systemImage: "square.stack.3d.up")
+                    ForEach(Array(result.passages.enumerated()), id: \.offset) { index, passage in
+                        Label(phaseSummary(passage, index), systemImage: "waveform")
+                            .foregroundStyle(passage.finding == .possibleShift ? Color.orange : Color.primary)
+                    }
+                    if let error = result.passageError {
+                        Text(error).foregroundStyle(.secondary)
+                    }
+                    Text("The aligned check uses up to 104 seconds. The shifted check uses up to 30 seconds per passage. Later passages are supporting evidence only. These checks can miss repeats and cannot determine the original bitrate.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func alignedSummary(_ result: MP3RepeatResult) -> String {
+        if result.pairsFinding == .insufficient { return "Aligned check · Insufficient audio" }
+        let finding = result.pairsFinding == .possibleRepeat ? "Possible repeat" : "Inconclusive"
+        let ratio = result.ratio.map { String(format: " · Pair ratio %.3f", $0) } ?? ""
+        return "Aligned check · \(finding)\(ratio)"
+    }
+
+    private func phaseSummary(_ phase: MP3RepeatResult.Phase, _ index: Int) -> String {
+        let prefix = "Shifted check · \(index / 2):\(index % 2 == 0 ? "00" : "30")"
+        if phase.finding == .insufficient { return prefix + " · Insufficient audio" }
+        if phase.finding == .possibleShift, let peak = phase.peak {
+            return prefix + " · Possible repeat at phase \(peak) samples"
+        }
+        return prefix + " · Inconclusive"
     }
 }

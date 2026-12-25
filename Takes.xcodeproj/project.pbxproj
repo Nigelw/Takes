@@ -90,6 +90,11 @@
 		F20000000000000000000012 /* TrackSimilarityClustering.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* TrackSimilarityClustering.swift */; };
 		F20000000000000000000013 /* TrackMetadataMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000003 /* TrackMetadataMatcherTests.swift */; };
 		F20000000000000000000014 /* TrackSimilarityClusteringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000004 /* TrackSimilarityClusteringTests.swift */; };
+		BD2000000000000000000100 /* MP3RepeatScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD2000000000000000000200 /* MP3RepeatScanner.swift */; };
+		BD2000000000000000000101 /* mp3_repeat.py in Resources */ = {isa = PBXBuildFile; fileRef = BD2000000000000000000201 /* mp3_repeat.py */; };
+		BD2000000000000000000102 /* mp3_phase.py in Resources */ = {isa = PBXBuildFile; fileRef = BD2000000000000000000202 /* mp3_phase.py */; };
+		BD2000000000000000000103 /* mp3-pairs.c in Resources */ = {isa = PBXBuildFile; fileRef = BD2000000000000000000203 /* mp3-pairs.c */; };
+		BD2000000000000000000104 /* mp3-phase.c in Resources */ = {isa = PBXBuildFile; fileRef = BD2000000000000000000204 /* mp3-phase.c */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -189,6 +194,11 @@
 		F20000000000000000000002 /* TrackSimilarityClustering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackSimilarityClustering.swift; sourceTree = "<group>"; };
 		F20000000000000000000003 /* TrackMetadataMatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackMetadataMatcherTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000004 /* TrackSimilarityClusteringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackSimilarityClusteringTests.swift; sourceTree = "<group>"; };
+		BD2000000000000000000200 /* MP3RepeatScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MP3RepeatScanner.swift"; sourceTree = "<group>"; };
+		BD2000000000000000000201 /* mp3_repeat.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "scripts/mp3_repeat.py"; sourceTree = SOURCE_ROOT; };
+		BD2000000000000000000202 /* mp3_phase.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = "scripts/mp3_phase.py"; sourceTree = SOURCE_ROOT; };
+		BD2000000000000000000203 /* mp3-pairs.c */ = {isa = PBXFileReference; lastKnownFileType = text; path = "scripts/analysis-cli/mp3-pairs.c"; sourceTree = SOURCE_ROOT; };
+		BD2000000000000000000204 /* mp3-phase.c */ = {isa = PBXFileReference; lastKnownFileType = text; path = "scripts/analysis-cli/mp3-phase.c"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -260,6 +270,11 @@
 			children = (
 				A1000000000000000000D009 /* AnalogSourceDSP.swift */,
 				A1000000000000000000D005 /* AnalysisController.swift */,
+				BD2000000000000000000204 /* mp3-phase.c */,
+				BD2000000000000000000203 /* mp3-pairs.c */,
+				BD2000000000000000000202 /* mp3_phase.py */,
+				BD2000000000000000000201 /* mp3_repeat.py */,
+				BD2000000000000000000200 /* MP3RepeatScanner.swift */,
 				A1000000000000000000D002 /* AnalysisDSP.swift */,
 				A1000000000000000000D001 /* AnalysisModels.swift */,
 				A1000000000000000000D010 /* AnalysisModule.swift */,
@@ -444,6 +459,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000029 /* Assets/Assets.xcassets in Resources */,
+				BD2000000000000000000104 /* mp3-phase.c in Resources */,
+				BD2000000000000000000103 /* mp3-pairs.c in Resources */,
+				BD2000000000000000000102 /* mp3_phase.py in Resources */,
+				BD2000000000000000000101 /* mp3_repeat.py in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -464,6 +483,7 @@
 				A1000000000000000000D019 /* AnalogSourceDSP.swift in Sources */,
 				A1000000000000000000D020 /* AnalysisModule.swift in Sources */,
 				A1000000000000000000D015 /* AnalysisController.swift in Sources */,
+				BD2000000000000000000100 /* MP3RepeatScanner.swift in Sources */,
 				A1000000000000000000D012 /* AnalysisDSP.swift in Sources */,
 				A1000000000000000000E011 /* ComparativeModels.swift in Sources */,
 				A1000000000000000000D01A /* LossyArtifactDSP.swift in Sources */,

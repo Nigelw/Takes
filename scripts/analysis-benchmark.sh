@@ -6,6 +6,7 @@
 #   scripts/analysis-benchmark.sh analyze F1 F2…           # ad-hoc metrics
 #   scripts/analysis-benchmark.sh compare F1 F2…           # ad-hoc comparison
 #   scripts/analysis-benchmark.sh compare-benchmark        # comparative pairs
+#   scripts/analysis-benchmark.sh build                    # compile only
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,6 +60,9 @@ if [[ "$needs_build" == 1 ]]; then
 fi
 
 mode="${1:-benchmark}"
+if [[ "$mode" == "build" ]]; then
+    exit 0
+fi
 if [[ "$mode" == "benchmark" || "$mode" == "compare-benchmark" ]]; then
     if [[ ! -d "$CORPUS_DIR" ]]; then
         echo "corpus not found at $CORPUS_DIR — run scripts/make-analysis-corpus.sh first" >&2
