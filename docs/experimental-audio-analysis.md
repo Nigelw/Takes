@@ -1,8 +1,10 @@
 # Experimental Audio Analysis
 
 [Transcode detection](transcode-detection.md) supersedes the cutoff-only
-authenticity check in the single-file Analysis window. Treat the earlier
-benchmark results below as historical.
+authenticity check. The [Analysis window](transcode-detection.md#try-it)
+now accepts batches of files and folders and shows a separate report for
+each source. It includes experimental [double MP3 checks](double-mp3.md).
+Treat the earlier window descriptions and benchmark results below as historical.
 
 Status: v2 complete (2026-07-04) — 29/29 corpus benchmark, full unit suite
 green. v1 complete earlier the same day (20/20).

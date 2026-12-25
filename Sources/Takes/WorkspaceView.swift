@@ -691,20 +691,7 @@ struct WorkspaceView: View {
             ? .newComparison : coordinator.captureImportDestination()
         let undoManager = undoManager ?? mainWindow?.undoManager
         Task { @MainActor in
-            var urls: [URL] = []
-            for provider in files {
-                let url: URL? = await withCheckedContinuation { continuation in
-                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { value, _ in
-                        let url: URL?
-                        if let value = value as? URL { url = value }
-                        else if let data = value as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
-                        else if let text = value as? String { url = URL(string: text) }
-                        else { url = nil }
-                        continuation.resume(returning: url)
-                    }
-                }
-                if let url { urls.append(url) }
-            }
+            let urls = await AppOpenedURLResolver.droppedFileURLs(from: files)
             await submitExternalAudio(
                 AppOpenedURLResolver.audioFileURLs(from: urls), destination: destination,
                 undoManager: undoManager

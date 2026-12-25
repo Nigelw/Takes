@@ -238,3 +238,107 @@ final class TranscodeDetectorTests: XCTestCase {
         XCTAssertFalse(detector.results().contains(where: \.matches))
     }
 }
+
+@MainActor
+final class AnalysisBatchTests: XCTestCase {
+    private func waitForBatch(_ controller: AnalysisController) async throws {
+        let deadline = ContinuousClock.now + .seconds(90)
+        while controller.isAnalyzing {
+            if ContinuousClock.now >= deadline {
+                controller.stop()
+                throw CocoaError(.userCancelled)
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testOrderedQueueDeduplicatesAndResumesAfterStop() async throws {
+        let controller = AnalysisController()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("missing.wav")
+        let alias = root.appendingPathComponent("alias.wav")
+        let broken = root.appendingPathComponent("broken.wav")
+        try Data([0]).write(to: broken)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: broken)
+        controller.add([url, broken, url, alias])
+        XCTAssertEqual(controller.items.map { $0.url.lastPathComponent }, ["missing.wav", "broken.wav"])
+        controller.selection = []
+        controller.run(all: false)
+        XCTAssertFalse(controller.isAnalyzing)
+        controller.selection = [.transcode]
+        controller.run(all: false)
+        controller.stop()
+        try await waitForBatch(controller)
+        XCTAssertEqual(controller.pending, 2)
+        controller.run(all: false)
+        controller.add([root.appendingPathComponent("later.mp3")])
+        controller.selectedID = controller.items[1].id
+        controller.clear()
+        try await waitForBatch(controller)
+        XCTAssertEqual(controller.completed, 3)
+        XCTAssertEqual(controller.total, 3)
+        XCTAssertEqual(controller.selected?.url.lastPathComponent, "broken.wav")
+        for item in controller.items {
+            guard case .failed = item.state else { return XCTFail("Missing per-file error") }
+        }
+        controller.removeSelected()
+        XCTAssertEqual(controller.items.count, 2)
+        controller.clear()
+        XCTAssertNil(controller.selected)
+        XCTAssertTrue(controller.items.isEmpty)
+    }
+
+    func testBundledMP3WorkerWithMixedBatch() async throws {
+        for resource in ["mp3_repeat.py", "mp3_phase.py", "mp3-pairs.c", "mp3-phase.c"] {
+            XCTAssertNotNil(Bundle.main.url(forResource: resource, withExtension: nil))
+        }
+        let fm = FileManager.default
+        let roots = ["/opt/homebrew", "/usr/local"]
+        guard let ffmpeg = roots.map({ $0 + "/bin/ffmpeg" }).first(where: fm.isExecutableFile(atPath:)),
+              roots.contains(where: { fm.fileExists(atPath: $0 + "/opt/mpg123/include/mpg123.h") })
+        else { throw XCTSkip("The experimental scanner needs FFmpeg and mpg123.") }
+
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        func encode(_ name: String, _ args: [String], rate: String = "320k") throws -> URL {
+            let url = dir.appendingPathComponent(name + ".mp3")
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: ffmpeg)
+            task.arguments = ["-nostdin", "-v", "error"] + args + ["-c:a", "libmp3lame", "-b:a", rate, url.path]
+            try task.run()
+            task.waitUntilExit()
+            XCTAssertEqual(task.terminationStatus, 0)
+            return url
+        }
+        let noise = ["-f", "lavfi", "-i", "anoisesrc=c=pink:s=1:r=44100:d=14:a=0.3",
+                     "-f", "lavfi", "-i", "anoisesrc=c=pink:s=2:r=44100:d=14:a=0.3",
+                     "-filter_complex", "amerge=inputs=2"]
+        let first = try encode("first", noise, rate: "128k")
+        let aligned = try encode("aligned", ["-i", first.path])
+        let shifted = try encode("shifted ’ 137", ["-i", first.path, "-af", "atrim=start_sample=137"])
+        let direct = try encode("direct", noise)
+        let batch = AnalysisController()
+        batch.add([first, aligned, dir.appendingPathComponent("missing.wav"), shifted, direct])
+        batch.selection = [.transcode, .bitstream]
+        batch.run(all: false)
+        try await waitForBatch(batch)
+        let results = batch.items.compactMap { item -> MP3RepeatResult? in
+            if case .finished(_, .measured(let result)) = item.state { return result }
+            if case .finished(_, .unavailable(let error)) = item.state { XCTFail(error) }
+            return nil
+        }
+        XCTAssertEqual(results.map(\.finding), [.unsupported, .possibleRepeat, .possibleRepeat, .inconclusive])
+        XCTAssertEqual(results.first(where: { $0.phase?.finding == .possibleShift })?.phase?.peak, 439)
+        XCTAssertTrue(results.contains { $0.pairsFinding == .possibleRepeat })
+        XCTAssertEqual(batch.completed, 5)
+        batch.selection = [.bitstream]
+        batch.run(all: true)
+        try await waitForBatch(batch)
+        guard case .finished(_, nil) = batch.items[1].state else {
+            return XCTFail("Disabling Transcode Detection must skip both checks")
+        }
+    }
+}

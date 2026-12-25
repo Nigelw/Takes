@@ -93,6 +93,18 @@ func describe(_ history: TranscodeAssessment) -> String {
     return ([history.finding.rawValue] + scores + [history.statement]).joined(separator: "\t")
 }
 
+// Keep the unrounded decision and the selected probe together. In particular,
+// a displayed contrast of 6.0 can fall on either side of the threshold.
+func historyRecord(_ report: AudioAnalysisReport) -> [String: Any] {
+    guard let history = report.transcode else { preconditionFailure("Transcode module required") }
+    let grids: [[String: Any]] = history.grids.map { grid in
+        ["family": grid.family.rawValue, "upper": grid.upperBand, "match": grid.matches,
+         "contrast": grid.contrast, "weakerHalf": grid.weakerHalf,
+         "offset": grid.offset, "windows": grid.windows]
+    }
+    return ["finding": history.finding.rawValue, "grids": grids]
+}
+
 // MARK: - Benchmark expectations
 
 struct Expectation {
@@ -297,6 +309,7 @@ let arguments = CommandLine.arguments.dropFirst()
 guard let mode = arguments.first else {
     print("""
         usage: analysis-cli analyze <file...>
+               analysis-cli transcode-json <original> [ffmpeg.wav]
                analysis-cli benchmark <corpus-dir>
                analysis-cli compare <file...>
                analysis-cli compare-benchmark <corpus-dir>
@@ -305,6 +318,36 @@ guard let mode = arguments.first else {
 }
 
 switch mode {
+case "transcode-json":
+    let paths = arguments.dropFirst().map { URL(fileURLWithPath: $0) }
+    guard (1...2).contains(paths.count) else { exit(2) }
+    do {
+        let modules: AnalysisSelection = [.transcode, .bitstream]
+        let start = ProcessInfo.processInfo.systemUptime
+        let report = try AudioAnalysisEngine.analyze(fileAt: paths[0], modules: modules)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        let info = report.fileInfo
+        var record: [String: Any] = [
+            "native": historyRecord(report), "seconds": elapsed, "codec": info.codecDescription,
+            "sampleRate": info.sampleRateHz, "duration": info.durationSeconds
+        ]
+        if paths.count == 2 {
+            // Hold metadata and bitstream inspection fixed across decoders.
+            let pcm = try AVAudioFile(forReading: paths[1], commonFormat: .pcmFormatFloat32, interleaved: false)
+            guard pcm.processingFormat.sampleRate == info.sampleRateHz,
+                  Int(pcm.processingFormat.channelCount) == info.channelCount else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            record["ffmpeg"] = historyRecord(try AudioAnalysisEngine.analyze(
+                file: pcm, fileInfo: info, modules: modules
+            ))
+        }
+        print(String(decoding: try JSONSerialization.data(withJSONObject: record, options: .sortedKeys), as: UTF8.self))
+    } catch {
+        FileHandle.standardError.write(Data("\(paths[0].lastPathComponent): \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+
 case "transcode-pcm":
     // scripts/transcode-scan.py supplies an independent FFmpeg decode.
     let args = Array(arguments.dropFirst())

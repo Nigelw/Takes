@@ -1,4 +1,5 @@
 .build/
+__pycache__/
 build/
 .claude/worktrees/
 .codex/worktrees/

@@ -80,6 +80,7 @@ enum AudioAnalysisEngine {
 
             var monoMix = [Float]()
             while file.framePosition < file.length {
+                try Task.checkCancellation()
                 try file.read(into: buffer, frameCount: chunkFrameCount)
                 let frameCount = Int(buffer.frameLength)
                 guard frameCount > 0, let channelData = buffer.floatChannelData else { break }
