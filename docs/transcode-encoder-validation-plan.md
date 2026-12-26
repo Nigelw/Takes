@@ -4,9 +4,56 @@ How often does Takes flag a second MP3 encode when the
 final file is 320 kbps, and how often does it raise the same flag on a
 single encode from a trusted master?
 
-**Start by reproducing the existing LAME results.** Then build LAME 3.92,
-LAME 3.96 and Shine for a ten-track pilot.
-Keep the detector thresholds fixed throughout this study.
+**The public expansion is in progress.** The
+[pilot, passage checks and verified expansion](transcode-encoder-pilot.md)
+are complete. The verified audit passed all 10,200 shared cases.
+The user prioritises avoiding false warnings, even at the cost of some
+missed repeats. Keep the reference detector frozen. Test changes separately.
+
+## Handoff
+
+Work from `main`. The scanner is a clean export of `320fa44` under the
+private run directory. No app code or thresholds have changed. The
+experiment scripts, manifests and logs are local to this Mac. They are
+excluded from Git. On another machine the checkout alone is insufficient.
+
+From the repository root, locate the run and check its journals before
+starting work.
+
+```sh
+cd "Private/Transcode verification/baseline.i7isvq/pilot"
+python3 progress.py
+```
+
+- Read `Results.md` here and `../README.md` for the baseline. Keep the
+  original case lists. Never rerun a freeze command on existing manifests.
+- If the expansion holds the lock, let it finish. Follow `remaining.log`,
+  `public-controls.log` or `public.log` as appropriate. The journal counts
+  in `progress.py` take precedence over this checkpoint.
+- All 7,650 cases in `extra/` passed. The other ten tracks are in `rows/`.
+  `verified-headlines.csv` pools only the shared 255 cases per track.
+  The pilot-only edits remain in the pilot results.
+- The wrapper checks source hashes, skips successful cases by ID and
+  audits the final set. Native decoding and Apple AAC require macOS
+  Core Audio access.
+- All 1,200 public controls passed the audit. If interrupted, resume with
+  `python3 expansion.py public`. It reuses those controls and completes
+  the 25,500 public cases. Keep public histories separate from verified
+  masters. Helix remains unscored.
+- Public checkpoint at 11:49 UTC on 26 December 2026. 11,800 successful
+  cases, 40 complete tracks, zero errors. Check `progress.py` for live
+  counts. The journal grows while each track is in progress.
+- Run `python3 matrix_audit.py verified`, `python3 matrix_audit.py controls`
+  or `python3 matrix_audit.py public` after the corresponding stage.
+  Check the resulting `*-headlines.csv`, `*-by-case.csv` and `*-paired.csv`.
+  The verified audit requires all 10,200 common cases. The public
+  summaries compare each case to its own unencoded and direct controls.
+- After the public audit run `python3 strata.py public` for the groups
+  derived from public controls, `python3 aac_suspects.py` for additional
+  checks on AAC conversions, and `python3 matrix_report.py public` for
+  the local report. The AAC checks need macOS audio access.
+- Update this checkpoint after each audit. Keep personal filenames,
+  per-recording decisions and generated audio private.
 
 ## Starting point
 
@@ -35,14 +82,14 @@ Count the 10 pilot tracks once in the 40. Report the public set separately.
 
 ## 1. Reproduce the baseline
 
-- [ ] Record the detector commit, local changes, macOS version, decoder
+- [x] Record the detector commit, local changes, macOS version, decoder
   and encoder versions, including the LAME library linked to FFmpeg.
-- [ ] Confirm the verified folder still contains the same 40 tracks as
+- [x] Confirm the verified folder still contains the same 40 tracks as
   `Private/Transcode verification/phase-verified-scored.jsonl`. Check the
   public manifest at `Private/Transcode verification/Public library/Manifest.jsonl`
   for 68 tracks at 44.1 kHz and 32 at 48 kHz. Use only its sibling folder
   `Ready for Takes` for public inputs.
-- [ ] Run the existing checks below. They require the macOS command line
+- [x] Run the existing checks below. They require the macOS command line
   tools, Python 3, FFmpeg with libmp3lame and both AAC encoders, ffprobe
   and mpg123. Save stderr alongside each result.
 
@@ -65,11 +112,47 @@ wc -l "$run"/*.jsonl
 ```
 
 **Done when** the same 40 sources each have 20 repeat cases (800 rows),
-18 MP3 320 cases (720 rows) and 27 recovery cases (1,080 rows). Check
-case IDs and decisions against the earlier results. The saved
-`320-verified.jsonl` covers only 14 sources, so compare overlapping rows
-and use the research notes for the 40-track totals. Resolve unexplained
-changes in direct controls before expanding.
+18 MP3 320 cases (720 rows) and 27 recovery cases (1,080 rows). Match
+each source and case to the corresponding file in
+`Private/Transcode verification`. Compare decisions and use the research
+notes to cross-check totals. Resolve unexplained changes in direct
+controls before expanding.
+
+| New output | Earlier results for the same 40 tracks |
+| --- | --- |
+| `repeats.jsonl` | `phase-verified-scored.jsonl` |
+| `mp3-320.jsonl` | `320-music.jsonl` |
+| `recovery.jsonl` | `320-recovery.jsonl` |
+
+Reserve `320-verified.jsonl` for `mp3-320-full`. It covers 14 whole tracks
+and uses the same case names as the excerpt run. Check the mode and
+duration before comparing results.
+
+### Reproduction at 320fa44
+
+The repeat tests reproduced all 800 decisions and the MP3 320 benchmark
+reproduced all 720. The recovery run reproduced 1,079 of 1,080 decisions.
+All direct controls agreed. One
+MP3 256 → Apple AAC 320 result moved from inconclusive to MP3 evidence.
+The score changed from 5.98 to 6.01 across the threshold of 6.
+
+In a separate check, byte-identical copies of that AAC file produced
+both scores when the filename length or optional comparison argument
+changed. A diagnostic build captured different sample values at the
+detector input. The largest first-channel difference was 0.000000179
+on a scale where 1 is full amplitude. Each of the two sample buffers
+consistently produced its corresponding score.
+
+A standalone `AVAudioFile` reader reproduced the same two first-channel
+sample hashes without invoking Takes. The same path gave different
+hashes when an unused command-line argument was present. Six successive
+reads within each process agreed. Four names for the same file,
+including names of different lengths, agreed for each argument list.
+In this follow-up the instrumented Takes CLI gave one score throughout.
+The filename is not a detection input. The reason for the variation in
+decoding remains open. Save the exact invocation and repeat
+borderline results before comparing AAC encoders. Keep the original
+decision in the main results and report the repeat separately.
 
 ## 2. Build the encoder inventory
 
@@ -86,8 +169,9 @@ reproducible. The order below is a proposal.
 | Desktop software | Apple Music MP3, older iTunes MP3/AAC, Fraunhofer MP3, Xing, MusicMatch Jukebox and Nero AAC | Reproduce common import and conversion workflows where a suitable installation is available. |
 | Windows | Windows Media Player 9–11 on XP, 12 on Windows 7, and a later Windows setup where available | Test MP3 ripping and lossy WMA separately. Prioritise WMA 128 → MP3 320. |
 
-- [ ] Start with the [LAME archive](https://sourceforge.net/projects/lame/files/lame/),
-  [Shine](https://github.com/toots/shine) and [Helix](https://github.com/maikmerten/hmp3).
+- [x] Build the pilot MP3 tools from the [LAME archive](https://sourceforge.net/projects/lame/files/lame/)
+  and [Shine](https://github.com/toots/shine). Leave
+  [Helix](https://github.com/maikmerten/hmp3) unscored for now.
   Keep builds isolated from system tools. Record source URL, checksum,
   version, build changes, supported settings and exact command or UI preset.
   Mark unavailable versions explicitly. Label modern rebuilds separately
@@ -107,7 +191,24 @@ reproducible. The order below is a proposal.
 conversion, or has a recorded blocker. Continue the available tests while
 legacy environments are pending.
 
+### Pilot tools checked
+
+LAME 3.92, 3.96 and Shine 4.0.1 were rebuilt locally for Apple Silicon.
+They passed a one-excerpt setup check alongside LAME 4.0, Apple AAC and
+FFmpeg 9.0.1 native AAC. The check covered 58 direct settings and 11
+conversions. All six tools produced repeatable decoded audio on a second
+direct 320 kbps run.
+
+On 44.1 kHz input, LAME 3.92 switched to 22.05 kHz at 64 kbps and
+32 kHz at 96 kbps. LAME 3.96 switched to 24 kHz at 64 kbps. Three extra
+checks confirmed that `--resample 44.1` kept the input rate. Include
+both automatic and fixed-rate versions of those presets in the pilot.
+
 ## 3. Run the ten-track pilot
+
+Completed 287 cases on each of ten recordings from eight albums.
+The [pilot report](transcode-encoder-pilot.md) describes the case
+selection, checks, costs and limits.
 
 Select ten verified recordings across as many albums as possible. Include
 quiet, dense, bright and naturally bandwidth-limited passages. Use the
@@ -152,12 +253,32 @@ runtime and storage estimates for the larger run.
 
 ## 4. Freeze and expand
 
-- [ ] Before expanding, save the case list, exclusions, reserved encoder,
+- [x] Before expanding, save the case list, exclusions, reserved encoder,
   sampling rules and decision thresholds. Keep controls, the full
   first-bitrate sweep and all 320 → 320 pairs. If runtime is high, reduce
   secondary edit combinations first and record the choice.
-- [ ] Run the agreed matrix on all 40 verified tracks. Repeat a fixed
-  subset on full tracks and later passages to check excerpt sensitivity.
+- [x] Run the 12 controls and all 16 MP3 320 → 320 pairs on all 40
+  verified tracks. Repeat eight controls and four same-encoder pairs on
+  later passages and full-length files for eight tracks.
+- [x] Evaluate timing confirmation on 560 full files and 292 short
+  files. Keep the discovery track separate. Rerun the audits locally
+  with `python3 test_consensus.py`, `python3 confirmation_summary.py --full`
+  and `python3 short_summary.py --full`. The aggregate tables are in
+  `confirmation/summary.csv` and the short decisions in `confirmation/short.csv`.
+- [x] Finish the remaining 227 cases on each of the other 30 verified
+  tracks. The frozen expansion retains 1- and 137-sample trims and
+  the gain change. The other four trim lengths stay in the pilot.
+- [x] Check the public controls. Of 68 recordings at 44.1 kHz, three
+  already showed MP3 evidence, one showed AAC evidence and five received
+  a bandwidth review. Five recordings accounted for 16 repeat warnings
+  in 272 single MP3 encodes. The 32 recordings at 48 kHz had ten
+  bandwidth reviews and no codec labels. Their repeat checks are
+  unsupported. These observations do not establish source history.
+- [x] Recheck the six public recordings with a codec label or repeat
+  warning across four longer-file passages per encoder. All five with
+  repeat warnings showed recurring timing clues with at least three
+  encoders. Preserve these cases in the paired summaries. Keep the
+  selected follow-up out of accuracy estimates.
 - [ ] Run the frozen matrix on the 100 public tracks. Compare each result
   with its own source and direct control. Flag ambiguous starting files
   separately. A new flag after conversion is measurable even when the
@@ -203,7 +324,9 @@ starts a new evaluation.
 
 | When | Decision to make | Working default |
 | --- | --- | --- |
-| Before the pilot | Which encoder should remain unseen until the final evaluation? | Reserve Helix if available. Otherwise choose another independent implementation before scoring. |
+| Before changing the detector | Does the same timing shift in two passages hold up on independent masters, short clips and quiet openings? | Evaluate separately from the frozen matrix. Treat a lone timing clue as inconclusive. Keep the independent coefficient test. |
+| Before interpreting borderline AAC results | Why do byte-identical files produce different native samples? | Preserve both sample buffers and test a fixed decoding path. |
+| Before final scoring | Is the reserved Helix encoder available? | Leave Helix unscored. If unavailable, reserve another independent implementation before examining its results. |
 | Before legacy testing | Which original installers, Windows licences, VMs and CD drives are available? Is a historical rebuild sufficient for each question? | Start with source builds. Defer claims about a specific application until its output is tested. |
 | After the pilot | Which old FFmpeg AAC versions and desktop presets reflect the collection? How many full tracks and edit combinations fit the time budget? | Use observed tags, pilot cost and coverage gaps to lock the next case list. |
 | Before changing support | Should we investigate 48 kHz, near-zero trims, or a change of alignment within one track first? | Measure each gap separately. Keep the current format limits until direct controls pass. |
