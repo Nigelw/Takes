@@ -93,6 +93,10 @@ xcodebuild \
 
 ## Read when relevant
 
+- Read the [metadata editor specification](docs/metadata-editor.md) and
+  [implementation checklist](docs/metadata-editor-implementation.md) before
+  working on tag editing, purchaser information removal or playlist privacy
+  badges. The checklist tracks planned work and verification by phase.
 - [Playlist row drag](docs/playlist-row-drag.md) explains AppKit's count-badge
   behavior, the main-window drop-target constraints, and manual drag checks.
 - [Window layouts](docs/window-layouts.md) describes Showcase and Compact,

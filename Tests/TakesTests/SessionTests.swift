@@ -345,10 +345,14 @@ struct SessionTests {
             window.orderFront(nil)
             try await Task.sleep(for: .milliseconds(200))
         }
-        func press(x: CGFloat, fromTop: CGFloat) throws {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        func press(x: CGFloat, fromTop: CGFloat, dragOut: Bool = false) throws {
+            let start = CGPoint(x: x, y: window.frame.height - fromTop)
+            let events: [NSEvent.EventType] = dragOut ? [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+                                                      : [.leftMouseDown, .leftMouseUp]
+            for type in events {
+                let outside = dragOut && type != .leftMouseDown
                 window.sendEvent(try #require(NSEvent.mouseEvent(
-                    with: type, location: CGPoint(x: x, y: window.frame.height - fromTop), modifierFlags: [],
+                    with: type, location: outside ? CGPoint(x: x, y: start.y - 60) : start, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                     eventNumber: 0, clickCount: 1, pressure: 1
                 )))
@@ -372,7 +376,15 @@ struct SessionTests {
         #expect(menuButton.convert(menuButton.menuOrigin, to: nil) == control)
 
         // The layout half, then the menu half near its top, middle and bottom.
-        try press(x: control.x + 14, fromTop: 19)
+        let frame = window.frame
+        let root = try #require(window.contentView?.superview)
+        let point = CGPoint(x: control.x + 14, y: buttonFrame.midY)
+        let button = try #require(root.hitTest(root.convert(point, from: nil)) as? NSButton)
+        #expect(!button.mouseDownCanMoveWindow)
+        try press(x: point.x, fromTop: 19, dragOut: true)
+        #expect(window.frame == frame)
+        #expect(switched == 0)
+        try press(x: point.x, fromTop: 19)
         #expect(switched == 1)
         for (count, y) in [10.0, 19, 28].enumerated() {
             try press(x: buttonFrame.midX, fromTop: y)

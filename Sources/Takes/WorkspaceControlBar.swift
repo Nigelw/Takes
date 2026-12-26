@@ -481,6 +481,7 @@ struct WorkspaceLayoutControl: View {
 
     let visibility: WorkspaceVisibility
     @Binding var isMenuOpen: Bool
+    @State private var pressed = false
     let switchLayout: () -> Void
     let toggle: (WorkspaceVisibility.Region) -> Void
 
@@ -492,7 +493,11 @@ struct WorkspaceLayoutControl: View {
                     .frame(width: 16, height: 16)
                     .frame(width: Self.layoutSegmentWidth, height: Self.height)
             }
-            .buttonStyle(KeyStyle())
+            .buttonStyle(KeyStyle(pressed: pressed))
+            .overlay {
+                LayoutButtonTarget(pressed: $pressed, action: switchLayout)
+                    .accessibilityHidden(true)
+            }
             .help(title)
             .accessibilityLabel(title)
             Color.clear.frame(width: TitlebarKeys.separatorWidth, height: 1).allowsHitTesting(false)
@@ -517,13 +522,57 @@ struct WorkspaceLayoutControl: View {
     }
 
     private struct KeyStyle: ButtonStyle {
+        let pressed: Bool
+
         func makeBody(configuration: Configuration) -> some View {
+            let isPressed = pressed || configuration.isPressed
             configuration.label
-                .offset(y: configuration.isPressed ? TransportButtonMotion.pressedGlyphOffset : 0)
-                .animation(TransportButtonMotion.press, value: configuration.isPressed)
+                .offset(y: isPressed ? TransportButtonMotion.pressedGlyphOffset : 0)
+                .animation(TransportButtonMotion.press, value: isPressed)
                 .contentShape(Rectangle())
-                .titlebarKey(configuration.isPressed ? .pressed : .raised)
+                .titlebarKey(isPressed ? .pressed : .raised)
         }
+    }
+}
+
+/// AppKit needs a button under the pointer to exclude the layout toggle
+/// from window dragging. SwiftUI handles keyboard and accessibility actions.
+private struct LayoutButtonTarget: NSViewRepresentable {
+    @Binding var pressed: Bool
+    let action: () -> Void
+
+    final class Target: NSButton {
+        var configuration: LayoutButtonTarget?
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func mouseDown(with event: NSEvent) {
+            configuration?.pressed = isEnabled
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            configuration?.pressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            configuration?.pressed = false
+            if isEnabled && bounds.contains(convert(event.locationInWindow, from: nil)) {
+                configuration?.action()
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Target {
+        let button = Target(frame: .zero)
+        button.isTransparent = true
+        button.isBordered = false
+        button.refusesFirstResponder = true
+        button.setAccessibilityElement(false)
+        return button
+    }
+
+    func updateNSView(_ button: Target, context: Context) {
+        button.configuration = self
+        button.isEnabled = context.environment.isEnabled
     }
 }
 
