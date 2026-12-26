@@ -60,6 +60,62 @@ the final step. Two verified originals received bandwidth reviews.
 Neither received a codec label. These results use seconds 20–50,
 so they do not rule out false warnings on other passages.
 
+Leaving out one album at a time moved the 320 → 320 detection rate
+between 71.2% and 74.4%. This measures sensitivity to the eight albums
+we have. It cannot tell us how well the result generalises to other music.
+
+## Public recordings
+
+We completed all 25,500 comparisons on the 100 public recordings.
+Their earlier histories are unknown. Of the 68 recordings at 44.1 kHz,
+three showed MP3 evidence and one showed AAC evidence before conversion.
+Five others received a bandwidth review. Five recordings accounted for
+all 16 repeat warnings after a single new MP3 encode, including the
+three with earlier MP3 evidence.
+
+The first column of results counts every repeat warning after two
+new MP3 encodes. The second counts warnings only when the same final
+encoder gave an inconclusive result after a single encode. That leaves
+1,024 eligible comparisons per bitrate. The last column excludes all
+five recordings with any direct repeat warning. This stricter subset
+still has unknown history.
+
+| First MP3 | All 68 recordings | New warnings vs matched control | 63 recordings with no direct repeat warning |
+| --- | ---: | ---: | ---: |
+| 128 kbps | 1,088/1,088 | 1,024/1,024 | 1,008/1,008 |
+| 192 kbps | 1,086/1,088 | 1,022/1,024 | 1,006/1,008 |
+| 256 kbps | 1,057/1,088 | 993/1,024 | 981/1,008 |
+| 320 kbps | 774/1,088 | 710/1,024 | 704/1,008 |
+
+The remaining 32 public recordings were at 48 kHz. The repeat
+detector returned unsupported for all 5,312 MP3 outputs at that rate.
+The separate native check identified earlier MP3 compression in 102/128
+MP3 128 → FLAC cases and 54/128 MP3 320 → FLAC cases at 48 kHz.
+Across both sample rates, all 23 cases with a codec label outside the
+known conversion steps came from recordings that had already produced
+a codec label before conversion.
+
+### Checking unexpected public warnings
+
+We started longer encodes at second 20 and checked the first four
+passages. All five recordings with direct repeat warnings showed a
+recurring timing clue with at least three final encoders. That pattern
+is consistent with earlier compression. File provenance is still unknown.
+
+Of 1,768 supported AAC → MP3 conversions, 56 triggered repeat warnings.
+For 53, the matched single MP3 encode already had a warning. The
+remaining three came from two recordings and all showed a shift of 288
+samples. Both Apple and FFmpeg AAC 320 → LAME 4.0 warnings on one
+recording disappeared under the proposed confirmation rule. On the
+other recording, FFmpeg AAC 256 → Shine still produced a warning in
+two of four passages. None survived the two-half check on the short clips.
+
+We reproduced those three conversion paths and two matched direct MP3s
+on each of the 40 verified recordings from second 20 to the end. Both
+rules produced zero warnings across the 200 files. Four files showed
+the 288-sample clue in one later passage only. These tests cannot
+resolve the earlier histories of the two public recordings.
+
 ## Why timing matters
 
 The detector looks for two clues. One tests relationships between

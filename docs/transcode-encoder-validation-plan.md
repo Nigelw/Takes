@@ -4,18 +4,44 @@ How often does Takes flag a second MP3 encode when the
 final file is 320 kbps, and how often does it raise the same flag on a
 single encode from a trusted master?
 
-**The public expansion is in progress.** The
-[pilot, passage checks and verified expansion](transcode-encoder-pilot.md)
-are complete. The verified audit passed all 10,200 shared cases.
-The user prioritises avoiding false warnings, even at the cost of some
-missed repeats. Keep the reference detector frozen. Test changes separately.
+**The frozen comparison is complete.** All 10,200 verified and 25,500
+public cases passed the audit. Read the [results](transcode-encoder-pilot.md)
+before starting another run. Prioritise avoiding false warnings, even at
+the cost of some missed repeats. Keep the reference detector frozen.
+Test changes separately.
+
+## Acceptance target and next steps
+
+**The agreed target is a false-warning rate below 1%** for the
+review-only MP3 repeat warning. The current study does not establish
+that rate. The verified tracks have already guided development and
+the public recordings have unknown histories.
+
+1. Freeze the decision rule, encoder mix and sample size before scoring.
+   Use one primary single-encode test per independent, representative
+   recording. With zero false warnings, 299 such tests put the one-sided
+   95% exact binomial upper bound below 1%. If any warnings occur, report
+   the bound for the observed count. Extra encodes of the same music are
+   paired checks.
+2. Test the proposed timing rule on independent masters. Keep the
+   coefficient test. Require the same shift in at least two of four
+   passages. Evaluate short clips separately. Include quiet openings
+   and changes of timing within a track. Keep the known Shine example
+   as a regression check outside the independent count.
+3. For the next encoder comparison build the historical LAME versions
+   listed in section 2 in a new private run directory. Preserve the
+   pilot inventory and case IDs. Include unedited same-version 320
+   repeats, both directions across versions and direct controls.
+   Keep Helix unscored for the independent evaluation.
 
 ## Handoff
 
-Work from `main`. The scanner is a clean export of `320fa44` under the
-private run directory. No app code or thresholds have changed. The
-experiment scripts, manifests and logs are local to this Mac. They are
-excluded from Git. On another machine the checkout alone is insufficient.
+Maintain this plan and the results on `main`. Detector code and scanner
+scripts live on `transcode-detection`. The study used a clean export of
+`320fa44` under the private run directory. No app code or thresholds
+have changed. The experiment scripts, manifests and logs are local to
+this Mac and excluded from Git. Reproducing the study on another
+machine requires those files and the private recordings.
 
 From the repository root, locate the run and check its journals before
 starting work.
@@ -27,22 +53,16 @@ python3 progress.py
 
 - Read `Results.md` here and `../README.md` for the baseline. Keep the
   original case lists. Never rerun a freeze command on existing manifests.
-- If the expansion holds the lock, let it finish. Follow `remaining.log`,
-  `public-controls.log` or `public.log` as appropriate. The journal counts
-  in `progress.py` take precedence over this checkpoint.
+- At 12:47 UTC on 26 December 2026 all jobs had finished. The expected
+  journal counts are 2,870 pilot, 7,650 additional verified and 25,500
+  public, with zero errors. The pilot includes 320 extra edit cases
+  outside the shared matrix. No encodes need repeating.
 - All 7,650 cases in `extra/` passed. The other ten tracks are in `rows/`.
   `verified-headlines.csv` pools only the shared 255 cases per track.
   The pilot-only edits remain in the pilot results.
-- The wrapper checks source hashes, skips successful cases by ID and
-  audits the final set. Native decoding and Apple AAC require macOS
-  Core Audio access.
-- All 1,200 public controls passed the audit. If interrupted, resume with
-  `python3 expansion.py public`. It reuses those controls and completes
-  the 25,500 public cases. Keep public histories separate from verified
-  masters. Helix remains unscored.
-- Public checkpoint at 11:49 UTC on 26 December 2026. 11,800 successful
-  cases, 40 complete tracks, zero errors. Check `progress.py` for live
-  counts. The journal grows while each track is in progress.
+- The 1,200 public controls are included once in the public audit.
+  The local reports are `Verified.html`, `Public.html`, `Passages.html`
+  and `Report.html`. Read `Results.md` for the underlying CSVs.
 - Run `python3 matrix_audit.py verified`, `python3 matrix_audit.py controls`
   or `python3 matrix_audit.py public` after the corresponding stage.
   Check the resulting `*-headlines.csv`, `*-by-case.csv` and `*-paired.csv`.
@@ -52,6 +72,10 @@ python3 progress.py
   derived from public controls, `python3 aac_suspects.py` for additional
   checks on AAC conversions, and `python3 matrix_report.py public` for
   the local report. The AAC checks need macOS audio access.
+- The additional verified check in `verified-aac/` passed all 200 cases.
+  From second 20 to the end, the three AAC → MP3 paths and two direct
+  encodes on all 40 tracks produced no opening or confirmed warnings.
+  Recheck with `python3 verified_aac.py --audit`.
 - Update this checkpoint after each audit. Keep personal filenames,
   per-recording decisions and generated audio private.
 
@@ -279,7 +303,7 @@ runtime and storage estimates for the larger run.
   repeat warnings showed recurring timing clues with at least three
   encoders. Preserve these cases in the paired summaries. Keep the
   selected follow-up out of accuracy estimates.
-- [ ] Run the frozen matrix on the 100 public tracks. Compare each result
+- [x] Run the frozen matrix on the 100 public tracks. Compare each result
   with its own source and direct control. Flag ambiguous starting files
   separately. A new flag after conversion is measurable even when the
   source history is unknown.
@@ -307,9 +331,8 @@ false flags versus 320 → 320 repeats caught** for each final encoder.
   denominator. Show unsupported and failed cases alongside it. Never count
   a bandwidth warning as evidence of a second MP3 encode.
 - Show uncertainty by independent recording or session. Thousands of
-  conversions of 40 tracks still represent 40 tracks. For planning, zero
-  false flags in 300 independent representative controls would put the
-  one-sided 95% upper bound near 1% for one predefined test.
+  conversions of 40 tracks still represent 40 tracks. Compare the
+  one-sided 95% upper bound with the agreed target for the primary test.
 - Save private case data and publish only aggregate findings and reproducible
   methods. Keep samples, derivatives, paths, third-party binaries and VM
   images out of Git and release bundles. Record rights and provenance in
@@ -330,5 +353,5 @@ starts a new evaluation.
 | Before legacy testing | Which original installers, Windows licences, VMs and CD drives are available? Is a historical rebuild sufficient for each question? | Start with source builds. Defer claims about a specific application until its output is tested. |
 | After the pilot | Which old FFmpeg AAC versions and desktop presets reflect the collection? How many full tracks and edit combinations fit the time budget? | Use observed tags, pilot cost and coverage gaps to lock the next case list. |
 | Before changing support | Should we investigate 48 kHz, near-zero trims, or a change of alignment within one track first? | Measure each gap separately. Keep the current format limits until direct controls pass. |
-| Before independent evaluation | What false-warning rate is acceptable for a review-only feature? Where can we obtain independent masters with documented histories? | Set the acceptable rate and sample size together before scoring. Keep the public recordings separate. |
+| Before independent evaluation | Where can we obtain independent masters with documented histories? | Select representative recordings and freeze the encoder mix before scoring. Keep the public recordings separate. |
 | Before changing the UI | Should WMA, Vorbis or Opus receive named findings? How should Takes present weak or local evidence? | Show only validated codec labels. Preserve an inconclusive outcome and avoid claims about original bitrate or sound quality. |
