@@ -46,7 +46,7 @@ final class AnalysisController: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published var selectedID: URL?
     @Published var selection: AnalysisSelection = .all
-    @Published var extraPassages = false
+    @Published var checkMP3Timing = true
     @Published var configuring = false
     @Published private(set) var isAnalyzing = false
     @Published private(set) var stopping = false
@@ -100,7 +100,7 @@ final class AnalysisController: ObservableObject {
         }
         guard let first = items.firstIndex(where: \.isReady) else { return }
         let modules = selection
-        let passages = extraPassages
+        let checkTiming = checkMP3Timing
         let scanner = MP3RepeatScanner()
         selectedID = items[first].id
         configuring = false
@@ -122,7 +122,7 @@ final class AnalysisController: ObservableObject {
                 let url = items[index].url
                 items[index].state = .analyzing
                 do {
-                    let result = try await Self.analyze(url, modules: modules, scanner: scanner, passages: passages)
+                    let result = try await Self.analyze(url, modules: modules, scanner: scanner, checkTiming: checkTiming)
                     try Task.checkCancellation()
                     items[index].state = result
                 } catch {
@@ -138,14 +138,14 @@ final class AnalysisController: ObservableObject {
     }
 
     private nonisolated static func analyze(
-        _ url: URL, modules: AnalysisSelection, scanner: MP3RepeatScanner, passages: Bool
+        _ url: URL, modules: AnalysisSelection, scanner: MP3RepeatScanner, checkTiming: Bool
     ) async throws -> Item.State {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         try Task.checkCancellation()
         let report = try AudioAnalysisEngine.analyze(fileAt: url, modules: modules)
         try Task.checkCancellation()
-        let check = try await scanner.check(report, extraPassages: passages)
+        let check = try await scanner.check(report, checkTiming: checkTiming)
         return .finished(report, check)
     }
 }

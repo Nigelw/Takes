@@ -102,10 +102,13 @@ def measure(groups):
                 weaker=weaker, globalScore=raw[peak], currentScore=raw[0])
 
 
-def scan(tools, path, start=0):
+def scan(tools, path, start=0, end=None):
     # Suppress gapless trimming on the FINAL decode only. Removing encoder
     # padding here would move the current grid away from phase zero.
-    trim = ["-af", f"atrim=start_sample={start},asetpts=PTS-STARTPTS"] if start else []
+    bounds = f"start_sample={start}"
+    if end is not None:
+        bounds += f":end_sample={end}"
+    trim = ["-af", f"atrim={bounds},asetpts=PTS-STARTPTS"] if start or end is not None else []
     with subprocess.Popen([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-flags2", "+skip_manual",
         "-i", path, "-map", "0:a:0", *trim, "-t", "30", "-f", "f32le", "pipe:1"

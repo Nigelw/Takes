@@ -290,6 +290,49 @@ final class AnalysisBatchTests: XCTestCase {
         XCTAssertTrue(controller.items.isEmpty)
     }
 
+    func testRepeatRequiresMatchingPositiveShiftsOrAlignedEvidence() throws {
+        // A single 288-sample shift occurred on a verified direct encode.
+        let response = Data(#"{"finding":"inconclusive","ratio":0.997}"#.utf8)
+        var result = try JSONDecoder().decode(MP3RepeatResult.self, from: response)
+        result.passages = [
+            .init(startSample: 0, finding: .possibleShift, peak: 288),
+            .init(startSample: 1_323_072, finding: .inconclusive, peak: 288),
+            .init(startSample: 2_646_144, finding: .possibleShift, peak: 287)
+        ]
+        XCTAssertEqual(result.finding, .inconclusive)
+        XCTAssertTrue(result.confirmedShifts.isEmpty)
+        result.passages.append(.init(startSample: 3_969_216, finding: .possibleShift, peak: 287))
+        XCTAssertEqual(result.finding, .possibleRepeat)
+        XCTAssertEqual(result.confirmedShifts, [287])
+
+        result.passages.removeLast()
+        result.passageNote = "Partial scan"
+        XCTAssertEqual(result.finding, .inconclusive)
+        XCTAssertEqual(MP3RepeatResult(pairsFinding: .possibleRepeat, ratio: 1.2).finding, .possibleRepeat)
+        XCTAssertEqual(MP3RepeatResult(pairsFinding: .insufficient, ratio: nil).finding, .insufficient)
+        XCTAssertEqual(MP3RepeatResult(pairsFinding: .unsupported, ratio: nil).finding, .unsupported)
+    }
+
+    func testTimingPassagesAreDisjointAndPreserveTheGranuleGrid() {
+        XCTAssertEqual(MP3RepeatScanner.passageRanges(duration: 9), [])
+        XCTAssertEqual(MP3RepeatScanner.passageRanges(duration: 30),
+                       [0..<661_824, 661_824..<1_323_000])
+        XCTAssertEqual(MP3RepeatScanner.passageRanges(duration: 300).map(\.lowerBound),
+                       [0, 1_323_072, 2_646_144, 3_969_216])
+        for duration in [10.5, 14, 29, 30, 34, 35, 36, 61, 92, 100, 120, 180] {
+            let ranges = MP3RepeatScanner.passageRanges(duration: duration)
+            XCTAssertTrue((2...4).contains(ranges.count))
+            for range in ranges {
+                XCTAssertEqual(range.lowerBound % 576, 0)
+                XCTAssertTrue((220_500...1_323_000).contains(range.count))
+                XCTAssertLessThanOrEqual(range.upperBound, Int(duration * 44_100))
+            }
+            for (a, b) in zip(ranges, ranges.dropFirst()) {
+                XCTAssertLessThanOrEqual(a.upperBound, b.lowerBound)
+            }
+        }
+    }
+
     func testBundledMP3WorkerWithMixedBatch() async throws {
         for resource in ["mp3_repeat.py", "mp3_phase.py", "mp3-pairs.c", "mp3-phase.c"] {
             XCTAssertNotNil(Bundle.main.url(forResource: resource, withExtension: nil))
@@ -331,9 +374,23 @@ final class AnalysisBatchTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(results.map(\.finding), [.unsupported, .possibleRepeat, .possibleRepeat, .inconclusive])
-        XCTAssertEqual(results.first(where: { $0.phase?.finding == .possibleShift })?.phase?.peak, 439)
+        guard case .finished(let report, .measured(let shiftedResult)) = batch.items[3].state else {
+            return XCTFail("Expected a timing check on the shifted file")
+        }
+        XCTAssertEqual(shiftedResult.passages.map(\.shift), [439, 439])
+        XCTAssertEqual(shiftedResult.confirmedShifts, [439])
+        XCTAssertEqual(shiftedResult.pairsFinding, .inconclusive)
         XCTAssertTrue(results.contains { $0.pairsFinding == .possibleRepeat })
+        XCTAssertEqual(batch.items[3].summary, "Possible MP3 repeat")
         XCTAssertEqual(batch.completed, 5)
+        let alignedCheck = try await MP3RepeatScanner().check(report, checkTiming: false)
+        guard case .measured(let alignedOnly) = alignedCheck else {
+            return XCTFail("Expected the aligned check to run independently")
+        }
+        XCTAssertTrue(alignedOnly.passages.isEmpty)
+        XCTAssertEqual(alignedOnly.finding, .inconclusive)
+        let item = AnalysisController.Item(url: shifted, state: .finished(report, alignedCheck))
+        XCTAssertNotEqual(item.summary, "Possible MP3 repeat")
         batch.selection = [.bitstream]
         batch.run(all: true)
         try await waitForBatch(batch)

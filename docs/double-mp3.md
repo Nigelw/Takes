@@ -19,6 +19,27 @@ It uses the Xcode command line tools and Homebrew installations of
 read the originals without writing audio files. No data leaves the Mac.
 The native analysis still works without these dependencies.
 
+## How the Analysis window decides
+
+The aligned coefficient test can flag a possible repeat by itself.
+The timing test requires the same shift, in samples, to clear all
+thresholds in at least two separate passages. Any two can agree, even
+when the first passage suggests a different shift. The report marks
+isolated shifts separately. A weak peak at the same offset cannot
+confirm a shift. Turning off the timing option leaves the aligned
+test enabled.
+
+The app checks up to four 30-second passages starting 2,297 granules
+apart. It uses a shorter last passage if at least five seconds remain.
+If the second start would leave less than five seconds, the app splits
+up to the first 30 seconds into two parts. It rounds the split up to
+a 576-sample boundary to preserve the timing grid. Both parts must
+contain at least five seconds. Otherwise only the aligned test runs.
+
+The [passage study](transcode-encoder-pilot.md#follow-up-on-560-full-length-files)
+explains why this rule replaced the opening-only decision in the app.
+The CLI below preserves the original measurements for comparison.
+
 ## Aligned coefficient test
 
 Development used the 36 earlier project excerpts. We selected the statistic
@@ -234,7 +255,7 @@ scripts/double-mp3.py --sweep "$samples/Lossless" > Private/sweep.jsonl
 scripts/double-mp3.py --phase --reencode "$samples"/{Live*,Low*,Old*,Original*,Questionable*,Tape*,Vinyl*} > Private/phase-library.jsonl
 ```
 
-With `--phase`, `pairsFinding` records the original decision and
+In the CLI with `--phase`, `pairsFinding` records the original decision and
 `phase.finding` records the shifted-grid decision. Either positive produces
 `possible-repeat`. Both tests must lack support to return `insufficient`.
 Treat `phase.peak` as a candidate only. The summary counts wrong phases as

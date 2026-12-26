@@ -1,7 +1,7 @@
 import Foundation
 
-/// Supplemental evidence for the Analysis window only. Keep the CLI's
-/// decision separate from the native codec and bandwidth assessment.
+/// The Analysis window combines independent aligned and timing checks.
+/// The CLI's single-passage benchmark remains a separate baseline.
 struct MP3RepeatResult: Decodable, Sendable {
     enum Finding: String, Decodable {
         case possibleRepeat = "possible-repeat"
@@ -9,25 +9,41 @@ struct MP3RepeatResult: Decodable, Sendable {
         case unsupported, insufficient, inconclusive
     }
 
-    struct Phase: Decodable {
+    struct Phase: Decodable, Sendable {
+        let startSample: Int
         let finding: Finding
         let peak: Int?
-        let score: Double?
-        let weaker: Double?
+
+        var shift: Int? { finding == .possibleShift ? peak : nil }
     }
 
-    let finding: Finding
-    let pairsFinding: Finding?
+    let pairsFinding: Finding
     let ratio: Double?
-    let phase: Phase?
-    var later: [Phase] = []
-    var passageError: String?
+    var passages: [Phase] = []
+    var passageNote: String?
 
+    // The first worker request returns just the coefficient test.
     enum CodingKeys: String, CodingKey {
-        case finding, pairsFinding, ratio, phase
+        case pairsFinding = "finding", ratio
     }
 
-    var passages: [Phase] { [phase].compactMap { $0 } + later }
+    var confirmedShifts: Set<Int> {
+        var seen = Set<Int>()
+        var matches = Set<Int>()
+        for shift in passages.compactMap(\.shift) {
+            if !seen.insert(shift).inserted { matches.insert(shift) }
+        }
+        return matches
+    }
+
+    var finding: Finding {
+        if pairsFinding == .unsupported || pairsFinding == .possibleRepeat { return pairsFinding }
+        if !confirmedShifts.isEmpty { return .possibleRepeat }
+        if pairsFinding == .insufficient && passages.allSatisfy({ $0.finding == .insufficient }) {
+            return .insufficient
+        }
+        return .inconclusive
+    }
 
     var title: String {
         switch finding {
@@ -50,6 +66,7 @@ actor MP3RepeatScanner {
     private struct Request: Encodable {
         let path: String
         let start: Int?
+        let end: Int?
     }
 
     private struct Failure: Error, Decodable {
@@ -92,9 +109,9 @@ actor MP3RepeatScanner {
         try process.run()
     }
 
-    private func request<T: Decodable>(_ url: URL, start: Int? = nil) throws -> T {
+    private func request<T: Decodable>(_ url: URL, passage: Range<Int>? = nil) throws -> T {
         try Task.checkCancellation()
-        let request = Request(path: url.path, start: start)
+        let request = Request(path: url.path, start: passage?.lowerBound, end: passage?.upperBound)
         var data = try JSONEncoder().encode(request)
         data.append(10)
         try input.fileHandleForWriting.write(contentsOf: data)
@@ -112,27 +129,52 @@ actor MP3RepeatScanner {
         return try decoder.decode(T.self, from: response)
     }
 
-    func check(_ report: AudioAnalysisReport, extraPassages: Bool) throws -> MP3RepeatCheck? {
+    /// Start each passage on the MP3 granule grid so offsets are comparable.
+    /// Match the study's two halves for clips without a second 30-second start.
+    static func passageRanges(duration: Double) -> [Range<Int>] {
+        let rate = 44_100, granule = 576
+        let minimum = 5 * rate, length = 30 * rate
+        guard duration.isFinite, duration >= 10 else { return [] }
+        func roundUp(_ n: Int) -> Int { (n + granule - 1) / granule * granule }
+        let stride = roundUp(length)
+        let frames = Int(min(duration * Double(rate), Double(4 * stride)))
+        if frames < stride + minimum {
+            let end = min(length, frames)
+            let split = roundUp(end / 2)
+            guard end - split >= minimum else { return [] }
+            return [0..<split, split..<end]
+        }
+        return (0..<4).compactMap { i in
+            let start = i * stride
+            guard frames - start >= minimum else { return nil }
+            return start..<min(start + length, frames)
+        }
+    }
+
+    func check(_ report: AudioAnalysisReport, checkTiming: Bool) throws -> MP3RepeatCheck? {
         let file = report.fileInfo
         guard report.analyzedModules.contains(.transcode), file.codecDescription == "MP3" else { return nil }
         guard file.channelCount == 2, file.sampleRateHz == 44_100,
               report.mp3Stream.map({ $0.meanBitrateKbps == 320 && !$0.usesIntensityStereo }) ?? true
         else {
-            return .measured(MP3RepeatResult(finding: .unsupported, pairsFinding: nil, ratio: nil, phase: nil))
+            return .measured(MP3RepeatResult(pairsFinding: .unsupported, ratio: nil))
         }
         do {
             try startWorker()
             var result: MP3RepeatResult = try request(file.url)
-            if extraPassages, result.phase != nil {
-                // Round up to a multiple of 576, preserving the phase origin.
-                for i in 1...3 {
-                    let start = 2297 * 576 * i
-                    guard file.durationSeconds >= Double(start) / 44_100 + 5 else { break }
+            guard result.pairsFinding != .unsupported else { return .measured(result) }
+            let ranges = Self.passageRanges(duration: file.durationSeconds)
+            if !checkTiming {
+                result.passageNote = "Timing check turned off."
+            } else if ranges.isEmpty {
+                result.passageNote = "Too little audio for two timing checks."
+            } else {
+                for range in ranges {
                     do {
-                        result.later.append(try request(file.url, start: start))
+                        result.passages.append(try request(file.url, passage: range))
                     } catch {
                         try Task.checkCancellation()
-                        result.passageError = "Couldn’t check the passage starting at \(i * 30) seconds."
+                        result.passageNote = "Couldn’t finish the timing check."
                         break
                     }
                 }

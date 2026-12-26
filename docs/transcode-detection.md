@@ -71,8 +71,15 @@ The native analysis uses AVFoundation and Accelerate. For eligible
 [aligned and shifted checks](double-mp3.md). This extra step uses local
 Xcode command line tools, Python 3, FFmpeg and mpg123. If the tools are
 missing, the report explains why the extra checks are unavailable. The
-other analyses can still run. Turn on the additional passages option
-under Transcode Detection to inspect up to three later windows per file.
+other analyses can still run.
+
+**Check MP3 timing across multiple passages** is on by default. A timing
+warning requires the same shift in at least two passages. An isolated
+shift stays visible in the report without triggering a warning. Short
+clips use two shorter passages when there is enough audio. Turn this
+option off to skip the timing search. The aligned check still runs and
+can raise a warning on its own. See the [passage study](transcode-encoder-pilot.md#follow-up-on-560-full-length-files)
+for the tradeoff and limitations.
 
 **Stop** leaves completed reports in place. Use **Choose Analyses** to
 resume pending files or reanalyze the whole list. New files added during

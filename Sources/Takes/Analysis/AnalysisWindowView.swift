@@ -264,7 +264,8 @@ private struct ConfigurationView: View {
                             )
                         )
                         if module == .transcode && selection.contains(.transcode) {
-                            Toggle("Check three more 30-second passages in eligible MP3s", isOn: $controller.extraPassages)
+                            Toggle("Check MP3 timing across multiple passages", isOn: $controller.checkMP3Timing)
+                                .help("Checks up to four passages for the same timing shift. Turn this off for a faster check of the MP3 data alone.")
                                 .font(.callout)
                                 .padding(.horizontal, 12)
                         }
@@ -1209,14 +1210,26 @@ private struct RepeatCard: View {
                         .foregroundStyle(.secondary)
                 } else {
                     Label(alignedSummary(result), systemImage: "square.stack.3d.up")
-                    ForEach(Array(result.passages.enumerated()), id: \.offset) { index, passage in
-                        Label(phaseSummary(passage, index), systemImage: "waveform")
-                            .foregroundStyle(passage.finding == .possibleShift ? Color.orange : Color.primary)
+                    let matches = result.confirmedShifts
+                    ForEach(result.passages, id: \.startSample) { passage in
+                        let confirmed = passage.shift.map { matches.contains($0) } ?? false
+                        Label {
+                            Text(phaseSummary(passage, confirmed: confirmed))
+                                .fontWeight(confirmed ? .medium : .regular)
+                        } icon: {
+                            Image(systemName: "waveform")
+                                .foregroundStyle(confirmed ? Color.orange : Color.primary)
+                        }
                     }
-                    if let error = result.passageError {
-                        Text(error).foregroundStyle(.secondary)
+                    if let note = result.passageNote {
+                        Text(note).foregroundStyle(.secondary)
                     }
-                    Text("The aligned check uses up to 104 seconds. The shifted check uses up to 30 seconds per passage. Later passages are supporting evidence only. These checks can miss repeats and cannot determine the original bitrate.")
+                    if !result.passages.isEmpty {
+                        Text("A timing warning requires the same shift in at least two passages. The aligned check can detect a repeat on its own.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("These checks can miss earlier encodes and cannot determine the original bitrate.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1231,11 +1244,13 @@ private struct RepeatCard: View {
         return "Aligned check · \(finding)\(ratio)"
     }
 
-    private func phaseSummary(_ phase: MP3RepeatResult.Phase, _ index: Int) -> String {
-        let prefix = "Shifted check · \(index / 2):\(index % 2 == 0 ? "00" : "30")"
+    private func phaseSummary(_ phase: MP3RepeatResult.Phase, confirmed: Bool) -> String {
+        let seconds = Int((Double(phase.startSample) / 44_100).rounded())
+        let prefix = String(format: "Timing · %d:%02d", seconds / 60, seconds % 60)
         if phase.finding == .insufficient { return prefix + " · Insufficient audio" }
-        if phase.finding == .possibleShift, let peak = phase.peak {
-            return prefix + " · Possible repeat at phase \(peak) samples"
+        if let shift = phase.shift {
+            let status = confirmed ? "Repeated shift" : "Isolated shift"
+            return prefix + " · \(status) of \(shift) samples"
         }
         return prefix + " · Inconclusive"
     }

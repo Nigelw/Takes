@@ -23,7 +23,7 @@ the public recordings have unknown histories.
    95% exact binomial upper bound below 1%. If any warnings occur, report
    the bound for the observed count. Extra encodes of the same music are
    paired checks.
-2. Test the proposed timing rule on independent masters. Keep the
+2. Test the Analysis window's timing rule on independent masters. Keep the
    coefficient test. Require the same shift in at least two of four
    passages. Evaluate short clips separately. Include quiet openings
    and changes of timing within a track. Keep the known Shine example
@@ -36,12 +36,16 @@ the public recordings have unknown histories.
 
 ## Handoff
 
-Maintain this plan and the results on `main`. Detector code and scanner
-scripts live on `transcode-detection`. The study used a clean export of
-`320fa44` under the private run directory. No app code or thresholds
-have changed. The experiment scripts, manifests and logs are local to
-this Mac and excluded from Git. Reproducing the study on another
-machine requires those files and the private recordings.
+Continue work on `transcode-detection`. Merge `27239d7` brought in
+the plan and results from `main` and reconciled the identical local
+and published detector snapshots. The study used a clean export of
+`320fa44` under the private run directory. The [Analysis window](double-mp3.md#how-the-analysis-window-decides)
+now requires recurring timing evidence for a shift warning. The aligned
+test can still trigger a warning independently. The CLI benchmark and
+per-passage thresholds remain unchanged. The experiment scripts,
+manifests and logs are local to this Mac and excluded from Git.
+Reproducing the study elsewhere requires those files and the private
+recordings.
 
 From the repository root, locate the run and check its journals before
 starting work.
@@ -53,6 +57,14 @@ python3 progress.py
 
 - Read `Results.md` here and `../README.md` for the baseline. Keep the
   original case lists. Never rerun a freeze command on existing manifests.
+- Run `python3 replay_swift.py` to compare the app's Swift decision
+  with 1,086 saved measurements. All decisions, confirmed shifts and
+  passage starts matched. Run `python3 worker_smoke.py` with the path
+  to a Debug build's `Contents/Resources/mp3_repeat.py` to recreate
+  the known direct Shine clip, full file and a LAME → Shine repeat.
+  The two single encodes were inconclusive and the repeat showed a
+  recurring shift of 208 samples. These are regression tests on previously
+  studied material. The independent evaluation remains outstanding.
 - At 12:47 UTC on 26 December 2026 all jobs had finished. The expected
   journal counts are 2,870 pilot, 7,650 additional verified and 25,500
   public, with zero errors. The pilot includes 320 extra edit cases
@@ -347,7 +359,7 @@ starts a new evaluation.
 
 | When | Decision to make | Working default |
 | --- | --- | --- |
-| Before changing the detector | Does the same timing shift in two passages hold up on independent masters, short clips and quiet openings? | Evaluate separately from the frozen matrix. Treat a lone timing clue as inconclusive. Keep the independent coefficient test. |
+| Before wider use | Does the same timing shift in two passages hold up on independent masters, short clips and quiet openings? | Evaluate separately from the frozen matrix. Treat a lone timing clue as inconclusive. Keep the independent coefficient test. |
 | Before interpreting borderline AAC results | Why do byte-identical files produce different native samples? | Preserve both sample buffers and test a fixed decoding path. |
 | Before final scoring | Is the reserved Helix encoder available? | Leave Helix unscored. If unavailable, reserve another independent implementation before examining its results. |
 | Before legacy testing | Which original installers, Windows licences, VMs and CD drives are available? Is a historical rebuild sufficient for each question? | Start with source builds. Defer claims about a specific application until its output is tested. |

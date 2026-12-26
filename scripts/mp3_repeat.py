@@ -47,9 +47,13 @@ def serve():
                 request = json.loads(line)
                 path = Path(request["path"])
                 if "start" in request:
-                    result = mp3_phase.scan(tools[1], path, request["start"])
+                    start = request["start"]
+                    result = mp3_phase.scan(tools[1], path, start, request.get("end"))
+                    result["startSample"] = start
                 else:
-                    result = scan(tools, path)
+                    # The app requests disjoint timing passages separately.
+                    # Never promote the CLI's opening peak to an aligned finding.
+                    result = scan((tools[0], None), path)
             except (OSError, ValueError, subprocess.CalledProcessError):
                 result = {"error": "The MP3 scanner could not decode this file."}
             print(json.dumps(result), flush=True)
